@@ -216,11 +216,23 @@ export function MermaidCodeBlock({
                 const forward = event.key === "ArrowDown" || event.key === "ArrowRight";
                 const boundary = forward ? start + documentNode.nodeSize : start;
                 const $boundary = editor.state.doc.resolve(boundary);
-                const direction = forward ? 1 : -1;
-                const selection =
-                  GapCursor.findFrom($boundary, direction) ??
-                  TextSelection.near($boundary, direction);
-                editor.view.dispatch(editor.state.tr.setSelection(selection));
+                const neighbor = forward ? $boundary.nodeAfter : $boundary.nodeBefore;
+                if (neighbor?.isTextblock) {
+                  const selection = TextSelection.near($boundary, forward ? 1 : -1);
+                  editor.view.dispatch(editor.state.tr.setSelection(selection));
+                } else {
+                  const gap = GapCursor.findFrom($boundary, forward ? 1 : -1);
+                  if (gap) {
+                    editor.view.dispatch(editor.state.tr.setSelection(gap));
+                  } else if (editor.state.schema.nodes.paragraph) {
+                    const tr = editor.state.tr.insert(
+                      boundary,
+                      editor.state.schema.nodes.paragraph.create(),
+                    );
+                    tr.setSelection(TextSelection.create(tr.doc, boundary + 1));
+                    editor.view.dispatch(tr);
+                  }
+                }
                 editor.view.focus();
               }}
             />

@@ -1,6 +1,6 @@
 import { Extension } from "@tiptap/core";
 import type { Editor } from "@tiptap/core";
-import { Plugin, type EditorState } from "@tiptap/pm/state";
+import { Plugin, TextSelection, type EditorState } from "@tiptap/pm/state";
 
 export function shouldExitCodeBlockOnEnter(state: EditorState) {
   const { selection } = state;
@@ -32,6 +32,35 @@ export function handleCodeBlockDoubleEnter(
     .run();
 }
 
+export function handleCodeBlockLeadingEscape(
+  editor: Editor,
+  event: { key?: string; isComposing?: boolean; keyCode?: number },
+) {
+  if (event.key !== "ArrowUp" && event.key !== "ArrowLeft") return false;
+  if (editor.view.composing || event.isComposing || event.keyCode === 229) return false;
+  const { selection } = editor.state;
+  if (!selection.empty) return false;
+  const { $from } = selection;
+  if ($from.parent.type.name !== "codeBlock" || $from.before() !== 0) return false;
+  if (event.key === "ArrowLeft" && $from.parentOffset !== 0) return false;
+  if (
+    event.key === "ArrowUp" &&
+    $from.parent.textContent.slice(0, $from.parentOffset).includes("\n")
+  )
+    return false;
+  const paragraph = editor.state.schema.nodes.paragraph;
+  if (!paragraph) return false;
+
+  return editor
+    .chain()
+    .command(({ tr }) => {
+      tr.insert(0, paragraph.create());
+      tr.setSelection(TextSelection.create(tr.doc, 1));
+      return true;
+    })
+    .run();
+}
+
 export const CodeBlockDoubleEnter = Extension.create({
   name: "codeBlockDoubleEnter",
   priority: 110,
@@ -40,7 +69,9 @@ export const CodeBlockDoubleEnter = Extension.create({
     return [
       new Plugin({
         props: {
-          handleKeyDown: (_view, event) => handleCodeBlockDoubleEnter(this.editor, event),
+          handleKeyDown: (_view, event) =>
+            handleCodeBlockDoubleEnter(this.editor, event) ||
+            handleCodeBlockLeadingEscape(this.editor, event),
         },
       }),
     ];

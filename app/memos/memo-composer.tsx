@@ -395,8 +395,26 @@ export const MemoComposer = forwardRef<MemoComposerHandle, MemoComposerProps>(fu
       ) {
         const endPos = instance.state.doc.content.size;
         const $end = instance.state.doc.resolve(endPos);
-        const selection = GapCursor.findFrom($end, -1) ?? TextSelection.near($end, -1);
-        instance.view.dispatch(instance.state.tr.setSelection(selection));
+        const gap = GapCursor.findFrom($end, -1);
+        const trailingTextblock =
+          $end.nodeBefore?.isTextblock &&
+          !(
+            $end.nodeBefore.type.name === "codeBlock" &&
+            isMermaidLanguage($end.nodeBefore.attrs.language)
+          );
+        const selection = gap ?? (trailingTextblock ? TextSelection.near($end, -1) : null);
+        if (selection) {
+          instance.view.dispatch(instance.state.tr.setSelection(selection));
+        } else {
+          const block = instance.view.nodeDOM($from.before());
+          if (block instanceof HTMLElement) {
+            const trigger = block.querySelector<HTMLButtonElement>(".mermaid-edit-trigger");
+            if (trigger) {
+              trigger.focus({ preventScroll: true });
+              return;
+            }
+          }
+        }
       }
       instance.view.focus();
     },
