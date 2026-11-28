@@ -1,19 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
-import { dispatchKeyboardContextMenu, useContextMenu } from "./context-menu";
-import { subscribePwa, type PwaState } from "./pwa";
-import {
-  NOTE_BATCH_LIMIT,
-  type Note,
-  type NoteSummary,
-  type NoteView,
-  type Notebook,
-  type User,
-} from "../shared/types";
-import { NoteListPanel, Sidebar } from "./workspace/panels";
-import { NoteCardGridPanel } from "./workspace/note-card-grid";
-import { registerDragOverGuard } from "./workspace/note-drag-drop";
-import { noteMetadataSnapshot, toNoteSummary, viewLabel } from "./workspace/helpers";
+import { useContextMenu } from "./context-menu";
+import { type Note, type NoteSummary, type NoteView, type User } from "../shared/types";
+import { noteMetadataSnapshot, toNoteSummary } from "./workspace/helpers";
 import { isMissingNoteError, useNoteSaveQueue } from "./workspace/use-note-save-queue";
 import { emptyRealtimeRefreshPlan, type RealtimeRefreshPlan } from "./workspace/realtime-refresh";
 import { useWorkspaceShortcuts } from "./workspace/use-workspace-shortcuts";
@@ -23,22 +12,17 @@ import {
   type MobileListContext,
   type MobilePage,
 } from "./workspace/use-mobile-navigation";
-import { useMobileViewport } from "./workspace/use-mobile-viewport";
 import { useNotices } from "./workspace/use-notices";
-import { MobileBottomBar } from "./workspace/mobile-panels";
 import { useThemePreference } from "./theme";
-import { createWorkspaceContextMenuHandler } from "./workspace/workspace-context-menu";
 import { useWorkspacePreferences } from "./workspace/use-workspace-preferences";
 import { useWorkspaceTaskData } from "./workspace/use-workspace-task-data";
 import { useWorkspaceKanbanData } from "./workspace/use-workspace-kanban-data";
 import { useWorkspaceNotebookData } from "./workspace/use-workspace-notebook-data";
 import { useWorkspaceExport } from "./workspace/use-workspace-export";
-import { MemoWorkspaceProvider } from "./memos/memo-workspace";
 import { useWorkspaceSession } from "./workspace/use-workspace-session";
 import { useWorkspaceNoteCreation } from "./workspace/use-workspace-note-creation";
 import { useWorkspaceWikiLinks } from "./workspace/use-workspace-wiki-links";
 import { useSelectedNoteLoader } from "./workspace/use-selected-note-loader";
-import { useWorkspaceNoteInteractions } from "./workspace/use-workspace-note-interactions";
 import { useWorkspaceListChanges } from "./workspace/use-workspace-list-changes";
 import { useWorkspaceRealtimeRefresh } from "./workspace/use-workspace-realtime-refresh";
 import { useWorkspaceSearch } from "./workspace/use-workspace-search";
@@ -48,16 +32,14 @@ import { useWorkspaceTaskActions } from "./workspace/use-workspace-task-actions"
 import { useWorkspaceSplit } from "./workspace/use-workspace-split";
 import { useWorkspaceNoteList } from "./workspace/use-workspace-note-list";
 import { useWorkspaceNoteChange } from "./workspace/use-workspace-note-change";
-import { WorkspaceEditorArea } from "./workspace/workspace-editor-area";
 import { useWorkspaceNoteSync } from "./workspace/use-workspace-note-sync";
 import { useWorkspaceCollectionActions } from "./workspace/use-workspace-collection-actions";
-import { useWorkspaceOffline } from "./workspace/use-workspace-offline";
+import { useWorkspaceLifecycle } from "./workspace/use-workspace-lifecycle";
+import { useWorkspaceUiActions } from "./workspace/use-workspace-ui-actions";
 import { useWorkspaceCommands } from "./workspace/use-workspace-commands";
-import { useDeferredImages } from "./workspace/use-deferred-images";
 import { useWorkspaceEditorDrafts } from "./workspace/use-workspace-editor-drafts";
 import { useWorkspaceSplitState } from "./workspace/use-workspace-split-state";
-import { WorkspaceCollections } from "./workspace/workspace-collections";
-import { WorkspaceDialogs } from "./workspace/workspace-dialogs";
+import { WorkspaceLayout } from "./workspace/workspace-layout";
 import { useWorkspaceDialogs } from "./workspace/use-workspace-dialogs";
 import { useWorkspacePanels } from "./workspace/use-workspace-panels";
 import { useWorkspaceCollectionState } from "./workspace/use-workspace-collection-state";
@@ -100,8 +82,10 @@ type WorkspaceContentProps = {
 function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentProps) {
   const navigate = useNavigate();
   const { openMenu: openWorkspaceMenu, menu: workspaceMenu } = useContextMenu();
+  const dialogs = useWorkspaceDialogs();
   const { editingNotebook, setEditingNotebook, confirmRequest, setConfirmRequest, requestConfirm } =
-    useWorkspaceDialogs();
+    dialogs;
+  const panels = useWorkspacePanels();
   const {
     tasksOpen,
     setTasksOpen,
@@ -109,12 +93,10 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
     setKanbanOpen,
     memosOpen,
     setMemosOpen,
-    memoRefreshToken,
     setMemoRefreshToken,
     cardEditingNoteId,
     setCardEditingNoteId,
-    mobileEditorVisitedRef,
-  } = useWorkspacePanels();
+  } = panels;
   const currentUserKey = user?.username ?? "";
   const userId = user?.id ?? null;
   const [initialLinkedNoteId] = useState(() =>
@@ -124,9 +106,7 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
   const { preference: themePreference, setPreference: setThemePreference } = useThemePreference();
   const navigationIntentRef = useRef(0);
   const flushEditorDraftRef = useRef<() => void>(() => undefined);
-  useEffect(() => {
-    return registerDragOverGuard();
-  }, []);
+  const preferences = useWorkspacePreferences();
   const {
     sidebarCollapsed,
     setSidebarCollapsed,
@@ -134,26 +114,24 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
     focusMode,
     toggleFocusMode,
     exitFocusMode,
-    typewriterMode,
     toggleTypewriterMode,
     viewLayout,
     setViewLayout,
-  } = useWorkspacePreferences();
+  } = preferences;
+  const searchState = useWorkspaceSearchState();
   const {
     searchRef,
     commandOpen,
     setCommandOpen,
-    commandInitialQuery,
     setCommandInitialQuery,
     inNoteSearchQuery,
     setInNoteSearchQuery,
     resultSearch,
     setResultSearch,
     resultSearchTokenRef,
-    replaceRequest,
     setReplaceRequest,
-    handleReplaceRequestHandled,
-  } = useWorkspaceSearchState();
+  } = searchState;
+  const collection = useWorkspaceCollectionState();
   const {
     view,
     setView,
@@ -195,28 +173,27 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
     setNoteSelectionAnchor,
     toggleNoteSelection,
     pruneNoteSelectionTo,
-  } = useWorkspaceCollectionState();
+  } = collection;
+  const taskData = useWorkspaceTaskData(tasksOpen);
   const {
-    taskStatus,
-    setTaskStatus,
-    taskNotebookId,
-    setTaskNotebookId,
-    currentTaskSnapshot,
-    tasks,
-    tasksLoading,
-    tasksError,
-    tasksMoreLoading,
-    tasksMoreError,
-    loadMoreTasks,
     setTaskRefreshToken,
-    taskNavigation,
     setTaskNavigation,
     taskNavigationTokenRef,
-    busyTasks,
     setTaskBusy,
     applyTaskToggle,
     taskMutationsInFlightRef,
-  } = useWorkspaceTaskData(tasksOpen);
+  } = taskData;
+  const editorState = useWorkspaceEditorState({
+    focusMode,
+    navigationIntentRef,
+    setMemosOpen,
+    setInNoteSearchQuery,
+    setResultSearch,
+    setTaskNavigation,
+    clearNoteSelection,
+    flushEditorDraftRef,
+    setCardEditingNoteId,
+  });
   const {
     selectedId,
     setSelectedId,
@@ -230,53 +207,22 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
     noteOpeningRef,
     isNoteLoading,
     setIsNoteLoading,
-    noteReloadToken,
     setNoteReloadToken,
     outlineOpen,
     setOutlineOpen,
-    outlineItems,
-    activeOutlineId,
     outlineNavigateRef,
-    handleOutlineItemsChange,
-    handleOutlineActiveChange,
-    handleOutlineNavigationReady,
     resetOutline,
-    toggleOutline,
     closeOutline,
-    editorFocusNoteId,
     setEditorFocusNoteId,
-    handleEditorFocus,
     selectNote,
-    renderedNote,
-    renderedNoteContent,
-  } = useWorkspaceEditorState({
-    focusMode,
-    navigationIntentRef,
-    setMemosOpen,
-    setInNoteSearchQuery,
-    setResultSearch,
-    setTaskNavigation,
-    clearNoteSelection,
-    flushEditorDraftRef,
-    setCardEditingNoteId,
-  });
+  } = editorState;
   const searchOriginRef = useRef<{ view: NoteView; notebookId?: string } | null>(null);
   const cardGridScrollPositionRef = useRef<{ scope: string; top: number }>({ scope: "", top: 0 });
   const editorRegionRef = useRef<HTMLElement | null>(null);
   const mobileRestoreRef = useRef<(context: MobileListContext, page: MobilePage) => void>(
     () => undefined,
   );
-  const {
-    isMobileViewport,
-    mobilePage,
-    openMobileList,
-    openMobileNote,
-    openMobileTasks,
-    openMobileKanban,
-    openMobileMemos,
-    backMobilePage,
-    openMobileHome,
-  } = useMobileNavigation(
+  const mobile = useMobileNavigation(
     {
       view,
       notebookId,
@@ -289,30 +235,29 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
     },
     (context, page) => mobileRestoreRef.current(context, page),
   );
+  const {
+    isMobileViewport,
+    mobilePage,
+    openMobileList,
+    openMobileNote,
+    openMobileTasks,
+    openMobileKanban,
+    openMobileMemos,
+    backMobilePage,
+    openMobileHome,
+  } = mobile;
   const kanbanReturnRef = useRef(false);
-  const {
-    notice,
+  const notices = useNotices();
+  const { notifyError, notifyWarning, notifyInfo } = notices;
+  const notebookData = useWorkspaceNotebookData({
+    trashOperationsRef,
+    emptyingTrashRef,
     notifyError,
-    notifyWarning,
-    notifyInfo,
-    dismiss: dismissNotice,
-    setPaused: pauseNotice,
-  } = useNotices();
-  const {
-    notebooks,
-    setNotebooks,
-    reorderingNotebooks,
-    refreshNotebooks,
-    handleReorderNotebooks,
-    invalidateNotebookRequests,
-  } = useWorkspaceNotebookData({ trashOperationsRef, emptyingTrashRef, notifyError });
-  const [pwaState, setPwaState] = useState<PwaState>({
-    standalone: false,
-    canInstall: false,
-    showIosInstallHint: false,
   });
+  const { notebooks, setNotebooks, refreshNotebooks, invalidateNotebookRequests } = notebookData;
   const realtimeRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingRealtimeRefreshRef = useRef<RealtimeRefreshPlan>(emptyRealtimeRefreshPlan());
+  const splitState = useWorkspaceSplitState(selectedIdRef);
   const {
     splitNoteId,
     setSplitNoteId,
@@ -322,36 +267,24 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
     toggleAutoReadingMode,
     exitAutoReadingMode,
     closeSplitRef,
-    splitSelectedNote,
     setSplitSelectedNote,
     splitSelectedRef,
     splitNoteOpeningRef,
-    splitIsNoteLoading,
     setSplitIsNoteLoading,
     splitSaveState,
     setSplitSaveState,
-    splitNoteReloadToken,
     setSplitNoteReloadToken,
     activePane,
     setActivePane,
-    splitRatio,
-    setSplitRatio,
-    splitOutlineItems,
-    splitActiveOutlineId,
     splitOutlineNavigateRef,
-    handleSplitOutlineItemsChange,
-    handleSplitOutlineActiveChange,
-    handleSplitOutlineNavigationReady,
     splitLoadRequestRef,
     splitAbortRef,
     splitMarkdownReaderRef,
     splitMarkdownDirtyNoteRef,
-    splitEditorFocusNoteId,
-    handleSplitEditorFocus,
     setSplitSelectedNoteMetadata,
     splitPickerOpen,
     setSplitPickerOpen,
-  } = useWorkspaceSplitState(selectedIdRef);
+  } = splitState;
   const toggleViewLayout = useCallback(() => {
     if (window.matchMedia("(max-width: 900px)").matches) return;
     setViewLayout((current) => {
@@ -365,13 +298,7 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
     playListTransition();
   }, [closeSplitRef, playListTransition, setViewLayout]);
   const persistRef = useRef<ReturnType<typeof useNoteSaveQueue>["persist"]>(() => undefined);
-  const {
-    editorMarkdownReaderRef,
-    editorMarkdownDirtyNoteRef,
-    registerEditorMarkdownReader,
-    registerEditorMarkdownDirty,
-    flushActiveEditorDraft,
-  } = useWorkspaceEditorDrafts({
+  const editorDrafts = useWorkspaceEditorDrafts({
     flushEditorDraftRef,
     selectedRef,
     splitSelectedRef,
@@ -379,6 +306,8 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
     trashOperationsRef,
     persistRef,
   });
+  const { editorMarkdownReaderRef, editorMarkdownDirtyNoteRef, flushActiveEditorDraft } =
+    editorDrafts;
   const handleRewrittenContent = useCallback(
     (noteId: string) => {
       if (activeNoteIdRef.current === noteId) setNoteReloadToken((value) => value + 1);
@@ -386,25 +315,7 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
     },
     [activeNoteIdRef, setNoteReloadToken, setSplitNoteReloadToken, splitNoteIdRef],
   );
-  const {
-    saveState,
-    setSaveState,
-    pendingSavesRef,
-    failedSavesRef,
-    persist,
-    runSave,
-    saveImmediately,
-    saveFavorite,
-    moveNoteToNotebook,
-    toggleNoteTask,
-    deleteNotebookAndMoveNotes,
-    saveNoteNow,
-    flushPendingSaves,
-    flushDraftRecoveries,
-    hasUnsavedWork,
-    markNoteMissing,
-    clearPendingForNote,
-  } = useNoteSaveQueue({
+  const saveQueue = useNoteSaveQueue({
     userId,
     selectedRef,
     notesRef,
@@ -424,12 +335,24 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
     onRewrittenContent: handleRewrittenContent,
   });
   const {
-    imageExportSnapshot,
-    handleExportNote,
-    handleExportLibrary,
-    handleExportImage,
-    closeImageExport,
-  } = useWorkspaceExport({
+    saveState,
+    setSaveState,
+    pendingSavesRef,
+    failedSavesRef,
+    persist,
+    runSave,
+    saveImmediately,
+    saveFavorite,
+    moveNoteToNotebook,
+    toggleNoteTask,
+    deleteNotebookAndMoveNotes,
+    flushPendingSaves,
+    flushDraftRecoveries,
+    hasUnsavedWork,
+    markNoteMissing,
+    clearPendingForNote,
+  } = saveQueue;
+  const exportState = useWorkspaceExport({
     selectedRef,
     isNoteLoading,
     flushEditorDraftRef,
@@ -438,6 +361,8 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
     notifyWarning,
     notifyError,
   });
+  const { imageExportSnapshot, handleExportNote, handleExportLibrary, handleExportImage } =
+    exportState;
   const taskSaveStateRef = useRef({ saveState, splitSaveState });
   useEffect(() => {
     const previous = taskSaveStateRef.current;
@@ -449,7 +374,6 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
   }, [saveState, setTaskRefreshToken, splitSaveState, tasksOpen]);
   persistRef.current = persist;
 
-  useEffect(() => subscribePwa(setPwaState), []);
   const invalidateCollections = useCallback(() => {
     listRequestRef.current += 1;
     invalidateNotebookRequests();
@@ -503,48 +427,55 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
           ? "error"
           : "loading";
   const visibleNotes = listStatus === "ready" ? notes : EMPTY_NOTE_LIST;
-  useEffect(() => {
-    if (!ready) return;
-    void refreshNotebooks();
-    reloadNotes();
-  }, [ready, refreshNotebooks, reloadNotes]);
-
-  const isOffline = useWorkspaceOffline({
-    onOffline: useCallback(() => {
-      flushDraftRecoveries();
-      notifyWarning("网络已断开，本地草稿会继续保留");
-    }, [flushDraftRecoveries, notifyWarning]),
-    onOnline: useCallback(() => {
-      if (!ready) return;
-      notifyInfo(hasUnsavedWork() ? "网络已恢复，正在同步未保存草稿" : "网络已恢复");
-      void refreshNotebooks();
-      reloadNotes();
-    }, [hasUnsavedWork, notifyInfo, ready, refreshNotebooks, reloadNotes]),
+  const lifecycle = useWorkspaceLifecycle({
+    ready,
+    focusMode,
+    autoReadingMode,
+    isMobileViewport,
+    mobilePage,
+    isNoteLoading,
+    selectedId,
+    loadNotes,
+    refreshNotebooks,
+    reloadNotes,
+    flushDraftRecoveries,
+    hasUnsavedWork,
+    notifyWarning,
+    notifyInfo,
+    setOutlineOpen,
+    setAutoReadingMode,
+    setHasMoreNotes,
+    resetOutline,
+    selectNote,
+    setTasksOpen,
+    setKanbanOpen,
+    setMemosOpen,
+    setView,
+    setNotebookId,
+    setQuery,
+    navigationIntentRef,
+    flushEditorDraftRef,
+    searchOriginRef,
+    mobileRestoreRef,
+    nextNotesCursorRef,
+    listRequestRef,
+    listAbortRef,
+    noteLoadRequestRef,
+    noteAbortRef,
+    realtimeRefreshTimerRef,
   });
-
-  mobileRestoreRef.current = (context, page) => {
-    navigationIntentRef.current += 1;
-    flushEditorDraftRef.current();
-    setOutlineOpen(false);
-    setTasksOpen(page === "tasks");
-    setKanbanOpen(page === "kanban");
-    setMemosOpen(page === "memos");
-    setView(context.view);
-    setNotebookId(context.notebookId);
-    setQuery(context.query);
-    searchOriginRef.current = context.searchOrigin;
-    if (page === "editor" && context.noteId) selectNote(context.noteId);
-  };
-  useEffect(() => {
-    setOutlineOpen(false);
-    resetOutline();
-    setAutoReadingMode(false);
-  }, [resetOutline, selectedId, setAutoReadingMode, setOutlineOpen]);
-  useEffect(() => {
-    if (focusMode || autoReadingMode) {
-      setOutlineOpen(false);
-    }
-  }, [autoReadingMode, focusMode, setOutlineOpen]);
+  const { pwaState } = lifecycle;
+  const noteListState = {
+    visibleNotes,
+    status: listStatus,
+    total: totalNotes,
+    hasMore: hasMoreNotes,
+    loadMore: loadMoreNotes,
+    isLoadingMore,
+    reload: reloadNotes,
+    scope: listScope,
+    transitionToken: listTransitionToken,
+  } as const;
   const { removeFromList, patchNoteFromRemote, removeManyFromList } = useWorkspaceListChanges({
     notesRef,
     replaceList,
@@ -589,27 +520,6 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
     notifyError,
     navigate,
   });
-  useEffect(() => {
-    if (!ready) return;
-    nextNotesCursorRef.current = null;
-    setHasMoreNotes(false);
-    const timer = setTimeout(() => void loadNotes(), 180);
-    return () => {
-      clearTimeout(timer);
-      listRequestRef.current += 1;
-    };
-  }, [listRequestRef, loadNotes, nextNotesCursorRef, ready, setHasMoreNotes]);
-  useEffect(
-    () => () => {
-      navigationIntentRef.current += 1;
-      listAbortRef.current?.abort();
-      noteLoadRequestRef.current += 1;
-      noteAbortRef.current?.abort();
-      if (realtimeRefreshTimerRef.current !== null) clearTimeout(realtimeRefreshTimerRef.current);
-    },
-    [listAbortRef, noteAbortRef, noteLoadRequestRef],
-  );
-
   const onNoteChange = useWorkspaceNoteChange({
     selectedRef,
     notesRef,
@@ -665,13 +575,7 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
       selectedRef,
     ],
   );
-  const {
-    creatingNote,
-    createNoteHere,
-    createNoteInInbox,
-    createNoteInNotebook,
-    createRecoveredNote,
-  } = useWorkspaceNoteCreation({
+  const noteCreation = useWorkspaceNoteCreation({
     view,
     notebookId,
     notebooks,
@@ -681,7 +585,9 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
     notifyError,
     navigate,
   });
-  const { createNotebook, saveNotebook, saveNotebookDraft } = useWorkspaceNotebookEditor({
+  const { createNoteHere, createNoteInInbox, createNoteInNotebook, createRecoveredNote } =
+    noteCreation;
+  const notebookEditor = useWorkspaceNotebookEditor({
     editingNotebook,
     setEditingNotebook,
     setNotebooks,
@@ -691,65 +597,56 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
     setView,
     openMobileList,
   });
+  const { createNotebook } = notebookEditor;
 
-  const { refreshSelectedNoteFromRemote, refreshSplitNoteFromRemote, requestConflictReload } =
-    useWorkspaceNoteSync({
-      userId,
-      ready,
-      initialLinkedNoteId,
-      pendingLinkedNoteRef,
-      selectedRef,
-      activeNoteIdRef,
-      noteAbortRef,
-      noteOpeningRef,
-      noteLoadRequestRef,
-      splitSelectedRef,
-      splitNoteIdRef,
-      splitAbortRef,
-      splitNoteOpeningRef,
-      splitLoadRequestRef,
-      pendingSavesRef,
-      failedSavesRef,
-      editorMarkdownDirtyNoteRef,
-      splitMarkdownDirtyNoteRef,
-      notesRef,
-      replaceList,
-      setSelectedNote,
-      setSplitSelectedNote,
-      setNoteReloadToken,
-      setSplitNoteReloadToken,
-      setSaveState,
-      setSplitSaveState,
-      setIsNoteLoading,
-      setView,
-      setNotebookId,
-      setQuery,
-      setCardEditingNoteId,
-      selectNote,
-      openMobileNote,
-      closeSplitRef,
-      markNoteMissing,
-      clearPendingForNote,
-      removeFromList,
-      invalidateCollections,
-      reloadNotes,
-      requestConfirm,
-      notifyWarning,
-      notifyError,
-      navigate,
-    });
+  const noteSync = useWorkspaceNoteSync({
+    userId,
+    ready,
+    initialLinkedNoteId,
+    pendingLinkedNoteRef,
+    selectedRef,
+    activeNoteIdRef,
+    noteAbortRef,
+    noteOpeningRef,
+    noteLoadRequestRef,
+    splitSelectedRef,
+    splitNoteIdRef,
+    splitAbortRef,
+    splitNoteOpeningRef,
+    splitLoadRequestRef,
+    pendingSavesRef,
+    failedSavesRef,
+    editorMarkdownDirtyNoteRef,
+    splitMarkdownDirtyNoteRef,
+    notesRef,
+    replaceList,
+    setSelectedNote,
+    setSplitSelectedNote,
+    setNoteReloadToken,
+    setSplitNoteReloadToken,
+    setSaveState,
+    setSplitSaveState,
+    setIsNoteLoading,
+    setView,
+    setNotebookId,
+    setQuery,
+    setCardEditingNoteId,
+    selectNote,
+    openMobileNote,
+    closeSplitRef,
+    markNoteMissing,
+    clearPendingForNote,
+    removeFromList,
+    invalidateCollections,
+    reloadNotes,
+    requestConfirm,
+    notifyWarning,
+    notifyError,
+    navigate,
+  });
+  const { refreshSelectedNoteFromRemote, refreshSplitNoteFromRemote } = noteSync;
 
-  const {
-    moveToTrash,
-    restoreFromTrash,
-    trashNote,
-    trashNotes,
-    deleteSelectedNotes,
-    restoreSelectedNotes,
-    permanentDeleteNote,
-    handleNoteSwipeAction,
-    emptyTrash,
-  } = useTrashActions({
+  const trashActions = useTrashActions({
     state: { view, totalNotes, pendingTrashCount },
     refs: {
       selectedRef,
@@ -773,20 +670,18 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
     },
     ui: { setPendingTrashCount, setEmptyingTrash, setNotebooks, requestConfirm, notifyError },
   });
-
   const {
-    kanbanColumns,
-    kanbanColumnsRef,
-    kanbanLoading,
-    setKanbanRefreshToken,
-    loadMoreKanbanColumn,
-    handleMoveCard: handleMoveKanbanCard,
-    handleRemoveCard: handleRemoveKanbanCard,
-    handleTrashCard: handleTrashKanbanCard,
-    handleCreateNoteInColumn: handleCreateNoteInKanbanColumn,
-    handleAddExistingNote: handleAddExistingNoteToKanban,
-    handleToggleFavoriteCard: handleToggleFavoriteKanbanCard,
-  } = useWorkspaceKanbanData({
+    moveToTrash,
+    restoreFromTrash,
+    trashNote,
+    trashNotes,
+    deleteSelectedNotes,
+    restoreSelectedNotes,
+    handleNoteSwipeAction,
+    emptyTrash,
+  } = trashActions;
+
+  const kanbanData = useWorkspaceKanbanData({
     kanbanOpen,
     notebooks,
     notifyError,
@@ -795,15 +690,18 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
     refreshNotebooks,
     onToggleFavoriteNote: (target) => handleToggleFavoriteNote(target),
   });
-
   const {
-    requestDraftRecovery,
-    deleteNotebook,
-    toggleFavorite,
-    handleToggleFavoriteNote,
-    handleMoveNotesToNotebook,
-    handleTrashNotes,
-  } = useWorkspaceCollectionActions({
+    kanbanColumnsRef,
+    setKanbanRefreshToken,
+    handleMoveCard: handleMoveKanbanCard,
+    handleRemoveCard: handleRemoveKanbanCard,
+    handleTrashCard: handleTrashKanbanCard,
+    handleCreateNoteInColumn: handleCreateNoteInKanbanColumn,
+    handleAddExistingNote: handleAddExistingNoteToKanban,
+    handleToggleFavoriteCard: handleToggleFavoriteKanbanCard,
+  } = kanbanData;
+
+  const collectionActions = useWorkspaceCollectionActions({
     view,
     notebookId,
     notebooks,
@@ -854,16 +752,10 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
     notifyInfo,
     notifyError,
   });
+  const { deleteNotebook, toggleFavorite, handleToggleFavoriteNote, handleMoveNotesToNotebook } =
+    collectionActions;
 
-  const {
-    requestSplitConflictReload,
-    flushSecondaryDraft,
-    closeSplit,
-    openInSplit,
-    handleToggleSplit,
-    handleSelectSplitNote,
-    onSplitNoteChange,
-  } = useWorkspaceSplit({
+  const splitActions = useWorkspaceSplit({
     userId,
     ready,
     splitNoteId,
@@ -903,6 +795,7 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
     setSidebarCollapsed,
     replaceList,
   });
+  const { flushSecondaryDraft, closeSplit, openInSplit, handleToggleSplit } = splitActions;
 
   const {
     selectView,
@@ -1042,23 +935,6 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
     },
   });
 
-  const handleSplitMoveToTrash = useCallback(() => {
-    if (splitSelectedRef.current) {
-      handleNoteSwipeAction(toNoteSummary(splitSelectedRef.current), "trash");
-      closeSplit();
-    }
-  }, [closeSplit, handleNoteSwipeAction, splitSelectedRef]);
-  const handleSplitRestore = useCallback(() => {
-    if (splitSelectedRef.current) {
-      handleNoteSwipeAction(toNoteSummary(splitSelectedRef.current), "restore");
-    }
-  }, [handleNoteSwipeAction, splitSelectedRef]);
-  const handleSplitPermanentDelete = useCallback(() => {
-    if (splitSelectedRef.current) {
-      handleNoteSwipeAction(toNoteSummary(splitSelectedRef.current), "permanent-delete");
-      closeSplit();
-    }
-  }, [closeSplit, handleNoteSwipeAction, splitSelectedRef]);
   useWorkspaceRealtimeRefresh({
     ready,
     pendingRealtimeRefreshRef,
@@ -1143,47 +1019,51 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
       flushSecondaryDraft,
       notifyError,
     });
-  const handleNewNote = useCallback(() => {
-    void createNoteHere();
-  }, [createNoteHere]);
-  const handleNewInboxNote = useCallback(() => {
-    void createNoteInInbox();
-  }, [createNoteInInbox]);
-  const handleCreateNotebook = useCallback(() => {
-    createNotebook();
-  }, [createNotebook]);
-  const handleEditNotebook = useCallback(
-    (target: Notebook) => setEditingNotebook(target),
-    [setEditingNotebook],
-  );
-  const handleDeleteNotebook = useCallback(
-    (target: Notebook) =>
-      requestConfirm({
-        eyebrow: "删除笔记本",
-        title: `删除笔记本“${target.name}”？`,
-        description: "笔记本中的笔记会自动移入收件箱，笔记内容不会被删除。",
-        confirmLabel: "删除笔记本",
-        danger: true,
-        onConfirm: () => deleteNotebook(target.id),
-      }),
-    [deleteNotebook, requestConfirm],
-  );
-  const handleToggleNoteSelection = useCallback<typeof toggleNoteSelection>(
-    (...args) => {
-      if (toggleNoteSelection(...args)) return true;
-      notifyError(`一次最多选择 ${NOTE_BATCH_LIMIT} 篇笔记`);
-      return false;
-    },
-    [notifyError, toggleNoteSelection],
-  );
-  const { handleSelectListNote, handleOpenCardNote, handleToggleCardSelection } =
-    useWorkspaceNoteInteractions({
+  const uiActions = useWorkspaceUiActions({
+    currentUserKey,
+    isMobileViewport,
+    viewLayout,
+    selectedId,
+    splitNoteId,
+    selectedRef,
+    splitSelectedRef,
+    outlineNavigateRef,
+    splitOutlineNavigateRef,
+    navigationIntentRef,
+    kanbanReturnRef,
+    cardGridScrollPositionRef,
+    flushEditorDraftRef,
+    createNoteHere,
+    createNoteInInbox,
+    createNotebook,
+    setEditingNotebook,
+    requestConfirm,
+    deleteNotebook,
+    setConfirmRequest,
+    setSplitPickerOpen,
+    setEditorFocusNoteId,
+    setCardEditingNoteId,
+    setKanbanOpen,
+    setTaskRefreshToken,
+    openMobileHome,
+    backMobilePage,
+    closeOutline,
+    closeSplit,
+    handleMoveNotesToNotebook,
+    handleNoteSwipeAction,
+    changeQuery,
+    revealCreatedNote,
+    refreshNotebooks,
+    notifyInfo,
+    notifyWarning,
+    notifyError,
+    noteInteractions: {
       isMobileViewport,
       openInSplit,
       locateSearchResult,
       notesRef,
       noteSelectionRef,
-      toggleNoteSelection: handleToggleNoteSelection,
+      toggleNoteSelection,
       splitNoteId,
       activePane,
       selectedId,
@@ -1195,544 +1075,105 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
       setNoteSelectionAnchor,
       openMobileNote,
       setCardEditingNoteId,
-    });
-  const handleCardGridScrollPositionChange = useCallback((scope: string, top: number) => {
-    cardGridScrollPositionRef.current = { scope, top };
-  }, []);
-  const handleOpenSidebar = useCallback(() => {
-    navigationIntentRef.current += 1;
-    openMobileHome();
-  }, [openMobileHome]);
-  const handleOpenList = useCallback(() => {
-    navigationIntentRef.current += 1;
-    if (kanbanReturnRef.current) {
-      flushEditorDraftRef.current();
-      closeOutline();
-      setKanbanOpen(true);
-      kanbanReturnRef.current = false;
-      if (isMobileViewport) backMobilePage();
-      else setCardEditingNoteId(null);
-      return;
-    }
-    if (isMobileViewport) {
-      flushEditorDraftRef.current();
-      closeOutline();
-      backMobilePage();
-      return;
-    }
-    if (viewLayout === "cards") {
-      setCardEditingNoteId(null);
-    }
-  }, [
-    backMobilePage,
-    closeOutline,
-    flushEditorDraftRef,
-    isMobileViewport,
-    setCardEditingNoteId,
-    setKanbanOpen,
-    viewLayout,
-  ]);
-  const {
-    deferredImages,
-    onDeferImage,
-    insertDeferredImages,
-    onBackgroundImageError,
-    handleUploadImage,
-  } = useDeferredImages({ currentUserKey, notifyInfo, notifyWarning });
-  const handleScrollToOutlineItem = useCallback(
-    (id: string) => outlineNavigateRef.current?.(id),
-    [outlineNavigateRef],
-  );
-  const handleClearQuery = useCallback(() => changeQuery(""), [changeQuery]);
-  useEffect(() => {
-    if (!ready || !isMobileViewport || isNoteLoading) return;
-    const frame = requestAnimationFrame(() => {
-      if (document.activeElement?.closest(".mobile-bottom-search")) return;
-      const selector =
-        mobilePage === "home"
-          ? "#mobile-notebooks-title"
-          : mobilePage === "list"
-            ? ".mobile-collection-header h2"
-            : mobilePage === "tasks"
-              ? ".tasks-back"
-              : ".mobile-editor-title";
-      document.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [isMobileViewport, isNoteLoading, mobilePage, ready]);
-  useMobileViewport(isMobileViewport && ready);
-
-  const handleWorkspaceContextMenu = createWorkspaceContextMenuHandler({
-    openWorkspaceMenu,
-    searchRef,
-    changeQuery,
-    openKanbanNote,
-    handleToggleFavoriteKanbanCard,
-    kanbanColumnsRef,
-    handleMoveKanbanCard,
-    handleRemoveKanbanCard,
-    handleTrashKanbanCard,
-    handleCreateNoteInKanbanColumn,
-    notesRef,
-    pendingTrashCount,
-    emptyingTrash,
-    view,
-    selectedNoteIds,
-    clearNoteSelection,
-    viewLayout,
-    handleOpenCardNote,
-    selectNote,
-    isMobileViewport,
-    openInSplit,
-    handleToggleCardSelection,
-    handleNoteSwipeAction,
-    restoreSelectedNotes,
-    deleteSelectedNotes,
-    handleToggleFavoriteNote,
-    handleAddExistingNoteToKanban,
-    notebooks,
-    selectNotebook,
-    createNoteInNotebook,
-    handleEditNotebook,
-    handleDeleteNotebook,
-    sidebarCollapsed,
-    handleNewInboxNote,
-    handleCreateNotebook,
-    selectView,
-    handleCollapseSidebar: toggleSidebar,
-    closeOutline,
-    query,
-    totalNotes,
-    handleNewNote,
-    toggleViewLayout,
-    handleClearQuery,
-    emptyTrash,
+    },
+    contextMenu: {
+      openWorkspaceMenu,
+      searchRef,
+      changeQuery,
+      openKanbanNote,
+      handleToggleFavoriteKanbanCard,
+      kanbanColumnsRef,
+      handleMoveKanbanCard,
+      handleRemoveKanbanCard,
+      handleTrashKanbanCard,
+      handleCreateNoteInKanbanColumn,
+      notesRef,
+      pendingTrashCount,
+      emptyingTrash,
+      view,
+      selectedNoteIds,
+      clearNoteSelection,
+      viewLayout,
+      isMobileViewport,
+      openInSplit,
+      handleNoteSwipeAction,
+      restoreSelectedNotes,
+      deleteSelectedNotes,
+      handleToggleFavoriteNote,
+      handleAddExistingNoteToKanban,
+      notebooks,
+      selectNotebook,
+      createNoteInNotebook,
+      sidebarCollapsed,
+      selectView,
+      handleCollapseSidebar: toggleSidebar,
+      closeOutline,
+      query,
+      totalNotes,
+      toggleViewLayout,
+      emptyTrash,
+    },
   });
-
-  const isSplitEditor = Boolean(splitNoteId && !isMobileViewport);
-  const handleMemoConverted = useCallback(
-    (note: Note) => {
-      revealCreatedNote(note, { view: "inbox", notebookId: note.notebookId });
-      void refreshNotebooks();
-      notifyInfo("随记已转为笔记，原随记已移除");
-    },
-    [notifyInfo, refreshNotebooks, revealCreatedNote],
-  );
-  const handleRetryTasks = useCallback(
-    () => setTaskRefreshToken((value) => value + 1),
-    [setTaskRefreshToken],
-  );
-  const handleScrollToSplitOutlineItem = useCallback(
-    (id: string) => splitOutlineNavigateRef.current?.(id),
-    [splitOutlineNavigateRef],
-  );
-  const handleFocusSelectedEditor = useCallback(() => {
-    if (selectedId) setEditorFocusNoteId(selectedId);
-  }, [selectedId, setEditorFocusNoteId]);
-  const handleBackToKanban = useCallback(() => {
-    closeSplit();
-    setCardEditingNoteId(null);
-    setKanbanOpen(true);
-    kanbanReturnRef.current = false;
-  }, [closeSplit, setCardEditingNoteId, setKanbanOpen]);
-  const handleBackToCards = useCallback(() => {
-    if (isSplitEditor) closeSplit();
-    setCardEditingNoteId(null);
-  }, [closeSplit, isSplitEditor, setCardEditingNoteId]);
-  const handleMoveCurrentNoteToNotebook = useCallback(
-    (targetNotebookId: string) => {
-      const id = selectedRef.current?.id;
-      if (id) void handleMoveNotesToNotebook([id], targetNotebookId, true);
-    },
-    [handleMoveNotesToNotebook, selectedRef],
-  );
-  const handleCloseNotebookDialog = useCallback(
-    () => setEditingNotebook(undefined),
-    [setEditingNotebook],
-  );
-  const handleRequestDeleteNotebook = useCallback(
-    (target: Notebook) =>
-      requestConfirm({
-        eyebrow: "删除笔记本",
-        title: `删除笔记本“${target.name}”？`,
-        description: "笔记本中的笔记会自动移入收件箱，笔记内容不会被删除。",
-        confirmLabel: "删除笔记本",
-        danger: true,
-        onConfirm: () => deleteNotebook(target.id),
-      }),
-    [deleteNotebook, requestConfirm],
-  );
-  const handleCloseConfirm = useCallback(() => setConfirmRequest(null), [setConfirmRequest]);
-  const handleCloseSplitPicker = useCallback(() => setSplitPickerOpen(false), [setSplitPickerOpen]);
-
-  const currentNotebook = notebookId
-    ? notebooks.find((notebook) => notebook.id === notebookId)
-    : undefined;
-  const listNewNote = currentNotebook ? handleNewNote : undefined;
-  const splitRenderedNote =
-    splitSelectedNote && splitSelectedRef.current?.id === splitSelectedNote.id
-      ? splitSelectedNote
-      : (splitSelectedRef.current ?? splitSelectedNote);
-  const splitRenderedNoteContent =
-    splitRenderedNote && splitSelectedRef.current?.id === splitRenderedNote.id
-      ? splitSelectedRef.current.contentMarkdown
-      : (splitRenderedNote?.contentMarkdown ?? "");
-  const commandNoteReady = Boolean(
-    (!isMobileViewport || mobilePage === "editor") &&
-    renderedNote &&
-    selectedRef.current?.id === renderedNote.id &&
-    !isNoteLoading,
-  );
-  const isCardsLayout = !isMobileViewport && viewLayout === "cards";
-  const showCardsGrid = !tasksOpen && !kanbanOpen && isCardsLayout && cardEditingNoteId === null;
-  const editorContentInert = isMobileViewport && mobilePage !== "editor";
-  if (mobilePage === "editor") mobileEditorVisitedRef.current = true;
-  const mountEditor = !isMobileViewport || mobileEditorVisitedRef.current;
-
-  const mobileBackLabel = kanbanReturnRef.current
-    ? "看板"
-    : !isSplitEditor && tasksOpen
-      ? "任务"
-      : query
-        ? "搜索结果"
-        : (currentNotebook?.name ?? viewLabel(view));
-
   return (
-    <MemoWorkspaceProvider
-      active={memosOpen}
-      userKey={currentUserKey}
-      externalRevision={memoRefreshToken}
-      onUnauthorized={handleUnauthorized}
-    >
-      <div
-        onContextMenu={handleWorkspaceContextMenu}
-        onKeyDown={(event) =>
-          dispatchKeyboardContextMenu(
-            event,
-            "dialog, input, textarea, [contenteditable='true'], .editor-panel",
-          )
-        }
-        data-mobile-page={isMobileViewport ? mobilePage : undefined}
-        className={`app-shell ${sidebarCollapsed ? "sidebar-collapsed" : ""} ${focusMode || autoReadingMode ? "is-focus-mode" : ""} ${autoReadingMode ? "is-auto-reading-mode" : ""} ${isCardsLayout ? "layout-cards" : ""} ${tasksOpen ? "is-tasks-open" : ""} ${kanbanOpen ? "is-kanban-open" : ""} ${memosOpen ? "is-memos-open" : ""}`}
-      >
-        {!isMobileViewport && (
-          <Sidebar
-            onReorderNotebooks={handleReorderNotebooks}
-            reorderingNotebooks={reorderingNotebooks}
-            view={view}
-            setView={selectView}
-            notebooks={notebooks}
-            notebookId={notebookId}
-            setNotebookId={selectNotebook}
-            query={queryDraft}
-            setQuery={handleQueryDraftChange}
-            onSubmitQuery={submitQuery}
-            searchRef={searchRef}
-            onNewInboxNote={handleNewInboxNote}
-            creatingNote={creatingNote}
-            onCreateNotebook={handleCreateNotebook}
-            collapsed={sidebarCollapsed}
-            onCollapse={toggleSidebar}
-            onMoveNotesToNotebook={handleMoveNotesToNotebook}
-            onTrashNotes={handleTrashNotes}
-            tasksActive={tasksOpen}
-            onOpenTasks={openTasks}
-            memoActive={memosOpen}
-            onOpenMemo={openMemos}
-            kanbanActive={kanbanOpen}
-            onOpenKanban={openKanban}
-          />
-        )}
-        <WorkspaceCollections
-          isMobileViewport={isMobileViewport}
-          mobilePage={mobilePage}
-          memosOpen={memosOpen}
-          tasksOpen={tasksOpen}
-          kanbanOpen={kanbanOpen}
-          view={view}
-          notebooks={notebooks}
-          notebookId={notebookId}
-          reorderingNotebooks={reorderingNotebooks}
-          notes={notes}
-          tasks={tasks}
-          tasksTotal={currentTaskSnapshot?.total ?? 0}
-          hasMoreTasks={currentTaskSnapshot !== null && currentTaskSnapshot.nextCursor !== null}
-          tasksMoreLoading={tasksMoreLoading}
-          tasksMoreError={tasksMoreError}
-          taskNotebookId={taskNotebookId}
-          taskStatus={taskStatus}
-          tasksLoading={tasksLoading}
-          busyTasks={busyTasks}
-          tasksError={tasksError}
-          kanbanColumns={kanbanColumns}
-          kanbanLoading={kanbanLoading}
-          onReorderNotebooks={handleReorderNotebooks}
-          onSelectView={selectView}
-          onSelectNotebook={selectNotebook}
-          onCreateNotebook={handleCreateNotebook}
-          onEditNotebook={handleEditNotebook}
-          onDeleteNotebook={handleDeleteNotebook}
-          onLogout={logout}
-          onOpenTasks={openTasks}
-          onOpenMemos={openMemos}
-          onOpenKanban={openKanban}
-          onBackMobilePage={backMobilePage}
-          onMemoConverted={handleMemoConverted}
-          onRetryTasks={handleRetryTasks}
-          onTaskNotebookChange={setTaskNotebookId}
-          onTaskStatusChange={setTaskStatus}
-          onSelectTask={selectTask}
-          onToggleTask={handleToggleTask}
-          onLoadMoreTasks={loadMoreTasks}
-          onOpenKanbanNote={openKanbanNote}
-          onCreateKanbanNote={handleCreateNoteInKanbanColumn}
-          onAddExistingKanbanNote={handleAddExistingNoteToKanban}
-          onMoveKanbanCard={handleMoveKanbanCard}
-          onTrashKanbanCard={handleTrashKanbanCard}
-          onLoadMoreKanbanColumn={loadMoreKanbanColumn}
-          onToggleFavoriteKanbanCard={handleToggleFavoriteKanbanCard}
-        />
-        {!tasksOpen && !kanbanOpen && !memosOpen && !isCardsLayout && (
-          <NoteListPanel
-            notes={visibleNotes}
-            listStatus={listStatus}
-            onRetryList={reloadNotes}
-            total={listStatus === "ready" ? totalNotes : 0}
-            hasMore={listStatus === "ready" && hasMoreNotes}
-            selectedId={selectedId}
-            selectedIds={selectedNoteIds}
-            onSelect={handleSelectListNote}
-            onToggleFavoriteNote={handleToggleFavoriteNote}
-            onDeleteSelected={deleteSelectedNotes}
-            onNoteSwipeAction={handleNoteSwipeAction}
-            view={view}
-            query={query}
-            currentNotebookName={currentNotebook?.name}
-            onEmptyTrash={view === "trash" ? emptyTrash : undefined}
-            trashBusy={pendingTrashCount > 0 || emptyingTrash}
-            onNewNote={listNewNote}
-            creatingNote={creatingNote}
-            onClearQuery={handleClearQuery}
-            isMobileViewport={isMobileViewport}
-            onOpenSidebar={handleOpenSidebar}
-            transitionToken={listTransitionToken}
-            outlineOpen={!isMobileViewport && outlineOpen}
-            outlineItems={
-              activePane === "secondary" && splitNoteId ? splitOutlineItems : outlineItems
-            }
-            activeOutlineId={
-              activePane === "secondary" && splitNoteId ? splitActiveOutlineId : activeOutlineId
-            }
-            onScrollToOutlineItem={
-              activePane === "secondary" && splitNoteId
-                ? handleScrollToSplitOutlineItem
-                : handleScrollToOutlineItem
-            }
-            onCloseOutline={closeOutline}
-            onLoadMore={loadMoreNotes}
-            isLoadingMore={isLoadingMore}
-            virtualizationScope={listScope}
-            onFocusEditor={handleFocusSelectedEditor}
-            inert={isMobileViewport && mobilePage !== "list"}
-          />
-        )}
-        {showCardsGrid && (
-          <NoteCardGridPanel
-            notes={visibleNotes}
-            listStatus={listStatus}
-            onRetryList={reloadNotes}
-            total={listStatus === "ready" ? totalNotes : 0}
-            hasMore={listStatus === "ready" && hasMoreNotes}
-            isMobileViewport={isMobileViewport}
-            selectedIds={selectedNoteIds}
-            onOpenNote={handleOpenCardNote}
-            onToggleSelectNote={handleToggleCardSelection}
-            onDeleteSelected={deleteSelectedNotes}
-            view={view}
-            query={query}
-            onClearQuery={handleClearQuery}
-            notebooks={notebooks}
-            onToggleFavoriteNote={handleToggleFavoriteNote}
-            onEmptyTrash={view === "trash" ? emptyTrash : undefined}
-            trashBusy={pendingTrashCount > 0 || emptyingTrash}
-            transitionToken={listTransitionToken}
-            onOpenSidebar={handleOpenSidebar}
-            onLoadMore={loadMoreNotes}
-            isLoadingMore={isLoadingMore}
-            scrollScope={listScope}
-            initialScrollTop={
-              cardGridScrollPositionRef.current.scope === listScope
-                ? cardGridScrollPositionRef.current.top
-                : 0
-            }
-            onScrollPositionChange={handleCardGridScrollPositionChange}
-            inert={isMobileViewport && mobilePage !== "list"}
-          />
-        )}
-        {!memosOpen &&
-          (!showCardsGrid || isMobileViewport) &&
-          (!kanbanOpen || (isMobileViewport && mobilePage === "editor")) && (
-            <WorkspaceEditorArea
-              editorRegionRef={editorRegionRef}
-              editorContentInert={editorContentInert}
-              mountEditor={mountEditor}
-              renderedNote={renderedNote}
-              renderedNoteContent={renderedNoteContent}
-              splitRenderedNote={splitRenderedNote}
-              splitRenderedNoteContent={splitRenderedNoteContent}
-              splitNoteId={splitNoteId}
-              isMobileViewport={isMobileViewport}
-              isSplitEditor={isSplitEditor}
-              splitRatio={splitRatio}
-              setSplitRatio={setSplitRatio}
-              activePane={activePane}
-              setActivePane={setActivePane}
-              notes={notes}
-              handleNavigateWikiLinkPrimary={handleNavigateWikiLinkPrimary}
-              handleNavigateWikiLinkSplit={handleNavigateWikiLinkSplit}
-              handleCreateAndLinkNote={handleCreateAndLinkNote}
-              selectNote={selectNote}
-              openInSplit={openInSplit}
-              resultSearch={resultSearch}
-              inNoteSearchQuery={inNoteSearchQuery}
-              replaceRequest={replaceRequest}
-              handleReplaceRequestHandled={handleReplaceRequestHandled}
-              taskNavigation={taskNavigation}
-              handleTaskNavigationMissing={handleTaskNavigationMissing}
-              handleClearInNoteSearch={handleClearInNoteSearch}
-              registerEditorMarkdownReader={registerEditorMarkdownReader}
-              registerEditorMarkdownDirty={registerEditorMarkdownDirty}
-              splitMarkdownReaderRef={splitMarkdownReaderRef}
-              splitMarkdownDirtyNoteRef={splitMarkdownDirtyNoteRef}
-              saveState={saveState}
-              splitSaveState={splitSaveState}
-              isNoteLoading={isNoteLoading}
-              splitIsNoteLoading={splitIsNoteLoading}
-              creatingNote={creatingNote}
-              busyTasks={busyTasks}
-              emptyingTrash={emptyingTrash}
-              pendingTrashCount={pendingTrashCount}
-              trashOperationsRef={trashOperationsRef}
-              noteReloadToken={noteReloadToken}
-              splitNoteReloadToken={splitNoteReloadToken}
-              editorFocusNoteId={editorFocusNoteId}
-              splitEditorFocusNoteId={splitEditorFocusNoteId}
-              commandOpen={commandOpen}
-              handleEditorFocus={handleEditorFocus}
-              handleSplitEditorFocus={handleSplitEditorFocus}
-              onNoteChange={onNoteChange}
-              onSplitNoteChange={onSplitNoteChange}
-              requestDraftRecovery={requestDraftRecovery}
-              saveNoteNow={saveNoteNow}
-              requestConflictReload={requestConflictReload}
-              requestSplitConflictReload={requestSplitConflictReload}
-              handleExportImage={handleExportImage}
-              toggleFavorite={toggleFavorite}
-              handleToggleFavoriteNote={handleToggleFavoriteNote}
-              moveToTrash={moveToTrash}
-              restoreFromTrash={restoreFromTrash}
-              permanentDeleteNote={permanentDeleteNote}
-              handleSplitMoveToTrash={handleSplitMoveToTrash}
-              handleSplitRestore={handleSplitRestore}
-              handleSplitPermanentDelete={handleSplitPermanentDelete}
-              handleOpenList={handleOpenList}
-              mobileBackLabel={mobileBackLabel}
-              onBackToKanban={kanbanReturnRef.current ? handleBackToKanban : undefined}
-              onBackToCards={
-                !kanbanReturnRef.current && isCardsLayout && !tasksOpen
-                  ? handleBackToCards
-                  : undefined
-              }
-              handleUploadImage={handleUploadImage}
-              deferredImages={deferredImages}
-              onDeferImage={onDeferImage}
-              onBackgroundImageError={onBackgroundImageError}
-              insertDeferredImages={insertDeferredImages}
-              focusMode={focusMode}
-              autoReadingMode={autoReadingMode}
-              toggleAutoReadingMode={toggleAutoReadingMode}
-              exitAutoReadingMode={exitAutoReadingMode}
-              typewriterMode={typewriterMode}
-              outlineOpen={outlineOpen}
-              outlineItems={outlineItems}
-              activeOutlineId={activeOutlineId}
-              splitOutlineItems={splitOutlineItems}
-              splitActiveOutlineId={splitActiveOutlineId}
-              toggleOutline={toggleOutline}
-              closeOutline={closeOutline}
-              handleOutlineItemsChange={handleOutlineItemsChange}
-              handleOutlineActiveChange={handleOutlineActiveChange}
-              handleOutlineNavigationReady={handleOutlineNavigationReady}
-              handleSplitOutlineItemsChange={handleSplitOutlineItemsChange}
-              handleSplitOutlineActiveChange={handleSplitOutlineActiveChange}
-              handleSplitOutlineNavigationReady={handleSplitOutlineNavigationReady}
-              handleToggleSplit={
-                !isMobileViewport && viewLayout === "cards" ? handleToggleSplit : undefined
-              }
-              closeSplit={closeSplit}
-              view={view}
-              handleNewNote={handleNewNote}
-              listTransitionToken={listTransitionToken}
-            />
-          )}
-        {isMobileViewport && mobilePage !== "editor" && mobilePage !== "memos" && (
-          <MobileBottomBar
-            query={queryDraft}
-            setQuery={handleQueryDraftChange}
-            onSubmitQuery={submitQuery}
-            searchRef={searchRef}
-            creatingNote={creatingNote}
-            onNewNote={
-              mobilePage === "home"
-                ? handleNewInboxNote
-                : view === "trash"
-                  ? undefined
-                  : handleNewNote
-            }
-          />
-        )}
-        <WorkspaceDialogs
-          isMobileViewport={isMobileViewport}
-          commandOpen={commandOpen}
-          commandInitialQuery={commandInitialQuery}
-          commandNoteReady={commandNoteReady}
-          renderedNote={renderedNote}
-          notebooks={notebooks}
-          focusMode={focusMode}
-          autoReadingMode={autoReadingMode}
-          splitNoteId={splitNoteId}
-          typewriterMode={typewriterMode}
-          viewLayout={viewLayout}
-          pwaState={pwaState}
-          themePreference={themePreference}
-          imageExportSnapshot={imageExportSnapshot}
-          editingNotebook={editingNotebook}
-          confirmRequest={confirmRequest}
-          splitPickerOpen={splitPickerOpen}
-          notes={notes}
-          selectedId={selectedId}
-          notice={notice}
-          offline={isOffline}
-          workspaceMenu={workspaceMenu}
-          onCloseCommandMenu={closeCommandMenu}
-          onCommand={command}
-          onCreateNoteInNotebook={createNoteInNotebook}
-          onMoveCurrentNoteToNotebook={handleMoveCurrentNoteToNotebook}
-          onSearchInCurrentNote={handleSearchInCurrentNote}
-          onReplaceInCurrentNote={openReplaceInCurrentNote}
-          onSearchGlobal={handleSearchGlobal}
-          onCloseImageExport={closeImageExport}
-          onCloseNotebookDialog={handleCloseNotebookDialog}
-          onSaveNotebookDraft={saveNotebookDraft}
-          onSavedNotebook={saveNotebook}
-          onRequestDeleteNotebook={handleRequestDeleteNotebook}
-          onCloseConfirm={handleCloseConfirm}
-          onCloseSplitPicker={handleCloseSplitPicker}
-          onSelectSplitNote={handleSelectSplitNote}
-          onDismissNotice={dismissNotice}
-          onPauseNotice={pauseNotice}
-        />
-      </div>
-    </MemoWorkspaceProvider>
+    <WorkspaceLayout
+      currentUserKey={currentUserKey}
+      handleUnauthorized={handleUnauthorized}
+      mobile={mobile}
+      panels={panels}
+      preferences={preferences}
+      themePreference={themePreference}
+      searchState={searchState}
+      collection={collection}
+      taskData={taskData}
+      kanbanData={kanbanData}
+      editorState={editorState}
+      editorDrafts={editorDrafts}
+      splitState={splitState}
+      notebookData={notebookData}
+      notices={notices}
+      lifecycle={lifecycle}
+      noteList={noteListState}
+      noteCreation={noteCreation}
+      notebookEditor={notebookEditor}
+      noteSync={noteSync}
+      trashActions={trashActions}
+      collectionActions={collectionActions}
+      splitActions={splitActions}
+      navigation={{
+        selectView,
+        openTasks,
+        openKanban,
+        openMemos,
+        openKanbanNote,
+        selectNotebook,
+        handleQueryDraftChange,
+        submitQuery,
+      }}
+      commands={{ logout, command, openReplaceInCurrentNote }}
+      searchActions={{
+        closeCommandMenu,
+        handleSearchInCurrentNote,
+        handleSearchGlobal,
+        handleClearInNoteSearch,
+      }}
+      wikiActions={{
+        handleNavigateWikiLinkPrimary,
+        handleNavigateWikiLinkSplit,
+        handleCreateAndLinkNote,
+      }}
+      taskActions={{ selectTask, handleToggleTask, handleTaskNavigationMissing }}
+      uiActions={uiActions}
+      saveQueue={saveQueue}
+      exportState={exportState}
+      dialogs={dialogs}
+      workspaceMenu={workspaceMenu}
+      onNoteChange={onNoteChange}
+      kanbanReturnRef={kanbanReturnRef}
+      editorRegionRef={editorRegionRef}
+      cardGridScrollPositionRef={cardGridScrollPositionRef}
+      splitMarkdownReaderRef={splitMarkdownReaderRef}
+      splitMarkdownDirtyNoteRef={splitMarkdownDirtyNoteRef}
+      trashOperationsRef={trashOperationsRef}
+    />
   );
 }
