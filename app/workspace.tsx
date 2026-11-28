@@ -1,4 +1,4 @@
-import { useCallback, useDeferredValue, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { dispatchKeyboardContextMenu, useContextMenu } from "./context-menu";
 import { subscribePwa, type PwaState } from "./pwa";
@@ -10,12 +10,10 @@ import {
   type Notebook,
   type User,
 } from "../shared/types";
-import { useOutlineState } from "./workspace/use-outline-state";
 import { NoteListPanel, Sidebar } from "./workspace/panels";
 import { NoteCardGridPanel } from "./workspace/note-card-grid";
 import { registerDragOverGuard } from "./workspace/note-drag-drop";
 import { noteMetadataSnapshot, toNoteSummary, viewLabel } from "./workspace/helpers";
-import { useNoteSelection } from "./workspace/use-note-selection";
 import { isMissingNoteError, useNoteSaveQueue } from "./workspace/use-note-save-queue";
 import { emptyRealtimeRefreshPlan, type RealtimeRefreshPlan } from "./workspace/realtime-refresh";
 import { useWorkspaceShortcuts } from "./workspace/use-workspace-shortcuts";
@@ -62,6 +60,9 @@ import { WorkspaceCollections } from "./workspace/workspace-collections";
 import { WorkspaceDialogs } from "./workspace/workspace-dialogs";
 import { useWorkspaceDialogs } from "./workspace/use-workspace-dialogs";
 import { useWorkspacePanels } from "./workspace/use-workspace-panels";
+import { useWorkspaceCollectionState } from "./workspace/use-workspace-collection-state";
+import { useWorkspaceEditorState } from "./workspace/use-workspace-editor-state";
+import { useWorkspaceSearchState } from "./workspace/use-workspace-search-state";
 
 export type { ViewLayout } from "./workspace/use-workspace-preferences";
 
@@ -122,83 +123,10 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
   const pendingLinkedNoteRef = useRef(initialLinkedNoteId);
   const { preference: themePreference, setPreference: setThemePreference } = useThemePreference();
   const navigationIntentRef = useRef(0);
-  const [view, setView] = useState<NoteView>("all");
-  const [notebookId, setNotebookId] = useState<string>();
-  const [query, setQueryState] = useState("");
-  const [queryDraft, setQueryDraft] = useState("");
-  const deferredQuery = useDeferredValue(query);
-  const setQuery = useCallback((next: string) => {
-    setQueryDraft(next);
-    setQueryState(next);
-  }, []);
-  const [notes, setNotes] = useState<NoteSummary[]>([]);
-  const [totalNotes, setTotalNotes] = useState(0);
-  const [hasMoreNotes, setHasMoreNotes] = useState(false);
-  const [notesReloadToken, setNotesReloadToken] = useState(0);
-  const searchActiveRef = useRef(false);
-  searchActiveRef.current = Boolean(deferredQuery.trim());
-  const handleSearchableFieldsSaved = useCallback(() => {
-    if (searchActiveRef.current) setNotesReloadToken((value) => value + 1);
-  }, []);
-  const [listTransitionToken, setListTransitionToken] = useState(0);
-
+  const flushEditorDraftRef = useRef<() => void>(() => undefined);
   useEffect(() => {
     return registerDragOverGuard();
   }, []);
-  const listTransitionIntentRef = useRef(0);
-  const listTransitionConsumedRef = useRef(0);
-  const playListTransition = useCallback(() => {
-    listTransitionConsumedRef.current = listTransitionIntentRef.current;
-    setListTransitionToken((value) => value + 1);
-  }, []);
-  const notesRef = useRef<NoteSummary[]>([]);
-  const listRequestRef = useRef(0);
-  const listAbortRef = useRef<AbortController | null>(null);
-  const nextNotesCursorRef = useRef<string | null>(null);
-  const trashOperationsRef = useRef(new Set<string>());
-  const [pendingTrashCount, setPendingTrashCount] = useState(0);
-  const emptyingTrashRef = useRef(false);
-  const [emptyingTrash, setEmptyingTrash] = useState(false);
-  const requestedListScope = JSON.stringify([view, notebookId, query]);
-  const listScope =
-    query === deferredQuery
-      ? requestedListScope
-      : JSON.stringify([view, notebookId, deferredQuery]);
-  const listScopeRef = useRef(listScope);
-  if (listScopeRef.current !== listScope) nextNotesCursorRef.current = null;
-  listScopeRef.current = listScope;
-  const {
-    selectedNoteIds,
-    noteSelectionRef,
-    clearNoteSelection,
-    setNoteSelectionAnchor,
-    toggleNoteSelection,
-    pruneNoteSelectionTo,
-  } = useNoteSelection(requestedListScope);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const selectedIdRef = useRef<string | null>(null);
-  selectedIdRef.current = selectedId;
-  const [selectedNote, setSelectedNote] = useState<Note | null>(null);
-  const [outlineOpen, setOutlineOpen] = useState(false);
-  const {
-    items: outlineItems,
-    activeId: activeOutlineId,
-    navigateRef: outlineNavigateRef,
-    onItemsChange: handleOutlineItemsChange,
-    onActiveChange: handleOutlineActiveChange,
-    onNavigationReady: handleOutlineNavigationReady,
-    reset: resetOutline,
-  } = useOutlineState();
-  const [editorFocusNoteId, setEditorFocusNoteId] = useState<string | null>(null);
-  const handleEditorFocus = useCallback(() => setEditorFocusNoteId(null), []);
-  const selectedRef = useRef<Note | null>(null);
-  const activeNoteIdRef = useRef<string | null>(null);
-  const noteLoadRequestRef = useRef(0);
-  const noteAbortRef = useRef<AbortController | null>(null);
-  const noteOpeningRef = useRef<Promise<void> | null>(null);
-  const searchRef = useRef<HTMLInputElement>(null);
-  const searchOriginRef = useRef<{ view: NoteView; notebookId?: string } | null>(null);
-  const [isNoteLoading, setIsNoteLoading] = useState(false);
   const {
     sidebarCollapsed,
     setSidebarCollapsed,
@@ -211,6 +139,128 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
     viewLayout,
     setViewLayout,
   } = useWorkspacePreferences();
+  const {
+    searchRef,
+    commandOpen,
+    setCommandOpen,
+    commandInitialQuery,
+    setCommandInitialQuery,
+    inNoteSearchQuery,
+    setInNoteSearchQuery,
+    resultSearch,
+    setResultSearch,
+    resultSearchTokenRef,
+    replaceRequest,
+    setReplaceRequest,
+    handleReplaceRequestHandled,
+  } = useWorkspaceSearchState();
+  const {
+    view,
+    setView,
+    notebookId,
+    setNotebookId,
+    query,
+    setQuery,
+    queryDraft,
+    setQueryDraft,
+    deferredQuery,
+    notes,
+    notesRef,
+    replaceList,
+    totalNotes,
+    setTotalNotes,
+    hasMoreNotes,
+    setHasMoreNotes,
+    notesReloadToken,
+    setNotesReloadToken,
+    handleSearchableFieldsSaved,
+    listTransitionToken,
+    playListTransition,
+    requestListTransition,
+    playPendingListTransition,
+    listRequestRef,
+    listAbortRef,
+    nextNotesCursorRef,
+    trashOperationsRef,
+    pendingTrashCount,
+    setPendingTrashCount,
+    emptyingTrashRef,
+    emptyingTrash,
+    setEmptyingTrash,
+    listScope,
+    listScopeRef,
+    selectedNoteIds,
+    noteSelectionRef,
+    clearNoteSelection,
+    setNoteSelectionAnchor,
+    toggleNoteSelection,
+    pruneNoteSelectionTo,
+  } = useWorkspaceCollectionState();
+  const {
+    taskStatus,
+    setTaskStatus,
+    taskNotebookId,
+    setTaskNotebookId,
+    currentTaskSnapshot,
+    tasks,
+    tasksLoading,
+    tasksError,
+    tasksMoreLoading,
+    tasksMoreError,
+    loadMoreTasks,
+    setTaskRefreshToken,
+    taskNavigation,
+    setTaskNavigation,
+    taskNavigationTokenRef,
+    busyTasks,
+    setTaskBusy,
+    applyTaskToggle,
+    taskMutationsInFlightRef,
+  } = useWorkspaceTaskData(tasksOpen);
+  const {
+    selectedId,
+    setSelectedId,
+    selectedIdRef,
+    setSelectedNote,
+    setSelectedNoteMetadata,
+    selectedRef,
+    activeNoteIdRef,
+    noteLoadRequestRef,
+    noteAbortRef,
+    noteOpeningRef,
+    isNoteLoading,
+    setIsNoteLoading,
+    noteReloadToken,
+    setNoteReloadToken,
+    outlineOpen,
+    setOutlineOpen,
+    outlineItems,
+    activeOutlineId,
+    outlineNavigateRef,
+    handleOutlineItemsChange,
+    handleOutlineActiveChange,
+    handleOutlineNavigationReady,
+    resetOutline,
+    toggleOutline,
+    closeOutline,
+    editorFocusNoteId,
+    setEditorFocusNoteId,
+    handleEditorFocus,
+    selectNote,
+    renderedNote,
+    renderedNoteContent,
+  } = useWorkspaceEditorState({
+    focusMode,
+    navigationIntentRef,
+    setMemosOpen,
+    setInNoteSearchQuery,
+    setResultSearch,
+    setTaskNavigation,
+    clearNoteSelection,
+    flushEditorDraftRef,
+    setCardEditingNoteId,
+  });
+  const searchOriginRef = useRef<{ view: NoteView; notebookId?: string } | null>(null);
   const cardGridScrollPositionRef = useRef<{ scope: string; top: number }>({ scope: "", top: 0 });
   const editorRegionRef = useRef<HTMLElement | null>(null);
   const mobileRestoreRef = useRef<(context: MobileListContext, page: MobilePage) => void>(
@@ -239,41 +289,6 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
     },
     (context, page) => mobileRestoreRef.current(context, page),
   );
-  const toggleOutline = useCallback(() => {
-    if (focusMode) return;
-    setOutlineOpen((current) => !current);
-  }, [focusMode]);
-  const closeOutline = useCallback(() => setOutlineOpen(false), []);
-  const [commandOpen, setCommandOpen] = useState(false);
-  const [commandInitialQuery, setCommandInitialQuery] = useState("");
-  const [inNoteSearchQuery, setInNoteSearchQuery] = useState("");
-  const {
-    taskStatus,
-    setTaskStatus,
-    taskNotebookId,
-    setTaskNotebookId,
-    currentTaskSnapshot,
-    tasks,
-    tasksLoading,
-    tasksError,
-    tasksMoreLoading,
-    tasksMoreError,
-    loadMoreTasks,
-    setTaskRefreshToken,
-    taskNavigation,
-    setTaskNavigation,
-    taskNavigationTokenRef,
-    busyTasks,
-    setTaskBusy,
-    applyTaskToggle,
-    taskMutationsInFlightRef,
-  } = useWorkspaceTaskData(tasksOpen);
-  const [resultSearch, setResultSearch] = useState<{
-    id: string;
-    query: string;
-    token: number;
-  } | null>(null);
-  const resultSearchTokenRef = useRef(0);
   const kanbanReturnRef = useRef(false);
   const {
     notice,
@@ -291,10 +306,6 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
     handleReorderNotebooks,
     invalidateNotebookRequests,
   } = useWorkspaceNotebookData({ trashOperationsRef, emptyingTrashRef, notifyError });
-  const [noteReloadToken, setNoteReloadToken] = useState(0);
-  const setSelectedNoteMetadata = useCallback((note: Note | null) => {
-    setSelectedNote(note ? noteMetadataSnapshot(note) : null);
-  }, []);
   const [pwaState, setPwaState] = useState<PwaState>({
     standalone: false,
     canInstall: false,
@@ -302,10 +313,6 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
   });
   const realtimeRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingRealtimeRefreshRef = useRef<RealtimeRefreshPlan>(emptyRealtimeRefreshPlan());
-  const replaceList = useCallback((next: NoteSummary[]) => {
-    notesRef.current = next;
-    setNotes(next);
-  }, []);
   const {
     splitNoteId,
     setSplitNoteId,
@@ -357,20 +364,15 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
     });
     playListTransition();
   }, [closeSplitRef, playListTransition, setViewLayout]);
-  const [replaceRequest, setReplaceRequest] = useState<{
-    noteId: string;
-    token: number;
-    query: string;
-  } | null>(null);
   const persistRef = useRef<ReturnType<typeof useNoteSaveQueue>["persist"]>(() => undefined);
   const {
     editorMarkdownReaderRef,
     editorMarkdownDirtyNoteRef,
-    flushEditorDraftRef,
     registerEditorMarkdownReader,
     registerEditorMarkdownDirty,
     flushActiveEditorDraft,
   } = useWorkspaceEditorDrafts({
+    flushEditorDraftRef,
     selectedRef,
     splitSelectedRef,
     splitMarkdownReaderRef,
@@ -382,7 +384,7 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
       if (activeNoteIdRef.current === noteId) setNoteReloadToken((value) => value + 1);
       if (splitNoteIdRef.current === noteId) setSplitNoteReloadToken((value) => value + 1);
     },
-    [setSplitNoteReloadToken, splitNoteIdRef],
+    [activeNoteIdRef, setNoteReloadToken, setSplitNoteReloadToken, splitNoteIdRef],
   );
   const {
     saveState,
@@ -448,17 +450,10 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
   persistRef.current = persist;
 
   useEffect(() => subscribePwa(setPwaState), []);
-  const requestListTransition = useCallback(() => {
-    listTransitionIntentRef.current += 1;
-  }, []);
-  const playPendingListTransition = useCallback(() => {
-    if (listTransitionIntentRef.current === listTransitionConsumedRef.current) return;
-    playListTransition();
-  }, [playListTransition]);
   const invalidateCollections = useCallback(() => {
     listRequestRef.current += 1;
     invalidateNotebookRequests();
-  }, [invalidateNotebookRequests]);
+  }, [invalidateNotebookRequests, listRequestRef]);
   const isMissingDraft = useCallback(
     (noteId: string) => isMissingNoteError(failedSavesRef.current.get(noteId)),
     [failedSavesRef],
@@ -527,35 +522,6 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
     }, [hasUnsavedWork, notifyInfo, ready, refreshNotebooks, reloadNotes]),
   });
 
-  const selectNote = useCallback(
-    (id: string | null) => {
-      navigationIntentRef.current += 1;
-      if (id) setMemosOpen(false);
-      setInNoteSearchQuery("");
-      setResultSearch(null);
-      setTaskNavigation(null);
-      clearNoteSelection();
-      if (activeNoteIdRef.current === id) return;
-      flushEditorDraftRef.current();
-      noteLoadRequestRef.current += 1;
-
-      activeNoteIdRef.current = id;
-      setSelectedId(id);
-      setIsNoteLoading(Boolean(id));
-      if (!id) {
-        selectedRef.current = null;
-        setSelectedNote(null);
-        setCardEditingNoteId(null);
-      }
-    },
-    [
-      clearNoteSelection,
-      flushEditorDraftRef,
-      setCardEditingNoteId,
-      setMemosOpen,
-      setTaskNavigation,
-    ],
-  );
   mobileRestoreRef.current = (context, page) => {
     navigationIntentRef.current += 1;
     flushEditorDraftRef.current();
@@ -573,12 +539,12 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
     setOutlineOpen(false);
     resetOutline();
     setAutoReadingMode(false);
-  }, [resetOutline, selectedId, setAutoReadingMode]);
+  }, [resetOutline, selectedId, setAutoReadingMode, setOutlineOpen]);
   useEffect(() => {
     if (focusMode || autoReadingMode) {
       setOutlineOpen(false);
     }
-  }, [autoReadingMode, focusMode]);
+  }, [autoReadingMode, focusMode, setOutlineOpen]);
   const { removeFromList, patchNoteFromRemote, removeManyFromList } = useWorkspaceListChanges({
     notesRef,
     replaceList,
@@ -632,7 +598,7 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
       clearTimeout(timer);
       listRequestRef.current += 1;
     };
-  }, [loadNotes, ready]);
+  }, [listRequestRef, loadNotes, nextNotesCursorRef, ready, setHasMoreNotes]);
   useEffect(
     () => () => {
       navigationIntentRef.current += 1;
@@ -641,7 +607,7 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
       noteAbortRef.current?.abort();
       if (realtimeRefreshTimerRef.current !== null) clearTimeout(realtimeRefreshTimerRef.current);
     },
-    [],
+    [listAbortRef, noteAbortRef, noteLoadRequestRef],
   );
 
   const onNoteChange = useWorkspaceNoteChange({
@@ -679,14 +645,24 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
     },
     [
       clearPendingForNote,
+      activeNoteIdRef,
       flushEditorDraftRef,
       invalidateCollections,
+      notesRef,
       openMobileNote,
       playListTransition,
       replaceList,
       setCardEditingNoteId,
+      setEditorFocusNoteId,
+      setIsNoteLoading,
       setMemosOpen,
+      setNotebookId,
       setQuery,
+      setSelectedId,
+      setSelectedNote,
+      setTotalNotes,
+      setView,
+      selectedRef,
     ],
   );
   const {
@@ -928,9 +904,6 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
     replaceList,
   });
 
-  const handleReplaceRequestHandled = useCallback((token: number) => {
-    setReplaceRequest((current) => (current?.token === token ? null : current));
-  }, []);
   const {
     selectView,
     openTasks,
@@ -1355,7 +1328,7 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
   );
   const handleFocusSelectedEditor = useCallback(() => {
     if (selectedId) setEditorFocusNoteId(selectedId);
-  }, [selectedId]);
+  }, [selectedId, setEditorFocusNoteId]);
   const handleBackToKanban = useCallback(() => {
     closeSplit();
     setCardEditingNoteId(null);
@@ -1371,7 +1344,7 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
       const id = selectedRef.current?.id;
       if (id) void handleMoveNotesToNotebook([id], targetNotebookId, true);
     },
-    [handleMoveNotesToNotebook],
+    [handleMoveNotesToNotebook, selectedRef],
   );
   const handleCloseNotebookDialog = useCallback(
     () => setEditingNotebook(undefined),
@@ -1396,16 +1369,6 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
     ? notebooks.find((notebook) => notebook.id === notebookId)
     : undefined;
   const listNewNote = currentNotebook ? handleNewNote : undefined;
-  // selectedNote 只保留元数据；正文从 selectedRef 单独传入，纯正文同步不更新 React state。
-  // 这样 memo(NoteEditor) 不会因每次输入触发的 Markdown 同步而重渲染，也不会在 state 中留住旧正文。
-  const renderedNote =
-    selectedNote && selectedRef.current?.id === selectedNote.id
-      ? selectedNote
-      : (selectedRef.current ?? selectedNote);
-  const renderedNoteContent =
-    renderedNote && selectedRef.current?.id === renderedNote.id
-      ? selectedRef.current.contentMarkdown
-      : (renderedNote?.contentMarkdown ?? "");
   const splitRenderedNote =
     splitSelectedNote && splitSelectedRef.current?.id === splitSelectedNote.id
       ? splitSelectedNote

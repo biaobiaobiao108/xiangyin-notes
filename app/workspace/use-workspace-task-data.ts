@@ -3,6 +3,13 @@ import { api } from "../api";
 import type { TaskSummary } from "../../shared/types";
 import { reloadTaskPages } from "./task-pages";
 
+export type WorkspaceTaskNavigation = {
+  noteId: string;
+  ordinal: number;
+  text: string;
+  token: number;
+};
+
 export function useWorkspaceTaskData(tasksOpen: boolean) {
   const [taskStatus, setTaskStatus] = useState<"open" | "done" | "all">("open");
   const [taskNotebookId, setTaskNotebookId] = useState("");
@@ -29,12 +36,7 @@ export function useWorkspaceTaskData(tasksOpen: boolean) {
   const tasksLoading = tasksOpen && !hasTaskSnapshot && taskLoadError?.queryKey !== taskQueryKey;
   const tasksError = taskLoadError?.queryKey === taskQueryKey ? taskLoadError.message : null;
   const [taskRefreshToken, setTaskRefreshToken] = useState(0);
-  const [taskNavigation, setTaskNavigation] = useState<{
-    noteId: string;
-    ordinal: number;
-    text: string;
-    token: number;
-  } | null>(null);
+  const [taskNavigation, setTaskNavigation] = useState<WorkspaceTaskNavigation | null>(null);
   const taskNavigationTokenRef = useRef(0);
   const [busyTasks, setBusyTasks] = useState<ReadonlyMap<string, number>>(() => new Map());
   const taskMutationsInFlightRef = useRef(new Map<string, number>());

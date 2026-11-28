@@ -1,23 +1,52 @@
-import { useRef, useState } from "react";
+import { useCallback, useReducer, useRef, type SetStateAction } from "react";
+import {
+  initialWorkspaceDestinationState,
+  workspaceDestinationReducer,
+  type WorkspaceCollectionDestination,
+} from "./workspace-destinations";
 
 export function useWorkspacePanels() {
-  const [tasksOpen, setTasksOpen] = useState(false);
-  const [kanbanOpen, setKanbanOpen] = useState(false);
-  const [memosOpen, setMemosOpen] = useState(false);
-  const [memoRefreshToken, setMemoRefreshToken] = useState(0);
-  const [cardEditingNoteId, setCardEditingNoteId] = useState<string | null>(null);
+  const [state, dispatch] = useReducer(
+    workspaceDestinationReducer,
+    initialWorkspaceDestinationState,
+  );
+  const setPanel = useCallback(
+    (destination: WorkspaceCollectionDestination, value: SetStateAction<boolean>) =>
+      dispatch({ type: "set-panel", destination, value }),
+    [],
+  );
+  const setTasksOpen = useCallback(
+    (value: SetStateAction<boolean>) => setPanel("tasks", value),
+    [setPanel],
+  );
+  const setKanbanOpen = useCallback(
+    (value: SetStateAction<boolean>) => setPanel("kanban", value),
+    [setPanel],
+  );
+  const setMemosOpen = useCallback(
+    (value: SetStateAction<boolean>) => setPanel("memos", value),
+    [setPanel],
+  );
+  const setMemoRefreshToken = useCallback(
+    (value: SetStateAction<number>) => dispatch({ type: "update-memo-refresh", value }),
+    [],
+  );
+  const setCardEditingNoteId = useCallback(
+    (value: SetStateAction<string | null>) => dispatch({ type: "set-card-editing", value }),
+    [],
+  );
   const mobileEditorVisitedRef = useRef(false);
 
   return {
-    tasksOpen,
+    tasksOpen: state.destination === "tasks",
     setTasksOpen,
-    kanbanOpen,
+    kanbanOpen: state.destination === "kanban",
     setKanbanOpen,
-    memosOpen,
+    memosOpen: state.destination === "memos",
     setMemosOpen,
-    memoRefreshToken,
+    memoRefreshToken: state.memoRefreshToken,
     setMemoRefreshToken,
-    cardEditingNoteId,
+    cardEditingNoteId: state.cardEditingNoteId,
     setCardEditingNoteId,
     mobileEditorVisitedRef,
   };

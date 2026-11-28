@@ -1,0 +1,143 @@
+import { useCallback, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import type { Note } from "../../shared/types";
+import { noteMetadataSnapshot } from "./helpers";
+import { useOutlineState } from "./use-outline-state";
+import type { WorkspaceResultSearch } from "./use-workspace-search-state";
+import type { WorkspaceTaskNavigation } from "./use-workspace-task-data";
+
+type Ref<T> = { current: T };
+type Setter<T> = Dispatch<SetStateAction<T>>;
+type Options = {
+  focusMode: boolean;
+  navigationIntentRef: Ref<number>;
+  setMemosOpen: Setter<boolean>;
+  setInNoteSearchQuery: Setter<string>;
+  setResultSearch: Setter<WorkspaceResultSearch>;
+  setTaskNavigation: Setter<WorkspaceTaskNavigation | null>;
+  clearNoteSelection: () => void;
+  flushEditorDraftRef: Ref<() => void>;
+  setCardEditingNoteId: Setter<string | null>;
+};
+
+export function useWorkspaceEditorState({
+  focusMode,
+  navigationIntentRef,
+  setMemosOpen,
+  setInNoteSearchQuery,
+  setResultSearch,
+  setTaskNavigation,
+  clearNoteSelection,
+  flushEditorDraftRef,
+  setCardEditingNoteId,
+}: Options) {
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selectedIdRef = useRef<string | null>(null);
+  selectedIdRef.current = selectedId;
+  const [selectedNote, setSelectedNote] = useState<Note | null>(null);
+  const selectedRef = useRef<Note | null>(null);
+  const activeNoteIdRef = useRef<string | null>(null);
+  const noteLoadRequestRef = useRef(0);
+  const noteAbortRef = useRef<AbortController | null>(null);
+  const noteOpeningRef = useRef<Promise<void> | null>(null);
+  const [isNoteLoading, setIsNoteLoading] = useState(false);
+  const [noteReloadToken, setNoteReloadToken] = useState(0);
+
+  const [outlineOpen, setOutlineOpen] = useState(false);
+  const {
+    items: outlineItems,
+    activeId: activeOutlineId,
+    navigateRef: outlineNavigateRef,
+    onItemsChange: handleOutlineItemsChange,
+    onActiveChange: handleOutlineActiveChange,
+    onNavigationReady: handleOutlineNavigationReady,
+    reset: resetOutline,
+  } = useOutlineState();
+  const [editorFocusNoteId, setEditorFocusNoteId] = useState<string | null>(null);
+  const handleEditorFocus = useCallback(() => setEditorFocusNoteId(null), []);
+  const toggleOutline = useCallback(() => {
+    if (focusMode) return;
+    setOutlineOpen((current) => !current);
+  }, [focusMode]);
+  const closeOutline = useCallback(() => setOutlineOpen(false), []);
+
+  const setSelectedNoteMetadata = useCallback((note: Note | null) => {
+    setSelectedNote(note ? noteMetadataSnapshot(note) : null);
+  }, []);
+  const selectNote = useCallback(
+    (id: string | null) => {
+      navigationIntentRef.current += 1;
+      if (id) setMemosOpen(false);
+      setInNoteSearchQuery("");
+      setResultSearch(null);
+      setTaskNavigation(null);
+      clearNoteSelection();
+      if (activeNoteIdRef.current === id) return;
+      flushEditorDraftRef.current();
+      noteLoadRequestRef.current += 1;
+
+      activeNoteIdRef.current = id;
+      setSelectedId(id);
+      setIsNoteLoading(Boolean(id));
+      if (!id) {
+        selectedRef.current = null;
+        setSelectedNote(null);
+        setCardEditingNoteId(null);
+      }
+    },
+    [
+      clearNoteSelection,
+      flushEditorDraftRef,
+      navigationIntentRef,
+      setCardEditingNoteId,
+      setInNoteSearchQuery,
+      setMemosOpen,
+      setResultSearch,
+      setTaskNavigation,
+    ],
+  );
+
+  // selectedNote 只保留元数据；正文从 selectedRef 单独传入，纯正文同步不更新 React state。
+  const renderedNote =
+    selectedNote && selectedRef.current?.id === selectedNote.id
+      ? selectedNote
+      : (selectedRef.current ?? selectedNote);
+  const renderedNoteContent =
+    renderedNote && selectedRef.current?.id === renderedNote.id
+      ? selectedRef.current.contentMarkdown
+      : (renderedNote?.contentMarkdown ?? "");
+
+  return {
+    selectedId,
+    setSelectedId,
+    selectedIdRef,
+    selectedNote,
+    setSelectedNote,
+    setSelectedNoteMetadata,
+    selectedRef,
+    activeNoteIdRef,
+    noteLoadRequestRef,
+    noteAbortRef,
+    noteOpeningRef,
+    isNoteLoading,
+    setIsNoteLoading,
+    noteReloadToken,
+    setNoteReloadToken,
+    outlineOpen,
+    setOutlineOpen,
+    outlineItems,
+    activeOutlineId,
+    outlineNavigateRef,
+    handleOutlineItemsChange,
+    handleOutlineActiveChange,
+    handleOutlineNavigationReady,
+    resetOutline,
+    toggleOutline,
+    closeOutline,
+    editorFocusNoteId,
+    setEditorFocusNoteId,
+    handleEditorFocus,
+    selectNote,
+    renderedNote,
+    renderedNoteContent,
+  };
+}

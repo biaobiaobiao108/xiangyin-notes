@@ -5,6 +5,7 @@ import type { useNoteSaveQueue } from "./use-note-save-queue";
 type PersistFn = ReturnType<typeof useNoteSaveQueue>["persist"];
 
 type UseWorkspaceEditorDraftsOptions = {
+  flushEditorDraftRef: MutableRefObject<() => void>;
   selectedRef: MutableRefObject<Note | null>;
   splitSelectedRef: MutableRefObject<Note | null>;
   splitMarkdownReaderRef: MutableRefObject<((noteId: string) => string | null) | null>;
@@ -16,6 +17,7 @@ type UseWorkspaceEditorDraftsOptions = {
  * 维护主编辑器与分屏编辑器的未落盘 Markdown 读取桥接，并在切篇/操作前统一刷出草稿。
  */
 export function useWorkspaceEditorDrafts({
+  flushEditorDraftRef,
   selectedRef,
   splitSelectedRef,
   splitMarkdownReaderRef,
@@ -24,7 +26,6 @@ export function useWorkspaceEditorDrafts({
 }: UseWorkspaceEditorDraftsOptions) {
   const editorMarkdownReaderRef = useRef<((noteId: string) => string | null) | null>(null);
   const editorMarkdownDirtyNoteRef = useRef<string | null>(null);
-  const flushEditorDraftRef = useRef<() => void>(() => undefined);
 
   const registerEditorMarkdownReader = useCallback(
     (reader: ((noteId: string) => string | null) | null) => {
