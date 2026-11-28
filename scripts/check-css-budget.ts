@@ -8,7 +8,7 @@ import { Glob } from "bun";
 const MAX_TOTAL_LINES = 13_500;
 const MAX_GZIP_BYTES = 48 * 1024;
 const MAX_FILE_LINES = 600;
-const MAX_IMPORTANT = 45;
+const MAX_IMPORTANT = 28;
 
 const files = await Array.fromAsync(new Glob("app/**/*.css").scan({ onlyFiles: true }));
 files.sort();

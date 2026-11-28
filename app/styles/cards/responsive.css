@@ -185,41 +185,43 @@
   padding: 20px 0 10px;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  :root {
-    --motion-micro: 0ms;
-    --motion-fast: 0ms;
-    --motion-content: 0ms;
-    --motion-panel: 0ms;
-    --motion-layout: 0ms;
-    --motion-spin: 0ms;
-    --motion-pulse: 0ms;
-  }
+@layer overrides {
+  @media (prefers-reduced-motion: reduce) {
+    :root {
+      --motion-micro: 0ms;
+      --motion-fast: 0ms;
+      --motion-content: 0ms;
+      --motion-panel: 0ms;
+      --motion-layout: 0ms;
+      --motion-spin: 0ms;
+      --motion-pulse: 0ms;
+    }
 
-  .app-shell.layout-cards .editor-panel,
-  .editor-document--entering,
-  .empty-editor,
-  .note-outline-panel,
-  .editor-floating-outline,
-  .slash-command-menu,
-  .block-actions-menu,
-  .wiki-link-suggestion-dropdown,
-  .command-dialog,
-  .notebook-dialog,
-  .confirm-dialog,
-  .app-error-card,
-  .backlinks-dialog,
-  .toast {
-    animation: none !important;
-  }
+    .app-shell.layout-cards .editor-panel,
+    .editor-document--entering,
+    .empty-editor,
+    .note-outline-panel,
+    .editor-floating-outline,
+    .slash-command-menu,
+    .block-actions-menu,
+    .wiki-link-suggestion-dropdown,
+    .command-dialog,
+    .notebook-dialog,
+    .confirm-dialog,
+    .app-error-card,
+    .backlinks-dialog,
+    .toast {
+      animation: none;
+    }
 
-  .save-status--saving .save-status-icon,
-  .loading-ring {
-    animation: none !important;
-  }
+    .save-status--saving .save-status-icon,
+    .loading-ring {
+      animation: none;
+    }
 
-  html {
-    scroll-behavior: auto;
+    html {
+      scroll-behavior: auto;
+    }
   }
 }
 

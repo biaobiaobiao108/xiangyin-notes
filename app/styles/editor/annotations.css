@@ -372,14 +372,16 @@
     opacity: 1;
   }
 }
+@layer overrides {
+  @media (prefers-reduced-motion: reduce) {
+    .annotation-card,
+    .annotation-sheet-backdrop,
+    .annotation-card-body-swap {
+      animation: none;
+    }
+  }
+}
 @media (prefers-reduced-motion: reduce) {
-  .annotation-card,
-  .annotation-sheet-backdrop {
-    animation: none !important;
-  }
-  .annotation-card-body-swap {
-    animation: none !important;
-  }
   .annotation-delete-button,
   .annotation-close-button,
   .annotation-card,

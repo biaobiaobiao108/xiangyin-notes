@@ -182,22 +182,32 @@ button:disabled {
 .spin-icon {
   animation: spin var(--motion-spin) linear infinite;
 }
-@media (prefers-reduced-motion: reduce) {
-  :where(button, [role="button"], a[href]):hover,
-  :where(button, [role="button"], a[href]):active {
-    transform: none !important;
-    scale: none !important;
+@layer overrides {
+  @media (prefers-reduced-motion: reduce) {
+    :where(button, [role="button"], a[href]):hover,
+    :where(button, [role="button"], a[href]):active {
+      transform: none;
+      scale: none;
+    }
+    .spin-icon,
+    .ProseMirror-gapcursor::after {
+      animation: none;
+    }
   }
-  .spin-icon,
-  .ProseMirror-gapcursor::after {
-    animation: none !important;
+  :where([hidden]) {
+    display: none;
   }
-}
-:where([hidden]) {
-  display: none !important;
-}
-dialog:not([open]) {
-  display: none !important;
+  dialog:not([open]) {
+    display: none;
+  }
+  .is-sorting-notebooks,
+  .is-sorting-notebooks *,
+  .is-sorting-blocks,
+  .is-sorting-blocks * {
+    cursor: grabbing;
+    -webkit-user-select: none;
+    user-select: none;
+  }
 }
 /* Focus must never draw an outline anywhere in the application, including restored container focus. */
 :focus,

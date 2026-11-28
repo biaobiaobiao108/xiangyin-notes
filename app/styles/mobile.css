@@ -139,18 +139,12 @@
   color: inherit;
 }
 .notebook-drag-preview .swipe-action-foreground {
-  transform: none !important;
+  transform: none;
 }
 @media (prefers-reduced-motion: reduce) {
   .is-notebook-sorting {
     transition: none;
   }
-}
-.is-sorting-notebooks,
-.is-sorting-notebooks * {
-  cursor: grabbing !important;
-  -webkit-user-select: none !important;
-  user-select: none !important;
 }
 
 /* Better Design: Interaction Kit tactile feedback */
@@ -172,6 +166,6 @@ button:active:not(:disabled):not(.floating-scrollbar-thumb),
   .nav-item:active,
   .notebook-item:active,
   .note-row:active {
-    transform: none !important;
+    transform: none;
   }
 }

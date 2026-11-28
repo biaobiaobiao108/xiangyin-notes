@@ -132,9 +132,11 @@
   bottom: 24px;
   max-width: min(380px, calc(100vw - 48px));
 }
-@media (prefers-reduced-motion: reduce) {
-  .context-menu,
-  .context-menu-notice {
-    animation: none !important;
+@layer overrides {
+  @media (prefers-reduced-motion: reduce) {
+    .context-menu,
+    .context-menu-notice {
+      animation: none;
+    }
   }
 }

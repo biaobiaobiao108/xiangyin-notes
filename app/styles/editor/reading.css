@@ -412,6 +412,6 @@
     transition: none;
   }
   .auto-reading-dial-track {
-    transition: none !important;
+    transition: none;
   }
 }
