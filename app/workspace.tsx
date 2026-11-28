@@ -8,9 +8,9 @@ import {
   type NoteSummary,
   type NoteView,
   type Notebook,
+  type User,
 } from "../shared/types";
 import { useOutlineState } from "./workspace/use-outline-state";
-import { type ConfirmRequest } from "./workspace/dialogs";
 import { NoteListPanel, Sidebar } from "./workspace/panels";
 import { NoteCardGridPanel } from "./workspace/note-card-grid";
 import { registerDragOverGuard } from "./workspace/note-drag-drop";
@@ -60,15 +60,60 @@ import { useWorkspaceEditorDrafts } from "./workspace/use-workspace-editor-draft
 import { useWorkspaceSplitState } from "./workspace/use-workspace-split-state";
 import { WorkspaceCollections } from "./workspace/workspace-collections";
 import { WorkspaceDialogs } from "./workspace/workspace-dialogs";
+import { useWorkspaceDialogs } from "./workspace/use-workspace-dialogs";
+import { useWorkspacePanels } from "./workspace/use-workspace-panels";
 
 export type { ViewLayout } from "./workspace/use-workspace-preferences";
 
 const EMPTY_NOTE_LIST: NoteSummary[] = [];
 
 export function Workspace() {
-  const navigate = useNavigate();
   const { ready, user, handleUnauthorized, connectionError, retry } = useWorkspaceSession();
+
+  if (connectionError)
+    return (
+      <main className="app-loading" role="alert">
+        <span>{connectionError}</span>
+        <button className="secondary-button" type="button" onClick={retry}>
+          重试
+        </button>
+      </main>
+    );
+  if (!ready || !user)
+    return (
+      <main className="app-loading">
+        <span className="loading-ring" />
+        <span>正在进入你的空间……</span>
+      </main>
+    );
+
+  return <WorkspaceContent ready={ready} user={user} handleUnauthorized={handleUnauthorized} />;
+}
+
+type WorkspaceContentProps = {
+  ready: boolean;
+  user: User;
+  handleUnauthorized: () => void;
+};
+
+function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentProps) {
+  const navigate = useNavigate();
   const { openMenu: openWorkspaceMenu, menu: workspaceMenu } = useContextMenu();
+  const { editingNotebook, setEditingNotebook, confirmRequest, setConfirmRequest, requestConfirm } =
+    useWorkspaceDialogs();
+  const {
+    tasksOpen,
+    setTasksOpen,
+    kanbanOpen,
+    setKanbanOpen,
+    memosOpen,
+    setMemosOpen,
+    memoRefreshToken,
+    setMemoRefreshToken,
+    cardEditingNoteId,
+    setCardEditingNoteId,
+    mobileEditorVisitedRef,
+  } = useWorkspacePanels();
   const currentUserKey = user?.username ?? "";
   const userId = user?.id ?? null;
   const [initialLinkedNoteId] = useState(() =>
@@ -180,14 +225,7 @@ export function Workspace() {
     });
     playListTransition();
   }, [playListTransition, setViewLayout]);
-  const [cardEditingNoteId, setCardEditingNoteId] = useState<string | null>(null);
   const cardGridScrollPositionRef = useRef<{ scope: string; top: number }>({ scope: "", top: 0 });
-  const mobileEditorVisitedRef = useRef(false);
-
-  const [tasksOpen, setTasksOpen] = useState(false);
-  const [kanbanOpen, setKanbanOpen] = useState(false);
-  const [memosOpen, setMemosOpen] = useState(false);
-  const [memoRefreshToken, setMemoRefreshToken] = useState(0);
   const editorRegionRef = useRef<HTMLElement | null>(null);
   const mobileRestoreRef = useRef<(context: MobileListContext, page: MobilePage) => void>(
     () => undefined,
@@ -250,7 +288,6 @@ export function Workspace() {
     token: number;
   } | null>(null);
   const resultSearchTokenRef = useRef(0);
-  const [editingNotebook, setEditingNotebook] = useState<Notebook | null | undefined>(undefined);
   const kanbanReturnRef = useRef(false);
   const {
     notice,
@@ -268,7 +305,6 @@ export function Workspace() {
     handleReorderNotebooks,
     invalidateNotebookRequests,
   } = useWorkspaceNotebookData({ trashOperationsRef, emptyingTrashRef, notifyError });
-  const [confirmRequest, setConfirmRequest] = useState<ConfirmRequest | null>(null);
   const [noteReloadToken, setNoteReloadToken] = useState(0);
   const setSelectedNoteMetadata = useCallback((note: Note | null) => {
     setSelectedNote(note ? noteMetadataSnapshot(note) : null);
@@ -280,7 +316,6 @@ export function Workspace() {
   });
   const realtimeRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingRealtimeRefreshRef = useRef<RealtimeRefreshPlan>(emptyRealtimeRefreshPlan());
-  const confirmIdRef = useRef(0);
   const replaceList = useCallback((next: NoteSummary[]) => {
     notesRef.current = next;
     setNotes(next);
@@ -411,14 +446,6 @@ export function Workspace() {
   }, [saveState, setTaskRefreshToken, splitSaveState, tasksOpen]);
   persistRef.current = persist;
 
-  const requestConfirm = useCallback((request: Omit<ConfirmRequest, "id">) => {
-    confirmIdRef.current += 1;
-    setConfirmRequest({
-      ...request,
-      id: confirmIdRef.current,
-      returnFocus: document.activeElement instanceof HTMLElement ? document.activeElement : null,
-    });
-  }, []);
   useEffect(() => subscribePwa(setPwaState), []);
   const requestListTransition = useCallback(() => {
     listTransitionIntentRef.current += 1;
@@ -1344,22 +1371,6 @@ export function Workspace() {
   const handleCloseConfirm = useCallback(() => setConfirmRequest(null), [setConfirmRequest]);
   const handleCloseSplitPicker = useCallback(() => setSplitPickerOpen(false), [setSplitPickerOpen]);
 
-  if (connectionError)
-    return (
-      <main className="app-loading" role="alert">
-        <span>{connectionError}</span>
-        <button className="secondary-button" type="button" onClick={retry}>
-          重试
-        </button>
-      </main>
-    );
-  if (!ready)
-    return (
-      <main className="app-loading">
-        <span className="loading-ring" />
-        <span>正在进入你的空间……</span>
-      </main>
-    );
   const currentNotebook = notebookId
     ? notebooks.find((notebook) => notebook.id === notebookId)
     : undefined;

@@ -1,0 +1,56 @@
+name: Safari 发布验收
+description: 记录真实 macOS 和 iPhone Safari 的发布前验收结果
+title: "[Safari 验收] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请按照 `docs/Safari-验收清单.md` 执行。只有桌面 Safari、移动 Safari、长内容、保存恢复和版本冲突全部通过后，才能创建发布 Tag。
+
+  - type: input
+    id: commit
+    attributes:
+      label: 应用 commit
+      placeholder: 40 位或短 commit SHA
+    validations:
+      required: true
+
+  - type: input
+    id: desktop
+    attributes:
+      label: macOS 与 Safari 版本
+      placeholder: macOS 15.6 / Safari 18.6
+    validations:
+      required: true
+
+  - type: input
+    id: mobile
+    attributes:
+      label: iPhone 型号、iOS 与 Safari 版本
+      placeholder: iPhone 16 / iOS 18.6
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: passed
+    attributes:
+      label: 必须通过的验收项
+      options:
+        - label: 桌面 Safari 登录、编辑、保存、刷新和大纲通过
+          required: true
+        - label: 移动 Safari 触控、软键盘、横竖屏和返回导航通过
+          required: true
+        - label: 约 50 KB 长内容的打开、滚动、编辑和大纲定位通过
+          required: true
+        - label: 离线草稿恢复和双客户端版本冲突保护通过
+          required: true
+        - label: 验收使用独立测试数据库和附件目录，未触碰日常数据
+          required: true
+
+  - type: textarea
+    id: evidence
+    attributes:
+      label: 失败项、复现步骤与证据
+      description: 全部通过时填写“无”；有失败时附截图或录屏链接。
+    validations:
+      required: true

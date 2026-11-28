@@ -19,7 +19,7 @@
 
   1. 运行 `bun run format`。
   2. 检查格式化产生的 diff，确认没有无关改动。
-  3. 依次运行 `bun run typecheck`、`bun test` 和 `bun run build`。
+  3. 依次运行 `bun run lint`、`bun run typecheck`、`bun test` 和 `bun run build`。
 
 - 上述检查全部通过后再提交。代码再次改动后，从格式化开始重新执行完整流程；任一检查失败，先修复再继续。
 - 仅修改文档时可跳过上述代码检查。
@@ -27,6 +27,7 @@
 - 提交标题使用中文，并按 `feat:`、`fix:`、`docs:`、`test:`、`chore:` 或 `ci:` 分类。
 
 - 本地不需要构建 Docker 镜像；由 CI 负责。
+- 创建发布 Tag 前，必须创建并完成“Safari 发布验收”Issue；真实 macOS 和 iPhone Safari 均通过后才能发布。
 
 ## 运行与部署
 

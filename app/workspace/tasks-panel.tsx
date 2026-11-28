@@ -338,7 +338,7 @@ export function TasksPanel({
             ref={statusTriggerRef}
             type="button"
             className="tasks-filter-trigger"
-            aria-label="筛选任务状态"
+            aria-label={`筛选任务状态：${selectedStatusLabel}`}
             aria-haspopup="menu"
             aria-expanded={openFilter === "status"}
             onClick={(event) => openFilterMenu("status", event)}
@@ -393,7 +393,7 @@ export function TasksPanel({
             ref={notebookTriggerRef}
             type="button"
             className="tasks-filter-trigger tasks-filter-trigger-notebook"
-            aria-label="筛选笔记本"
+            aria-label={`筛选笔记本：${selectedNotebookName}`}
             aria-haspopup="menu"
             aria-expanded={openFilter === "notebook"}
             onClick={(event) => openFilterMenu("notebook", event)}

@@ -368,7 +368,10 @@ export const KanbanColumnView = memo(function KanbanColumnView({
               {isDropTarget ? <div className="kanban-drop-indicator" /> : <span>暂无卡片</span>}
             </div>
           ) : (
-            <div className={`kanban-card-list${virtual.isVirtualized ? " is-virtualized" : ""}`}>
+            <div
+              className={`kanban-card-list${virtual.isVirtualized ? " is-virtualized" : ""}`}
+              role="list"
+            >
               {virtual.visibleCards.map((card, idx) => {
                 const actualIndex = virtual.startIndex + idx;
                 const showIndicatorBefore = isDropTarget && dropIndicatorIndex === actualIndex;

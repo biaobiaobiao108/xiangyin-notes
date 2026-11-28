@@ -35,6 +35,9 @@ jobs:
       - name: Format check
         run: bun run format --check
 
+      - name: Lint React Hooks
+        run: bun run lint
+
       - name: Typecheck
         run: bun run typecheck
 
@@ -64,6 +67,15 @@ jobs:
           PLAYWRIGHT_MODULE: /tmp/pw-ci/node_modules/playwright/index.mjs
           BROWSER_ENGINE: webkit
         run: bun run e2e
+
+      - name: Upload browser E2E failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: browser-e2e-${{ github.run_attempt }}
+          path: test-results/e2e
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0

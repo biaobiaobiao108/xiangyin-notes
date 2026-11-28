@@ -114,7 +114,6 @@
 
 .memo-mini-day.is-outside {
   color: var(--soft-muted);
-  opacity: 0.48;
 }
 
 .memo-mini-day.is-today {

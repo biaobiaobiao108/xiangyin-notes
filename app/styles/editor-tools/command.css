@@ -217,7 +217,7 @@
 }
 .split-note-dialog .note-row-date {
   font-size: 0.72rem;
-  color: var(--soft-muted);
+  color: var(--quiet-ink);
   width: 62px;
   text-align: right;
   white-space: nowrap;

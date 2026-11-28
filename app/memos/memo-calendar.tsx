@@ -90,7 +90,7 @@ export function MiniCalendar({
       <div
         ref={gridRef}
         className="memo-mini-grid"
-        role="grid"
+        role="group"
         aria-label={`${monthLabel(month)}随记月历`}
         onKeyDown={moveFocus}
       >
@@ -99,7 +99,6 @@ export function MiniCalendar({
           return (
             <button
               type="button"
-              role="gridcell"
               key={cell.date}
               data-date={cell.date}
               tabIndex={cell.date === focusDate ? 0 : -1}
