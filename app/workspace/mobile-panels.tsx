@@ -59,7 +59,7 @@ export const MobileNotebookHome = memo(function MobileNotebookHome({
   active = true,
 }: MobileNotebookHomeProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
-  const scrollEdges = useScrollEdges(scrollRef, [notebooks.length]);
+  const scrollEdges = useScrollEdges(scrollRef, notebooks.length);
   const swipeActions = useSwipeActionGroup(scrollRef, active, active ? "home" : "inactive");
   const customNotebooks = notebooks.filter((notebook) => !notebook.isSystem);
 

@@ -96,13 +96,10 @@ export function TasksPanel({
     `${status}:${notebookId}`,
     tasks.length,
   );
-  const scrollEdges = useScrollEdges(listRef, [
-    loading,
-    notebookId,
-    status,
-    tasks.length,
-    virtualList.totalHeight,
-  ]);
+  const scrollEdges = useScrollEdges(
+    listRef,
+    `${loading}\0${notebookId ?? ""}\0${status}\0${tasks.length}\0${virtualList.totalHeight}`,
+  );
   const activeVirtualGroupId =
     virtualList.topVisibleRow?.groupId ?? taskGroups[0]?.[0]?.noteId ?? null;
   const activeVirtualGroup = activeVirtualGroupId

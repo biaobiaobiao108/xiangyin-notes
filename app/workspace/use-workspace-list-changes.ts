@@ -80,7 +80,16 @@ export function useWorkspaceListChanges({
         closeSplitRef.current();
       }
     },
-    [replaceList, selectNote],
+    [
+      activeNoteIdRef,
+      closeSplitRef,
+      notesRef,
+      replaceList,
+      selectNote,
+      setCardEditingNoteId,
+      setTotalNotes,
+      splitNoteIdRef,
+    ],
   );
   const patchNoteFromRemote = useCallback(
     async (noteId: string) => {
@@ -156,7 +165,17 @@ export function useWorkspaceListChanges({
         if (restoreFocus && nextActiveId) focusNoteRowAfterRemoval(nextActiveId);
       }
     },
-    [clearNoteSelection, replaceList, selectNote],
+    [
+      activeNoteIdRef,
+      clearNoteSelection,
+      closeSplitRef,
+      notesRef,
+      replaceList,
+      selectNote,
+      setCardEditingNoteId,
+      setTotalNotes,
+      splitNoteIdRef,
+    ],
   );
   return { removeFromList, patchNoteFromRemote, removeManyFromList };
 }

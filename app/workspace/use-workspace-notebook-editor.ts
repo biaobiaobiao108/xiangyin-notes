@@ -24,7 +24,7 @@ export function useWorkspaceNotebookEditor({
   setView: Setter<NoteView>;
   openMobileList: ReturnType<typeof useMobileNavigation>["openMobileList"];
 }) {
-  const createNotebook = useCallback(() => setEditingNotebook(null), []);
+  const createNotebook = useCallback(() => setEditingNotebook(null), [setEditingNotebook]);
   const saveNotebook = useCallback(
     (saved: Notebook) => {
       setNotebooks((current) => {
@@ -47,7 +47,16 @@ export function useWorkspaceNotebookEditor({
       }
       setEditingNotebook(undefined);
     },
-    [openMobileList, editingNotebook],
+    [
+      editingNotebook,
+      openMobileList,
+      selectedRef,
+      setEditingNotebook,
+      setNotebookId,
+      setNotebooks,
+      setSelectedNote,
+      setView,
+    ],
   );
   const saveNotebookDraft = useCallback(
     async (draft: { name: string; color: string; icon: string }) => {

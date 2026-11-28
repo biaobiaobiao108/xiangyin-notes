@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import { createPortal } from "react-dom";
 import type { Editor } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
@@ -36,7 +44,7 @@ function clampPopupPoint(left: number, top: number, width = 300, height = 280) {
   };
 }
 
-function useScrollFade(targetRef: RefObject<HTMLElement | null>, dependencies: readonly unknown[]) {
+function useScrollFade(targetRef: RefObject<HTMLElement | null>, dependencyKey: string) {
   const [edges, setEdges] = useState<ScrollEdges>({ before: false, after: false });
 
   useLayoutEffect(() => {
@@ -68,7 +76,7 @@ function useScrollFade(targetRef: RefObject<HTMLElement | null>, dependencies: r
       observer.disconnect();
       if (frame) cancelAnimationFrame(frame);
     };
-  }, [targetRef, ...dependencies]);
+  }, [dependencyKey, targetRef]);
 
   return edges;
 }
@@ -110,7 +118,7 @@ function AnnotationTextarea({
     field.style.height = `${Math.min(field.scrollHeight, maxHeight)}px`;
   }, [maxHeight, value]);
 
-  const edges = useScrollFade(fieldRef, [value, maxHeight]);
+  const edges = useScrollFade(fieldRef, `${maxHeight}\0${value}`);
 
   return (
     <>
@@ -195,6 +203,8 @@ export function AnnotationComposer({
     closedRef.current = true;
     onSave(value);
   };
+  const closeFromEffect = useEffectEvent(close);
+  const commitFromEffect = useEffectEvent(commit);
 
   useLayoutEffect(() => {
     const root = rootRef.current;
@@ -217,24 +227,24 @@ export function AnnotationComposer({
       if (!rootRef.current?.contains(event.target as Node)) {
         const current = noteRef.current.trim();
         if (current && !locked) {
-          commit(current);
+          commitFromEffect(current);
         } else {
-          close();
+          closeFromEffect();
         }
       }
     };
     const focusin = (event: FocusEvent) => {
       if (rootRef.current?.contains(event.target as Node)) return;
       const current = noteRef.current.trim();
-      if (current && !locked) commit(current);
-      else close();
+      if (current && !locked) commitFromEffect(current);
+      else closeFromEffect();
     };
     const keydown = (event: KeyboardEvent) => {
       if (event.isComposing || event.keyCode === 229) return;
       if (event.key !== "Escape") return;
       event.preventDefault();
       event.stopImmediatePropagation();
-      close();
+      closeFromEffect();
     };
     document.addEventListener("pointerdown", outside, true);
     document.addEventListener("focusin", focusin, true);
@@ -244,7 +254,7 @@ export function AnnotationComposer({
       document.removeEventListener("focusin", focusin, true);
       window.removeEventListener("keydown", keydown, true);
     };
-  }, [locked, onClose, onSave]);
+  }, [locked]);
 
   return createPortal(
     <>
@@ -326,7 +336,7 @@ function AnnotationCard({
   const outsideRef = useRef(onOutside);
   const closedRef = useRef(false);
   const readScrollId = `annotation-read-${annotation.id}`;
-  const readEdges = useScrollFade(readScrollRef, [annotation.note, editing]);
+  const readEdges = useScrollFade(readScrollRef, `${annotation.note}\0${editing}`);
   draftRef.current = draft;
   outsideRef.current = onOutside;
 

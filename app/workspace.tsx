@@ -211,20 +211,6 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
     viewLayout,
     setViewLayout,
   } = useWorkspacePreferences();
-  const toggleViewLayout = useCallback(() => {
-    if (window.matchMedia("(max-width: 900px)").matches) return;
-    setViewLayout((current) => {
-      const next = current === "cards" ? "three-column" : "cards";
-      if (next !== "cards") {
-        closeSplitRef.current();
-      }
-      try {
-        localStorage.setItem("xiangying_view_layout", next);
-      } catch {}
-      return next;
-    });
-    playListTransition();
-  }, [playListTransition, setViewLayout]);
   const cardGridScrollPositionRef = useRef<{ scope: string; top: number }>({ scope: "", top: 0 });
   const editorRegionRef = useRef<HTMLElement | null>(null);
   const mobileRestoreRef = useRef<(context: MobileListContext, page: MobilePage) => void>(
@@ -359,6 +345,18 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
     splitPickerOpen,
     setSplitPickerOpen,
   } = useWorkspaceSplitState(selectedIdRef);
+  const toggleViewLayout = useCallback(() => {
+    if (window.matchMedia("(max-width: 900px)").matches) return;
+    setViewLayout((current) => {
+      const next = current === "cards" ? "three-column" : "cards";
+      if (next !== "cards") closeSplitRef.current();
+      try {
+        localStorage.setItem("xiangying_view_layout", next);
+      } catch {}
+      return next;
+    });
+    playListTransition();
+  }, [closeSplitRef, playListTransition, setViewLayout]);
   const [replaceRequest, setReplaceRequest] = useState<{
     noteId: string;
     token: number;
@@ -379,10 +377,13 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
     trashOperationsRef,
     persistRef,
   });
-  const handleRewrittenContent = useCallback((noteId: string) => {
-    if (activeNoteIdRef.current === noteId) setNoteReloadToken((value) => value + 1);
-    if (splitNoteIdRef.current === noteId) setSplitNoteReloadToken((value) => value + 1);
-  }, []);
+  const handleRewrittenContent = useCallback(
+    (noteId: string) => {
+      if (activeNoteIdRef.current === noteId) setNoteReloadToken((value) => value + 1);
+      if (splitNoteIdRef.current === noteId) setSplitNoteReloadToken((value) => value + 1);
+    },
+    [setSplitNoteReloadToken, splitNoteIdRef],
+  );
   const {
     saveState,
     setSaveState,
@@ -547,7 +548,13 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
         setCardEditingNoteId(null);
       }
     },
-    [clearNoteSelection, setTaskNavigation],
+    [
+      clearNoteSelection,
+      flushEditorDraftRef,
+      setCardEditingNoteId,
+      setMemosOpen,
+      setTaskNavigation,
+    ],
   );
   mobileRestoreRef.current = (context, page) => {
     navigationIntentRef.current += 1;
@@ -566,7 +573,7 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
     setOutlineOpen(false);
     resetOutline();
     setAutoReadingMode(false);
-  }, [resetOutline, selectedId]);
+  }, [resetOutline, selectedId, setAutoReadingMode]);
   useEffect(() => {
     if (focusMode || autoReadingMode) {
       setOutlineOpen(false);
@@ -672,10 +679,13 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
     },
     [
       clearPendingForNote,
+      flushEditorDraftRef,
       invalidateCollections,
       openMobileNote,
       playListTransition,
       replaceList,
+      setCardEditingNoteId,
+      setMemosOpen,
       setQuery,
     ],
   );
@@ -1064,18 +1074,18 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
       handleNoteSwipeAction(toNoteSummary(splitSelectedRef.current), "trash");
       closeSplit();
     }
-  }, [closeSplit, handleNoteSwipeAction]);
+  }, [closeSplit, handleNoteSwipeAction, splitSelectedRef]);
   const handleSplitRestore = useCallback(() => {
     if (splitSelectedRef.current) {
       handleNoteSwipeAction(toNoteSummary(splitSelectedRef.current), "restore");
     }
-  }, [handleNoteSwipeAction]);
+  }, [handleNoteSwipeAction, splitSelectedRef]);
   const handleSplitPermanentDelete = useCallback(() => {
     if (splitSelectedRef.current) {
       handleNoteSwipeAction(toNoteSummary(splitSelectedRef.current), "permanent-delete");
       closeSplit();
     }
-  }, [closeSplit, handleNoteSwipeAction]);
+  }, [closeSplit, handleNoteSwipeAction, splitSelectedRef]);
   useWorkspaceRealtimeRefresh({
     ready,
     pendingRealtimeRefreshRef,
@@ -1169,7 +1179,10 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
   const handleCreateNotebook = useCallback(() => {
     createNotebook();
   }, [createNotebook]);
-  const handleEditNotebook = useCallback((target: Notebook) => setEditingNotebook(target), []);
+  const handleEditNotebook = useCallback(
+    (target: Notebook) => setEditingNotebook(target),
+    [setEditingNotebook],
+  );
   const handleDeleteNotebook = useCallback(
     (target: Notebook) =>
       requestConfirm({
@@ -1237,7 +1250,15 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
     if (viewLayout === "cards") {
       setCardEditingNoteId(null);
     }
-  }, [backMobilePage, closeOutline, isMobileViewport, viewLayout]);
+  }, [
+    backMobilePage,
+    closeOutline,
+    flushEditorDraftRef,
+    isMobileViewport,
+    setCardEditingNoteId,
+    setKanbanOpen,
+    viewLayout,
+  ]);
   const {
     deferredImages,
     onDeferImage,
@@ -1330,7 +1351,7 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
   );
   const handleScrollToSplitOutlineItem = useCallback(
     (id: string) => splitOutlineNavigateRef.current?.(id),
-    [],
+    [splitOutlineNavigateRef],
   );
   const handleFocusSelectedEditor = useCallback(() => {
     if (selectedId) setEditorFocusNoteId(selectedId);

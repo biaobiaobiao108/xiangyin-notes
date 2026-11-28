@@ -96,7 +96,24 @@ export function useWorkspaceTaskActions({
       }
       openMobileNote({ view: "all", notebookId: undefined, query: "", noteId: task.noteId });
     },
-    [closeSplit, flushSecondaryDraft, openMobileNote, selectNote, splitNoteId, viewLayout],
+    [
+      closeSplit,
+      flushEditorDraftRef,
+      flushSecondaryDraft,
+      openMobileNote,
+      selectNote,
+      selectedRef,
+      setCardEditingNoteId,
+      setNotebookId,
+      setQuery,
+      setTaskNavigation,
+      setTaskRefreshToken,
+      setView,
+      splitNoteId,
+      splitSelectedRef,
+      taskNavigationTokenRef,
+      viewLayout,
+    ],
   );
   const handleToggleTask = useCallback(
     async (task: TaskSummary) => {
@@ -136,6 +153,6 @@ export function useWorkspaceTaskActions({
   const handleTaskNavigationMissing = useCallback(() => {
     setTaskNavigation(null);
     setTaskRefreshToken((value) => value + 1);
-  }, []);
+  }, [setTaskNavigation, setTaskRefreshToken]);
   return { selectTask, handleToggleTask, handleTaskNavigationMissing };
 }

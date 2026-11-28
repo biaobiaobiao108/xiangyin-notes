@@ -109,7 +109,7 @@ export function useWorkspaceSplit({
         persistRef.current(next, ["contentMarkdown"]);
       }
     }
-  }, []);
+  }, [persistRef, splitMarkdownReaderRef, splitSelectedRef, trashOperationsRef]);
 
   const fetchSplitNote = useCallback(
     async (id: string, discardRecovery = false) => {
@@ -210,7 +210,18 @@ export function useWorkspaceSplit({
       markNoteMissing,
       notifyWarning,
       pendingSavesRef,
+      persistRef,
+      setActivePane,
+      setSplitIsNoteLoading,
+      setSplitNoteId,
+      setSplitNoteReloadToken,
+      setSplitSelectedNote,
       setSplitSaveState,
+      splitAbortRef,
+      splitLoadRequestRef,
+      splitNoteIdRef,
+      splitSelectedRef,
+      trashOperationsRef,
     ],
   );
   const loadSplitNote = useCallback(
@@ -236,7 +247,7 @@ export function useWorkspaceSplit({
         onConfirm: () => void loadSplitNote(noteId, true),
       });
     },
-    [loadSplitNote, requestConfirm],
+    [loadSplitNote, requestConfirm, splitSelectedRef],
   );
 
   useEffect(() => {
@@ -250,7 +261,17 @@ export function useWorkspaceSplit({
       return;
     }
     void loadSplitNote(splitNoteId);
-  }, [loadSplitNote, ready, splitNoteId]);
+  }, [
+    loadSplitNote,
+    ready,
+    setSplitIsNoteLoading,
+    setSplitSaveState,
+    setSplitSelectedNote,
+    splitAbortRef,
+    splitLoadRequestRef,
+    splitNoteId,
+    splitSelectedRef,
+  ]);
 
   const closeSplit = useCallback(() => {
     flushSecondaryDraft();
@@ -262,7 +283,18 @@ export function useWorkspaceSplit({
     splitSelectedRef.current = null;
     setSplitSaveState("idle");
     setActivePane("primary");
-  }, [flushSecondaryDraft]);
+  }, [
+    flushSecondaryDraft,
+    setActivePane,
+    setResultSearch,
+    setSplitNoteId,
+    setSplitSaveState,
+    setSplitSelectedNote,
+    splitAbortRef,
+    splitLoadRequestRef,
+    splitNoteIdRef,
+    splitSelectedRef,
+  ]);
   closeSplitRef.current = closeSplit;
 
   const openInSplit = useCallback(
@@ -303,6 +335,12 @@ export function useWorkspaceSplit({
       isMobileViewport,
       selectNote,
       selectedId,
+      setActivePane,
+      setCardEditingNoteId,
+      setEditorFocusNoteId,
+      setSidebarCollapsed,
+      setSplitNoteId,
+      setSplitPickerOpen,
       splitNoteId,
       viewLayout,
     ],
@@ -314,7 +352,7 @@ export function useWorkspaceSplit({
     } else {
       setSplitPickerOpen(true);
     }
-  }, [closeSplit, splitNoteId]);
+  }, [closeSplit, setSplitPickerOpen, splitNoteId]);
 
   const handleSelectSplitNote = useCallback(
     (noteId: string) => {
@@ -337,7 +375,19 @@ export function useWorkspaceSplit({
       setSplitNoteId(noteId);
       setActivePane("secondary");
     },
-    [cardEditingNoteId, flushSecondaryDraft, selectedId, splitNoteId, viewLayout],
+    [
+      cardEditingNoteId,
+      flushSecondaryDraft,
+      selectedId,
+      setActivePane,
+      setCardEditingNoteId,
+      setEditorFocusNoteId,
+      setSidebarCollapsed,
+      setSplitNoteId,
+      setSplitPickerOpen,
+      splitNoteId,
+      viewLayout,
+    ],
   );
 
   const onSplitNoteChange = useCallback(
@@ -379,7 +429,15 @@ export function useWorkspaceSplit({
       }
       persist(next, Object.keys(patch) as Array<"title" | "contentMarkdown" | "notebookId">);
     },
-    [notebooks, persist, replaceList],
+    [
+      notebooks,
+      notesRef,
+      persist,
+      replaceList,
+      setSplitSelectedNote,
+      splitSelectedRef,
+      trashOperationsRef,
+    ],
   );
 
   return {

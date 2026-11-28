@@ -103,9 +103,15 @@ export function useWorkspaceNoteInteractions({
       locateSearchResult,
       openInSplit,
       openMobileNote,
+      flushSecondaryDraft,
+      noteSelectionRef,
+      notesRef,
       selectNote,
       selectedId,
+      setActivePane,
+      setEditorFocusNoteId,
       setNoteSelectionAnchor,
+      setSplitNoteId,
       splitNoteId,
       toggleNoteSelection,
     ],
@@ -118,7 +124,7 @@ export function useWorkspaceNoteInteractions({
       setCardEditingNoteId(id);
       openMobileNote({ noteId: id });
     },
-    [locateSearchResult, openMobileNote, selectNote, setNoteSelectionAnchor],
+    [locateSearchResult, openMobileNote, selectNote, setCardEditingNoteId, setNoteSelectionAnchor],
   );
   const handleToggleCardSelection = useCallback(
     (id: string, modifiers: Pick<NoteSelectionClick, "metaKey" | "ctrlKey" | "shiftKey">) => {
@@ -128,7 +134,7 @@ export function useWorkspaceNoteInteractions({
         modifiers,
       );
     },
-    [toggleNoteSelection],
+    [notesRef, toggleNoteSelection],
   );
   return { handleSelectListNote, handleOpenCardNote, handleToggleCardSelection };
 }

@@ -99,10 +99,11 @@ export function useVirtualNoteList(
   indexByIdRef.current = indexById;
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
-  const offsets = useMemo(
-    () => offsetsForRows(rows, heightsRef.current),
-    [rows, measurementRevision],
-  );
+  const offsets = useMemo(() => {
+    // Measurements live in a mutable ref; the revision deliberately invalidates this layout.
+    void measurementRevision;
+    return offsetsForRows(rows, heightsRef.current);
+  }, [rows, measurementRevision]);
   const layoutOffsets = offsets;
   const offsetsRef = useRef<readonly number[]>(layoutOffsets);
   offsetsRef.current = layoutOffsets;
@@ -256,7 +257,7 @@ export function useVirtualNoteList(
       if (row) result.push({ row, index, top: layoutOffsets[index]! });
     }
     return result;
-  }, [endIndex, isVirtualized, layoutOffsets, pinnedIndex, rows, startIndex]);
+  }, [endIndex, layoutOffsets, pinnedIndex, rows, startIndex]);
   const nextGroupTop = visibleRows.find(
     ({ row, index }) => index > topVisibleIndex && row.kind === "group",
   )?.top;
@@ -378,17 +379,7 @@ export function useVirtualNoteList(
       container.scrollTop = targetScrollTop + contentInsetRef.current;
       setViewport({ top: targetScrollTop, height: container.clientHeight || viewport.height });
     },
-    [
-      endIndex,
-      isVirtualized,
-      layoutOffsets,
-      pinnedIndex,
-      rows,
-      scrollRef,
-      startIndex,
-      topVisibleIndex,
-      viewport.height,
-    ],
+    [endIndex, isVirtualized, layoutOffsets, rows, scrollRef, startIndex, viewport.height],
   );
 
   const focusRow = useCallback(

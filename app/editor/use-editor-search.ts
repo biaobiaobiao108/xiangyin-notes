@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
 import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import {
@@ -160,20 +160,23 @@ export function useEditorSearch({
     if (!searchQuery) setReplaceOpen(false);
   }, [searchQuery]);
 
-  useEffect(() => {
-    if (!editor || !replaceRequest || replaceRequest.noteId !== noteId) return;
+  const handleReplaceRequest = useEffectEvent((editor: Editor, replaceRequest: ReplaceRequest) => {
+    if (!replaceRequest) return;
     setReplaceQuery((current) => replaceRequest.query || (replaceOpen ? current : searchQuery));
     setReplaceOpen(true);
-    const frame = requestAnimationFrame(() => {
-      const input = editor.view.dom
-        .closest(".editor-panel")
-        ?.querySelector<HTMLInputElement>(".editor-replace-field input[type=search]");
-      input?.focus();
-      input?.select();
-      onReplaceRequestHandled?.(replaceRequest.token);
-    });
+    const input = editor.view.dom
+      .closest(".editor-panel")
+      ?.querySelector<HTMLInputElement>(".editor-replace-field input[type=search]");
+    input?.focus();
+    input?.select();
+    onReplaceRequestHandled?.(replaceRequest.token);
+  });
+
+  useEffect(() => {
+    if (!editor || !replaceRequest || replaceRequest.noteId !== noteId) return;
+    const frame = requestAnimationFrame(() => handleReplaceRequest(editor, replaceRequest));
     return () => cancelAnimationFrame(frame);
-  }, [editor, noteId, replaceRequest, onReplaceRequestHandled]);
+  }, [editor, noteId, replaceRequest]);
 
   useEffect(() => {
     if (!replaceOpen) return;
@@ -229,6 +232,7 @@ export function useEditorSearch({
     return () => cancelAnimationFrame(frame);
   }, [
     editor,
+    editorScrollRef,
     isLoading,
     isMobileViewport,
     noteId,
@@ -239,6 +243,7 @@ export function useEditorSearch({
     replaceQuery,
     searchNavigationToken,
     syncSearchNavigation,
+    titleInputRef,
   ]);
 
   useEffect(() => {

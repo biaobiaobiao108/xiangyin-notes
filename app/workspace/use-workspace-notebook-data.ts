@@ -40,7 +40,7 @@ export function useWorkspaceNotebookData({
     } catch {
       // Keep the current list visible until the next request succeeds.
     }
-  }, []);
+  }, [emptyingTrashRef, trashOperationsRef]);
 
   const handleReorderNotebooks = useCallback(
     async (ids: string[], expectedIds: string[]) => {

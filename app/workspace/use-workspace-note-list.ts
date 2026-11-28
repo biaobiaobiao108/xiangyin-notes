@@ -72,6 +72,8 @@ export function useWorkspaceNoteList({
   const [failedScope, setFailedScope] = useState<string | null>(null);
   const updatedPageBoundaryRef = useRef<NoteUpdatedPosition | null>(null);
   const loadNotes = useCallback(async () => {
+    // The token is an invalidation key for the surrounding load effect.
+    void notesReloadToken;
     if (pendingLinkedNoteRef.current) return;
     setFailedScope(null);
     nextNotesCursorRef.current = null;
@@ -135,16 +137,29 @@ export function useWorkspaceNoteList({
     }
   }, [
     deferredQuery,
+    emptyingTrashRef,
     isMissingDraft,
+    listAbortRef,
+    listRequestRef,
     listScope,
+    listScopeRef,
     navigate,
+    nextNotesCursorRef,
     notifyError,
     notebookId,
     notebooks,
+    notesRef,
     notesReloadToken,
+    pendingLinkedNoteRef,
     playPendingListTransition,
     replaceList,
     pruneNoteSelectionTo,
+    selectedIdRef,
+    selectedRef,
+    setHasMoreNotes,
+    setSelectedId,
+    setTotalNotes,
+    trashOperationsRef,
     view,
   ]);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
@@ -187,8 +202,25 @@ export function useWorkspaceNoteList({
       loadMoreInFlightRef.current = false;
       setIsLoadingMore(false);
     }
-  }, [deferredQuery, notebookId, replaceList, view]);
-  const reloadNotes = useCallback(() => setNotesReloadToken((value) => value + 1), []);
+  }, [
+    deferredQuery,
+    emptyingTrashRef,
+    listRequestRef,
+    listScopeRef,
+    nextNotesCursorRef,
+    notebookId,
+    notesRef,
+    notifyError,
+    replaceList,
+    setHasMoreNotes,
+    setTotalNotes,
+    trashOperationsRef,
+    view,
+  ]);
+  const reloadNotes = useCallback(
+    () => setNotesReloadToken((value) => value + 1),
+    [setNotesReloadToken],
+  );
   return {
     loadNotes,
     loadMoreNotes,

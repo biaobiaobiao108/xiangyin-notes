@@ -192,7 +192,18 @@ export function useEditorOutlineNavigation({
         outlineFallbackSyncRef.current = null;
       cancelOutlineSmoothScroll();
     };
-  }, [cancelOutlineSmoothScroll, editor, onOutlineActiveChange, outlineStructureKey]);
+  }, [
+    cancelOutlineSmoothScroll,
+    editor,
+    editorScrollRef,
+    onOutlineActiveChange,
+    outlineFallbackSyncRef,
+    outlineHeadingElementsRef,
+    outlineItemsRef,
+    outlineSelectionSynchronizedRef,
+    outlineStructureKey,
+    programmaticOutlineScrollIdRef,
+  ]);
 
   const scrollToOutlineItem = useCallback(
     (id: string) => {
@@ -252,7 +263,15 @@ export function useEditorOutlineNavigation({
 
       outlineScrollAnimRef.current = requestAnimationFrame(step);
     },
-    [cancelOutlineSmoothScroll, onOutlineActiveChange, outlineItems],
+    [
+      cancelOutlineSmoothScroll,
+      editorScrollRef,
+      onOutlineActiveChange,
+      outlineHeadingElementsRef,
+      outlineItems,
+      outlineScrollAnimRef,
+      programmaticOutlineScrollIdRef,
+    ],
   );
 
   return scrollToOutlineItem;

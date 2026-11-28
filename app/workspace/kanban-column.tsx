@@ -236,15 +236,10 @@ export const KanbanColumnView = memo(function KanbanColumnView({
   const [isDropTarget, setIsDropTarget] = useState(false);
   const [dropIndicatorIndex, setDropIndicatorIndex] = useState<number | null>(null);
 
-  const scrollEdges = useScrollEdges(scrollElement, [
-    column.id,
-    cards.length,
-    virtual.paddingTop,
-    virtual.paddingBottom,
-    virtual.isVirtualized,
-    hasMore,
-    isLoadingMore,
-  ]);
+  const scrollEdges = useScrollEdges(
+    scrollElement,
+    `${column.id}\0${cards.length}\0${virtual.paddingTop}\0${virtual.paddingBottom}\0${virtual.isVirtualized}\0${hasMore}\0${isLoadingMore}`,
+  );
 
   useEffect(() => {
     const sentinel = loadMoreSentinelRef.current;

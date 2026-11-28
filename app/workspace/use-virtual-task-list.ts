@@ -121,10 +121,11 @@ export function useVirtualTaskList(
   indexByIdRef.current = indexById;
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
-  const offsets = useMemo(
-    () => offsetsForRows(rows, heightsRef.current, groupHeaderHeight),
-    [groupHeaderHeight, measurementRevision, rows],
-  );
+  const offsets = useMemo(() => {
+    // Measurements live in a mutable ref; the revision deliberately invalidates this layout.
+    void measurementRevision;
+    return offsetsForRows(rows, heightsRef.current, groupHeaderHeight);
+  }, [groupHeaderHeight, measurementRevision, rows]);
   const layoutOffsets = offsets;
   const offsetsRef = useRef<readonly number[]>(offsets);
   offsetsRef.current = layoutOffsets;

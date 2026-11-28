@@ -413,8 +413,9 @@ export function BlockDragHandle({
   }, [clearActiveBlock, disabled]);
 
   useEffect(() => {
+    const cancelDrag = cancelDragRef.current;
     return () => {
-      cancelDragRef.current?.();
+      cancelDrag?.();
       clearHideTimeout();
       clearUnmountTimeout();
       cancelRevealFrame();

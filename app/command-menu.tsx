@@ -338,6 +338,7 @@ export function CommandMenu({
       focusMode,
       hasSelectedNote,
       isMobileViewport,
+      isSplitActive,
       showIosInstallHint,
       standalone,
       themePreference,

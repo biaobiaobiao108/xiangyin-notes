@@ -232,6 +232,7 @@ export function useEditorNoteLifecycle({
 
   useEffect(() => {
     if (!editor) return;
+    const outlineHeadingElements = outlineHeadingElementsRef.current;
     scheduleEditorSurfaceSyncRef.current(editor);
     return () => {
       if (syncFrameRef.current !== null) {
@@ -245,9 +246,19 @@ export function useEditorNoteLifecycle({
       imeCleanupTimerRef.current = null;
       leakedCandidateRef.current = null;
       composingRef.current = false;
-      outlineHeadingElementsRef.current.clear();
+      outlineHeadingElements.clear();
     };
-  }, [clearMarkdownSyncTimer, editor]);
+  }, [
+    clearMarkdownSyncTimer,
+    composingRef,
+    editor,
+    imeCleanupTimerRef,
+    leakedCandidateRef,
+    outlineHeadingElementsRef,
+    syncFrameRef,
+    syncOutlineDirtyRef,
+    syncStartedAtRef,
+  ]);
 
   useEffect(() => {
     if (!isLoading) {
@@ -267,13 +278,14 @@ export function useEditorNoteLifecycle({
   const appliedReloadTokenRef = useRef(reloadToken);
   useEffect(() => {
     if (!editor) return;
+    const onMarkdownDirtyChange = onMarkdownDirtyChangeRef.current;
     const switchedNote = activeEditorNoteIdRef.current !== note.id;
     if (!switchedNote && appliedReloadTokenRef.current === reloadToken) return;
     let enteringAnimation: Animation | null = null;
-    onMarkdownDirtyChangeRef.current?.(activeEditorNoteIdRef.current, false);
+    onMarkdownDirtyChange?.(activeEditorNoteIdRef.current, false);
     appliedReloadTokenRef.current = reloadToken;
     activeEditorNoteIdRef.current = note.id;
-    onMarkdownDirtyChangeRef.current?.(note.id, false);
+    onMarkdownDirtyChange?.(note.id, false);
     if (imeCleanupTimerRef.current !== null) clearTimeout(imeCleanupTimerRef.current);
     imeCleanupTimerRef.current = null;
     leakedCandidateRef.current = null;
@@ -297,19 +309,31 @@ export function useEditorNoteLifecycle({
     }
     scheduleEditorSurfaceSyncRef.current(editor);
     return () => {
-      onMarkdownDirtyChangeRef.current?.(note.id, false);
+      onMarkdownDirtyChange?.(note.id, false);
       enteringAnimation?.cancel();
     };
   }, [
     cancelOutlineSmoothScroll,
     contentMarkdown,
+    composingRef,
+    activeEditorNoteIdRef,
+    documentRef,
     editor,
+    editorScrollRef,
+    imeCleanupTimerRef,
+    initialContentRef,
+    leakedCandidateRef,
     note.id,
+    onMarkdownDirtyChangeRef,
     onCloseOutline,
     onOutlineActiveChange,
     onOutlineItemsChange,
     onOutlineNavigationReady,
+    outlineHeadingElementsRef,
+    outlineSelectionSynchronizedRef,
     reloadToken,
+    resetMarkdownDirtyState,
+    setEditorStats,
   ]);
 
   useEffect(() => {

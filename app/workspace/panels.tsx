@@ -458,11 +458,10 @@ export const NoteListPanel = memo(function NoteListPanel({
     virtualizationScope,
     sortedNotes.length,
   );
-  const noteListScrollEdges = useScrollEdges(noteListRef, [
-    noteListElement,
-    sortedNotes.length,
-    virtualList.totalHeight,
-  ]);
+  const noteListScrollEdges = useScrollEdges(
+    noteListRef,
+    `${noteListElement ? 1 : 0}\0${sortedNotes.length}\0${virtualList.totalHeight}`,
+  );
 
   const currentStickyGroup = useMemo(() => {
     if (!groups || groups.length === 0) return null;

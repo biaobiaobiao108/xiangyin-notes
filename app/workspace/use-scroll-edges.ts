@@ -21,12 +21,12 @@ export function computeScrollEdges(
 
 export function useScrollEdges(
   target: RefObject<HTMLElement | null> | HTMLElement | null,
-  dependencies: readonly unknown[] = [],
+  dependencyKey: string | number = "",
 ): ScrollEdges {
   const [scrollEdges, setScrollEdges] = useState<ScrollEdges>({ before: false, after: false });
+  const scrollRoot = target && "current" in target ? target.current : target;
 
   useLayoutEffect(() => {
-    const scrollRoot = target && "current" in target ? target.current : target;
     if (!scrollRoot) return;
 
     let animationFrame = 0;
@@ -103,7 +103,7 @@ export function useScrollEdges(
       window.removeEventListener("resize", scheduleScrollEdgeUpdate);
       if (animationFrame) cancelAnimationFrame(animationFrame);
     };
-  }, [target && "current" in target ? target.current : target, ...dependencies]);
+  }, [dependencyKey, scrollRoot]);
 
   return scrollEdges;
 }

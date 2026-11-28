@@ -64,10 +64,11 @@ export function useVirtualKanbanColumn(
   const isVirtualized =
     cards.length >= VIRTUALIZE_KANBAN_AFTER && typeof ResizeObserver !== "undefined";
 
-  const offsets = useMemo(
-    () => kanbanCardOffsets(cards, heightsRef.current),
-    [cards, measurementRevision],
-  );
+  const offsets = useMemo(() => {
+    // Measurements live in a mutable ref; the revision deliberately invalidates this layout.
+    void measurementRevision;
+    return kanbanCardOffsets(cards, heightsRef.current);
+  }, [cards, measurementRevision]);
   const totalHeight = useMemo(
     () => kanbanTotalHeight(cards, offsets, heightsRef.current),
     [cards, offsets],

@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -214,6 +215,8 @@ export function BacklinksDialog({
       }
     }
   };
+  const fetchBacklinksFromEffect = useEffectEvent(fetchBacklinks);
+  const closeFromEffect = useEffectEvent(onClose);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -224,13 +227,13 @@ export function BacklinksDialog({
       setLinkingKey(null);
       const returnFocus =
         document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      const handleNativeClose = () => onClose();
+      const handleNativeClose = () => closeFromEffect();
       // 不使用 closedby="any"：早期 Safari 稳定版不支持，遮罩关闭统一走 handleBackdropClick。
       dialog.addEventListener("close", handleNativeClose);
       if (!dialog.open) {
         dialog.showModal();
       }
-      void fetchBacklinks(noteId, contextGeneration);
+      void fetchBacklinksFromEffect(noteId, contextGeneration);
       return () => {
         contextGenerationRef.current += 1;
         requestIdRef.current += 1;

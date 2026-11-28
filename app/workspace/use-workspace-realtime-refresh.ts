@@ -89,11 +89,18 @@ export function useWorkspaceRealtimeRefresh({
       memosOpen,
       tasksOpen,
       kanbanOpen,
+      activeNoteIdRef,
+      pendingRealtimeRefreshRef,
+      realtimeRefreshTimerRef,
       patchNoteFromRemote,
       refreshNotebooks,
       refreshSelectedNoteFromRemote,
       refreshSplitNoteFromRemote,
       reloadNotes,
+      setKanbanRefreshToken,
+      setMemoRefreshToken,
+      setTaskRefreshToken,
+      splitNoteIdRef,
     ],
   );
   useWorkspaceRealtime({ ready, onChange: handleRealtimeChange });

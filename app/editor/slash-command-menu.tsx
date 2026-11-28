@@ -1,4 +1,12 @@
-import { forwardRef, useEffect, useId, useImperativeHandle, useRef, useState } from "react";
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
 import { Extension } from "@tiptap/core";
 import type { Editor } from "@tiptap/core";
 import { ReactRenderer } from "@tiptap/react";
@@ -102,11 +110,14 @@ const SlashCommandList = forwardRef<SlashCommandListRef, SlashCommandListProps>(
     };
   }, [activeItemId, listboxId, props.editor]);
 
-  const select = (index: number) => {
-    const item = props.items[index];
-    if (!item) return;
-    props.command(item);
-  };
+  const select = useCallback(
+    (index: number) => {
+      const item = props.items[index];
+      if (!item) return;
+      props.command(item);
+    },
+    [props],
+  );
 
   useImperativeHandle(
     ref,
@@ -144,7 +155,7 @@ const SlashCommandList = forwardRef<SlashCommandListRef, SlashCommandListProps>(
         return false;
       },
     }),
-    [groups, isDirectory, props.items, props.command],
+    [groups, isDirectory, props.items, select],
   );
 
   const handleItemMouseMove = (index: number, event: React.MouseEvent) => {

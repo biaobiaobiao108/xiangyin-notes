@@ -358,7 +358,7 @@ export function useSwipeActionGesture({
       resetForeground();
       onOpenChange(shouldOpen ? itemId : null);
     },
-    [actionWidth, itemId, onOpenChange, resetForeground],
+    [actionWidth, itemId, onOpenChange, open, resetForeground],
   );
 
   const handleClickCapture = useCallback(

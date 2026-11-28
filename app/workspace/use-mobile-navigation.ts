@@ -160,7 +160,7 @@ export function useMobileNavigation(
     return () => media.removeEventListener("change", update);
   }, [ensureHistory]);
   useEffect(() => {
-    if (isMobileViewport) ensureHistory().update(context);
+    if (isMobileViewport) ensureHistory().update(contextRef.current);
   }, [
     context.view,
     context.notebookId,

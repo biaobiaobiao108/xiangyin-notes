@@ -334,7 +334,7 @@ export function MemoList({
 function MemoTagFilters({ onSelect }: { onSelect?: () => void }) {
   const memo = useMemoWorkspace();
   const listRef = useRef<HTMLDivElement>(null);
-  const scrollEdges = useScrollEdges(listRef, [memo.tagCounts.length, memo.tag]);
+  const scrollEdges = useScrollEdges(listRef, `${memo.tagCounts.length}\0${memo.tag ?? ""}`);
   return (
     <section className="memo-tag-section" aria-label="随记标签">
       <header>

@@ -91,10 +91,11 @@ export const NoteCardGridPanel = memo(function NoteCardGridPanel({
   const isTrashView = view === "trash";
   const showNotebook = true;
   const masonry = useVirtualCardMasonry(sortedNotes, gridScrollRef, isMobileViewport);
-  const cardGridScrollEdges = useScrollEdges(gridScrollRef, [
-    sortedNotes.length,
-    masonry.totalHeight,
-  ]);
+  const refreshMasonryViewport = masonry.refreshViewport;
+  const cardGridScrollEdges = useScrollEdges(
+    gridScrollRef,
+    `${sortedNotes.length}\0${masonry.totalHeight}`,
+  );
 
   const [draggingNoteIds, setDraggingNoteIds] = useState<ReadonlySet<string> | null>(null);
   const dragFrameRef = useRef<number | null>(null);
@@ -176,8 +177,8 @@ export const NoteCardGridPanel = memo(function NoteCardGridPanel({
 
   useLayoutEffect(() => {
     if (gridScrollRef.current) gridScrollRef.current.scrollTop = initialScrollTop;
-    masonry.refreshViewport();
-  }, [initialScrollTop, masonry.refreshViewport, scrollScope]);
+    refreshMasonryViewport();
+  }, [initialScrollTop, refreshMasonryViewport, scrollScope]);
 
   const handleGridKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (

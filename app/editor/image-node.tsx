@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -69,6 +70,11 @@ function ResizableImageView({ node, selected, editor, updateAttributes }: NodeVi
     animationFrame: number | null;
     pointerId: number;
   } | null>(null);
+  const pointerHandlersRef = useRef<{
+    move: (event: PointerEvent) => void;
+    up: (event: PointerEvent) => void;
+    cancel: (event: PointerEvent) => void;
+  } | null>(null);
   const imageActions = useImageActions({
     rootRef: nodeRef,
     menuLabel: "图片",
@@ -79,61 +85,78 @@ function ResizableImageView({ node, selected, editor, updateAttributes }: NodeVi
     focusTarget: () => editor.view.dom,
   });
 
-  const setFrameWidth = (nextWidth: number) => {
+  const setFrameWidth = useCallback((nextWidth: number) => {
     frameRef.current?.style.setProperty("--image-display-width", `${Math.round(nextWidth)}px`);
-  };
+  }, []);
 
-  const finishResize = (cancelled: boolean) => {
-    const drag = dragRef.current;
-    if (!drag) return;
-    if (drag.animationFrame !== null) cancelAnimationFrame(drag.animationFrame);
-    window.removeEventListener("pointermove", onPointerMove);
-    window.removeEventListener("pointerup", onPointerUp);
-    window.removeEventListener("pointercancel", onPointerCancel);
-    if (cancelled) setFrameWidth(width);
-    else
-      updateAttributes({
-        width: Math.round(drag.currentWidth),
-        height: Math.round(drag.currentWidth * drag.ratio),
-      });
-    dragRef.current = null;
-  };
-
-  const onPointerMove = (event: PointerEvent) => {
-    const drag = dragRef.current;
-    if (!drag || event.pointerId !== drag.pointerId) return;
-    const nextWidth = Math.min(
-      drag.maxWidth,
-      Math.max(
-        Math.min(MIN_IMAGE_WIDTH, drag.maxWidth),
-        drag.startWidth + event.clientX - drag.startX,
-      ),
-    );
-    drag.currentWidth = nextWidth;
-    if (drag.animationFrame !== null) return;
-    drag.animationFrame = requestAnimationFrame(() => {
-      drag.animationFrame = null;
-      setFrameWidth(drag.currentWidth);
-    });
-  };
-  const onPointerUp = (event: PointerEvent) => {
-    if (dragRef.current?.pointerId === event.pointerId) finishResize(false);
-  };
-  const onPointerCancel = (event: PointerEvent) => {
-    if (dragRef.current?.pointerId === event.pointerId) finishResize(true);
-  };
-
-  useEffect(
-    () => () => {
+  const finishResize = useCallback(
+    (cancelled: boolean) => {
       const drag = dragRef.current;
       if (!drag) return;
       if (drag.animationFrame !== null) cancelAnimationFrame(drag.animationFrame);
-      window.removeEventListener("pointermove", onPointerMove);
-      window.removeEventListener("pointerup", onPointerUp);
-      window.removeEventListener("pointercancel", onPointerCancel);
+      const handlers = pointerHandlersRef.current;
+      if (handlers) {
+        window.removeEventListener("pointermove", handlers.move);
+        window.removeEventListener("pointerup", handlers.up);
+        window.removeEventListener("pointercancel", handlers.cancel);
+      }
+      if (cancelled) setFrameWidth(width);
+      else
+        updateAttributes({
+          width: Math.round(drag.currentWidth),
+          height: Math.round(drag.currentWidth * drag.ratio),
+        });
+      dragRef.current = null;
     },
-    [],
+    [setFrameWidth, updateAttributes, width],
   );
+
+  const onPointerMove = useCallback(
+    (event: PointerEvent) => {
+      const drag = dragRef.current;
+      if (!drag || event.pointerId !== drag.pointerId) return;
+      const nextWidth = Math.min(
+        drag.maxWidth,
+        Math.max(
+          Math.min(MIN_IMAGE_WIDTH, drag.maxWidth),
+          drag.startWidth + event.clientX - drag.startX,
+        ),
+      );
+      drag.currentWidth = nextWidth;
+      if (drag.animationFrame !== null) return;
+      drag.animationFrame = requestAnimationFrame(() => {
+        drag.animationFrame = null;
+        setFrameWidth(drag.currentWidth);
+      });
+    },
+    [setFrameWidth],
+  );
+  const onPointerUp = useCallback(
+    (event: PointerEvent) => {
+      if (dragRef.current?.pointerId === event.pointerId) finishResize(false);
+    },
+    [finishResize],
+  );
+  const onPointerCancel = useCallback(
+    (event: PointerEvent) => {
+      if (dragRef.current?.pointerId === event.pointerId) finishResize(true);
+    },
+    [finishResize],
+  );
+  pointerHandlersRef.current = { move: onPointerMove, up: onPointerUp, cancel: onPointerCancel };
+
+  useEffect(() => {
+    return () => {
+      const drag = dragRef.current;
+      if (!drag) return;
+      if (drag.animationFrame !== null) cancelAnimationFrame(drag.animationFrame);
+      const handlers = pointerHandlersRef.current;
+      if (!handlers) return;
+      window.removeEventListener("pointermove", handlers.move);
+      window.removeEventListener("pointerup", handlers.up);
+      window.removeEventListener("pointercancel", handlers.cancel);
+    };
+  }, []);
 
   const startResize = (event: ReactPointerEvent<HTMLButtonElement>) => {
     if (!editor.isEditable || isExternal) return;

@@ -230,11 +230,10 @@ export function NoteEditor({
     (instance: Editor, outlineMayHaveChanged?: boolean, transaction?: Transaction) => void
   >(() => undefined);
   const [editorStats, setEditorStats] = useState<EditorStats>(() => countEditorText(""));
-  const editorScrollEdges = useScrollEdges(editorScrollRef, [
-    note.id,
-    note.updatedAt,
-    editorStats.characterCount,
-  ]);
+  const editorScrollEdges = useScrollEdges(
+    editorScrollRef,
+    `${note.id}\0${note.updatedAt}\0${editorStats.characterCount}`,
+  );
   const editorTextStatsSnapshotRef = useRef<EditorTextStatsSnapshot | null>(null);
   const bodyEditable = !note.deletedAt && !trashBusy && !autoReadingMode;
   const [backlinksOpen, setBacklinksOpen] = useState(false);
@@ -318,7 +317,7 @@ export function NoteEditor({
       }),
       SearchHighlightExtension,
     ],
-    [],
+    [imageFileInputRef],
   );
 
   const { smoothScrollToHead, alignTypewriter } = useEditorCaretScroll({

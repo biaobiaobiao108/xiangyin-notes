@@ -91,10 +91,11 @@ export function useVirtualCardMasonry(
     () => assignCardMasonryLanes(notes, config, isMobileViewport),
     [config, isMobileViewport, notes],
   );
-  const lanes = useMemo(
-    () => positionCardMasonryLanes(assignments, measuredHeightsRef.current, widthKey, config.gap),
-    [assignments, config.gap, measurementRevision, widthKey],
-  );
+  const lanes = useMemo(() => {
+    // Measurements live in a mutable ref; the revision deliberately invalidates this layout.
+    void measurementRevision;
+    return positionCardMasonryLanes(assignments, measuredHeightsRef.current, widthKey, config.gap);
+  }, [assignments, config.gap, measurementRevision, widthKey]);
   const placements = useMemo(() => {
     const result = new Array<CardMasonryPlacement>(notes.length);
     for (const lane of lanes) for (const card of lane.cards) result[card.index] = card;
@@ -242,7 +243,14 @@ export function useVirtualCardMasonry(
       measurementFrameRef.current = 0;
       viewportFrameRef.current = 0;
     };
-  }, [captureScrollAnchor, isMobileViewport, refreshViewport, scheduleViewportRefresh, widthKey]);
+  }, [
+    captureScrollAnchor,
+    isMobileViewport,
+    refreshViewport,
+    scheduleViewportRefresh,
+    scrollRootRef,
+    widthKey,
+  ]);
 
   const getCardRef = useCallback((noteId: string): RefCallback<HTMLDivElement> => {
     const cached = cardRefCallbacksRef.current.get(noteId);

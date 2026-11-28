@@ -252,7 +252,7 @@ export const Sidebar = memo(function Sidebar({
     onReorderNotebooks,
     reorderingNotebooks,
   );
-  const notebookScrollEdges = useScrollEdges(notebookListRef, [customNotebooks.length]);
+  const notebookScrollEdges = useScrollEdges(notebookListRef, customNotebooks.length);
 
   return (
     <aside className="sidebar" aria-label="主导航">

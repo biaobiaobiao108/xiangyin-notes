@@ -34,17 +34,20 @@ export function useWorkspaceSearch({
   const closeCommandMenu = useCallback(() => {
     setCommandOpen(false);
     setCommandInitialQuery("");
-  }, []);
-  const handleSearchInCurrentNote = useCallback((term: string) => {
-    const normalized = term.trim();
-    if (!normalized) return;
-    if (!selectedRef.current) {
-      notifyWarning("当前未打开笔记，无法在单篇笔记内查找");
-      return;
-    }
-    setResultSearch(null);
-    setInNoteSearchQuery(normalized);
-  }, []);
+  }, [setCommandInitialQuery, setCommandOpen]);
+  const handleSearchInCurrentNote = useCallback(
+    (term: string) => {
+      const normalized = term.trim();
+      if (!normalized) return;
+      if (!selectedRef.current) {
+        notifyWarning("当前未打开笔记，无法在单篇笔记内查找");
+        return;
+      }
+      setResultSearch(null);
+      setInNoteSearchQuery(normalized);
+    },
+    [notifyWarning, selectedRef, setInNoteSearchQuery, setResultSearch],
+  );
   const handleSearchGlobal = useCallback(
     (term: string) => {
       const normalized = term.trim();
@@ -57,12 +60,20 @@ export function useWorkspaceSearch({
       openMobileList();
       closeCommandMenu();
     },
-    [changeQuery, closeCommandMenu, openMobileList],
+    [
+      changeQuery,
+      closeCommandMenu,
+      openMobileList,
+      setCardEditingNoteId,
+      setInNoteSearchQuery,
+      setResultSearch,
+      setSidebarCollapsed,
+    ],
   );
   const handleClearInNoteSearch = useCallback(() => {
     setInNoteSearchQuery("");
     setResultSearch(null);
-  }, []);
+  }, [setInNoteSearchQuery, setResultSearch]);
   const locateSearchResult = useCallback(
     (id: string) => {
       const term = deferredQuery.trim();
@@ -73,7 +84,7 @@ export function useWorkspaceSearch({
           : null,
       );
     },
-    [deferredQuery],
+    [deferredQuery, resultSearchTokenRef, setInNoteSearchQuery, setResultSearch],
   );
   return {
     closeCommandMenu,

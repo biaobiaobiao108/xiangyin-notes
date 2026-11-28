@@ -86,7 +86,23 @@ export function useWorkspaceNavigation({
       setCardEditingNoteId(null);
       openMobileList({ view: next, notebookId: undefined, query: "", searchOrigin: null });
     },
-    [openMobileList, notebookId, query, requestListTransition, view],
+    [
+      kanbanReturnRef,
+      navigationIntentRef,
+      notebookId,
+      openMobileList,
+      query,
+      requestListTransition,
+      searchOriginRef,
+      setCardEditingNoteId,
+      setKanbanOpen,
+      setMemosOpen,
+      setNotebookId,
+      setQuery,
+      setTasksOpen,
+      setView,
+      view,
+    ],
   );
   const openCollection = useCallback(
     async (collection: "tasks" | "kanban" | "memos") => {
@@ -123,7 +139,12 @@ export function useWorkspaceNavigation({
       openMobileTasks,
       openMobileKanban,
       openMobileMemos,
+      setKanbanOpen,
+      setMemosOpen,
+      setNotebookId,
       setQuery,
+      setTasksOpen,
+      setView,
     ],
   );
   const openTasks = useCallback(() => openCollection("tasks"), [openCollection]);
@@ -148,7 +169,22 @@ export function useWorkspaceNavigation({
       selectNote(noteId);
       openMobileNote({ view: "all", notebookId: undefined, query: "", noteId });
     },
-    [closeSplit, flushSecondaryDraft, openMobileNote, selectNote, splitNoteId, viewLayout],
+    [
+      closeSplit,
+      flushEditorDraftRef,
+      flushSecondaryDraft,
+      kanbanReturnRef,
+      navigationIntentRef,
+      openMobileNote,
+      selectNote,
+      setCardEditingNoteId,
+      setKanbanOpen,
+      setNotebookId,
+      setQuery,
+      setView,
+      splitNoteId,
+      viewLayout,
+    ],
   );
   const selectNotebook = useCallback(
     (notebookIdToSelect: string) => {
@@ -170,7 +206,23 @@ export function useWorkspaceNavigation({
         searchOrigin: null,
       });
     },
-    [openMobileList, notebookId, query, requestListTransition, view],
+    [
+      kanbanReturnRef,
+      navigationIntentRef,
+      notebookId,
+      openMobileList,
+      query,
+      requestListTransition,
+      searchOriginRef,
+      setCardEditingNoteId,
+      setKanbanOpen,
+      setMemosOpen,
+      setNotebookId,
+      setQuery,
+      setTasksOpen,
+      setView,
+      view,
+    ],
   );
   const changeQuery = useCallback(
     (next: string) => {
@@ -202,14 +254,29 @@ export function useWorkspaceNavigation({
       setView(origin?.view ?? "all");
       setNotebookId(origin?.notebookId);
     },
-    [notebookId, openMobileList, query, requestListTransition, view],
+    [
+      kanbanReturnRef,
+      navigationIntentRef,
+      notebookId,
+      openMobileList,
+      query,
+      requestListTransition,
+      searchOriginRef,
+      setKanbanOpen,
+      setMemosOpen,
+      setNotebookId,
+      setQuery,
+      setTasksOpen,
+      setView,
+      view,
+    ],
   );
   const handleQueryDraftChange = useCallback(
     (next: string) => {
       setQueryDraft(next);
       if (!next) changeQuery("");
     },
-    [changeQuery],
+    [changeQuery, setQueryDraft],
   );
   const submitQuery = useCallback(() => {
     changeQuery(queryDraft.trim());

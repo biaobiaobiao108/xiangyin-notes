@@ -59,7 +59,7 @@ export function MemoPage({
     update();
     return () => media.removeEventListener("change", update);
   }, []);
-  const scrollEdges = useScrollEdges(scrollRef, [memo.memos.length, memo.loading]);
+  const scrollEdges = useScrollEdges(scrollRef, `${memo.memos.length}\0${memo.loading}`);
 
   const submit = useCallback(
     async (markdown: string) => {

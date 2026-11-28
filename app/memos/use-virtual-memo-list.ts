@@ -133,10 +133,11 @@ export function useVirtualMemoList(
     typeof ResizeObserver !== "undefined",
     virtualizationOverride,
   );
-  const offsets = useMemo(
-    () => memoRowOffsets(rows, heightsRef.current),
-    [measurementRevision, rows],
-  );
+  const offsets = useMemo(() => {
+    // Measurements live in a mutable ref; the revision deliberately invalidates this layout.
+    void measurementRevision;
+    return memoRowOffsets(rows, heightsRef.current);
+  }, [measurementRevision, rows]);
   const offsetsRef = useRef(offsets);
   offsetsRef.current = offsets;
   const container = pageScroller ? pageScrollRef.current : scrollRef.current;
@@ -147,7 +148,7 @@ export function useVirtualMemoList(
     if (container) container.scrollTop = 0;
     setViewport((current) => (current.top === 0 ? current : { ...current, top: 0 }));
     setMeasurementRevision((revision) => revision + 1);
-  }, [scope]);
+  }, [container, scope]);
 
   useLayoutEffect(() => {
     const presentIds = new Set(rows.map((row) => row.id));
@@ -300,7 +301,7 @@ export function useVirtualMemoList(
         const row = rows[index];
         return row ? [{ row, top: offsets[index]!, index }] : [];
       });
-  }, [endIndex, indexById, isVirtualized, offsets, pinnedRowId, rows, startIndex]);
+  }, [endIndex, indexById, offsets, pinnedRowId, rows, startIndex]);
 
   return {
     isVirtualized,

@@ -277,7 +277,23 @@ export function useEditorProps({
         },
       },
     }),
-    [],
+    [
+      alignTypewriterRef,
+      composingRef,
+      editorInstanceRef,
+      imeCleanupTimerRef,
+      isPastingRef,
+      leakedCandidateRef,
+      mobileCaretScrollRef,
+      mobileViewportRef,
+      onClearAnnotationRef,
+      onNavigateWikiLinkRef,
+      onToggleAnnotationRef,
+      smoothScrollToHeadRef,
+      surfaceSyncRef,
+      typewriterModeRef,
+      uploadImageFilesRef,
+    ],
   );
   return editorProps;
 }

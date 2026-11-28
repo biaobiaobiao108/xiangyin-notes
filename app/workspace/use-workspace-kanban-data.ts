@@ -115,7 +115,6 @@ export function useWorkspaceKanbanData({
         if (!controller.signal.aborted) setKanbanLoading(false);
       });
     return () => {
-      requestGenerationRef.current++;
       controller.abort();
     };
   }, [kanbanOpen, kanbanRefreshToken, notifyError]);
