@@ -1,4 +1,12 @@
-import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   NodeViewContent,
   NodeViewWrapper,
@@ -30,10 +38,17 @@ export function MermaidCodeBlock({
   const previewRef = useRef<HTMLDivElement>(null);
   const sourceRef = useRef<HTMLDivElement>(null);
   const sourceId = useId();
+  const pendingFocusRef = useRef(false);
   const editable = editor.isEditable;
   const openSource = () => {
     const start = getPos();
     if (typeof start !== "number") return;
+    pendingFocusRef.current = true;
+    // Move focus out of the preview before React marks it `inert`, otherwise
+    // MemoComposer's `onBlur` sees `relatedTarget === null` and submits/closes.
+    if (previewRef.current?.contains(document.activeElement)) {
+      editor.view.dom.focus({ preventScroll: true });
+    }
     setEdit(true);
     if (sourceRef.current) sourceRef.current.scrollTop = 0;
   };
@@ -80,6 +95,18 @@ export function MermaidCodeBlock({
   useEffect(() => {
     if (!showSource) setPreviewSource(source);
   }, [showSource, source]);
+
+  useLayoutEffect(() => {
+    if (!editable || !showSource || !pendingFocusRef.current) return;
+    pendingFocusRef.current = false;
+    const start = getPos();
+    if (typeof start !== "number") return;
+    editor
+      .chain()
+      .setTextSelection(start + 1)
+      .focus(undefined, { scrollIntoView: false })
+      .run();
+  }, [editable, editor, getPos, showSource]);
 
   useDiagramHeight(bodyRef, previewRef);
 
