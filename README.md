@@ -209,15 +209,15 @@ PUBLIC_URL=https://notes.example.com
 
 MCP 推荐工具：
 
-- 笔记本：`list_notebooks`、`ensure_notebook`、`create_notebook`、`update_notebook`、`delete_notebook`。
+- 笔记本：`list_notebooks`、`ensure_notebook`、`update_notebook`、`delete_notebook`。
 - 搜索与读取：`search_notes`、`get_note`、`get_notes_batch`、`get_note_outline`、`get_note_section`。
-- 写入：`save_note`、`create_note`、`update_note`、`append_to_note`、`replace_in_note`、`insert_into_note`、`replace_note_section`。
-- 管理：`manage_note`、`batch_update_notes`。回收站搜索统一用 `search_notes({view:"trash"})`。
-- 看板：`list_kanban_cards`、`manage_kanban_card`。`create_note` 也支持新建时直接入板。
+- 写入：`save_note`、`update_note`、`append_to_note`、`replace_in_note`、`replace_note_section`。
+- 管理：`manage_notes`。回收站搜索统一用 `search_notes({view:"trash"})`。
+- 看板：`list_kanban_cards`、`manage_kanban_card`。`save_note` 也支持新建时直接入板。
 
 看板的 `inbox`、`doing`、`done` 分别对应收集箱、进行中、已完成。`list_kanban_cards` 支持按 `status`、`notebookId` 或 `noteId` 筛选，默认每页 20 张，最多 100 张。翻页沿用筛选条件，把上一页的 `nextCursor` 传给 `cursor`。返回卡片标题和状态，笔记正文通过 `get_note` 读取。
 
-`manage_kanban_card` 用 `action:"add"` 加入已有笔记，省略 `status` 时放进收集箱。重复加入返回已有卡片和 `created:false`。`action:"move"` 可跨列移动或在同一列排序，必须传目标 `status`，可传 `beforeNoteId` 指定插到该卡片前，省略时放到列尾。`action:"remove"` 将卡片移出看板，原笔记仍保留。移动和移出都需要将卡片的 `updatedAt` 作为 `expectedUpdatedAt`，遇到 `KANBAN_CARD_CHANGED` 或 `KANBAN_POSITION_CHANGED` 时重新读取后再决定是否重试。调用 `create_note` 时传入 `kanbanStatus`，可在同一事务内创建笔记和卡片，返回 `note` 和 `card`。
+`manage_kanban_card` 用 `action:"add"` 加入已有笔记，省略 `status` 时放进收集箱。重复加入返回已有卡片和 `created:false`。`action:"move"` 可跨列移动或在同一列排序，必须传目标 `status`，可传 `beforeNoteId` 指定插到该卡片前，省略时放到列尾。`action:"remove"` 将卡片移出看板，原笔记仍保留。移动和移出都需要将卡片的 `updatedAt` 作为 `expectedUpdatedAt`，遇到 `KANBAN_CARD_CHANGED` 或 `KANBAN_POSITION_CHANGED` 时重新读取后再决定是否重试。调用 `save_note` 时传入 `kanbanStatus`，可在同一事务内创建笔记和卡片，返回 `note` 和 `card`。
 
 按名称操作笔记本无需先查 ID。涉及笔记本的工具同时接受 `notebookId` / `notebookName`，二者同时存在时以 ID 为准；无效 ID 不回退到名称。`ensure_notebook({name})` 获取或创建并返回 `created`，已有笔记本的颜色、图标不被修改。以下调用可一次创建缺失的笔记本并保存文案：
 
@@ -230,7 +230,7 @@ MCP 推荐工具：
 }
 ```
 
-`save_note` 的 `mode` 默认是 `create`；`create` 模式省略 `notebook` 时目标为收件箱。在目标笔记本内已有未删除的同标题笔记时，`create` 返回 `NOTE_EXISTS` 和有界候选，不再创建副本；不同笔记本允许同标题。明确需要创建同名笔记时使用 `create_note`。`upsert` 必须指定笔记本，在该笔记本内按精确标题匹配：不存在则创建，唯一则更新，多篇返回 `AMBIGUOUS_NOTE`。更新已有笔记必须传读取时的 `expectedVersion`，否则返回 `VERSION_REQUIRED`。`tags` 追加到提交正文。笔记写入的版本参数是 `expectedVersion`，取值来自读取结果的 `note.version`。`update_note` 覆盖 `contentMarkdown` 必须提供 `expectedVersion`。仅改标题和局部编辑可以省略版本，服务端读取最新版本后仍以乐观锁保存。所有冲突的 `error.current` 只返回有界摘要、长度、版本及元数据；需要正文时再读取，旧版本不会静默覆盖新版本。
+`save_note` 的 `mode` 默认是 `create`；`create` 模式省略 `notebook` 时目标为收件箱。在目标笔记本内已有未删除的同标题笔记时，`create` 返回 `NOTE_EXISTS` 和有界候选，不再创建副本；不同笔记本允许同标题。明确需要创建同名笔记时使用 `save_note({mode:"create", allowDuplicateTitle:true})`。`upsert` 必须指定笔记本，在该笔记本内按标题匹配：不存在则创建，唯一则更新并要求提供读取时的 `expectedVersion`，多篇返回 `AMBIGUOUS_NOTE`。`tags` 追加到提交正文。笔记写入的版本参数是 `expectedVersion`，取值来自读取结果的 `note.version`。`update_note` 覆盖 `contentMarkdown` 必须提供 `expectedVersion`。仅改标题和局部编辑可以省略版本，服务端读取最新版本后仍以乐观锁保存。所有冲突的 `error.current` 只返回有界摘要、长度、版本及元数据；需要正文时再读取，旧版本不会静默覆盖新版本。
 
 `get_note` 按 ID 或精确标题读取，不再自动退回子串搜索；`get_note` 与 `save_note` 的标题匹配均忽略 ASCII 大小写，只裁剪查询参数的首尾空白，不裁剪已存储标题。因此仅改变查询标题的大小写或首尾空白不能消歧，仅大小写不同的标题须使用 ID 区分。重复标题返回最多 5 个有界候选，可通过笔记本限定范围；`matchCount` 最多为 6，达到 6 时可能只是实际匹配数的下限，`truncated:true` 表示候选未完整列出。`get_note({includeContent:false})` 只返回元数据和摘要，节省正文传输。模糊查找用 `search_notes`，支持最多 20 个 `tags`、`tagMode=all|any`、`notebookName` 和 `sort=relevance|updated_desc|created_desc`，单标签也使用 `tags:["标签"]`。默认有查询时按相关性排序，无查询时按更新时间排序；返回命中字段 `match.field`，正文命中提供有界 `snippet`。支持视图与游标分页。每页默认 20 篇，摘要默认 120 个 Unicode 字符，不返回正文或缩略图。
 
@@ -240,9 +240,9 @@ MCP 推荐工具：
 
 成功结果统一为 `{ok:true,...}`。版本冲突、目标不存在、标题或章节歧义等可恢复业务分支返回 `{ok:false,error:{code,message,recoverable:true,...}}`，不设置 MCP `isError`，也不通过抛异常传递；按情况提供 `suggestedAction`、`currentVersion`、有界 `current` 摘要或 `matches`，调用方根据 `error.code` 继续处理。笔记、笔记本或正文片段不存在使用 `NOT_FOUND` 并保留 `target`，章节不存在使用 `SECTION_NOT_FOUND`，不提供旧错误码别名。参数错误由 SDK 校验拒绝，或返回带 `isError:true`、`recoverable:false` 的结构化结果。正文、ID、版本和错误恢复信息均从 `structuredContent` 读取。
 
-`replace_in_note` 支持唯一片段、`occurrence` 或 `replaceAll`；显式 `applyToLatest=true` 会在最新正文中精确查找 `oldText` 后替换，写入仍使用乐观锁，不是强制覆盖。旧参数 `force` 不再接受。`insert_into_note` 支持锚点前后插入、`occurrence` 或 `insertAll`。二者按非重叠匹配计数，歧义时不写入。末尾独立标签行会保留在追加正文之后。
+`replace_in_note` 支持唯一片段、`occurrence` 或 `replaceAll`；显式 `applyToLatest=true` 会在最新正文中精确查找 `oldText` 后替换，写入仍使用乐观锁，不是强制覆盖。旧参数 `force` 不再接受。需要按锚点插入时，先读取目标章节，再用 `replace_note_section` 提交包含新内容的完整章节。匹配按非重叠计数，歧义时不写入。末尾独立标签行会保留在追加正文之后。
 
-收藏使用目标值而非 toggle。`manage_note` 的 `set_tags` 必须显式传 `mode=replace|add|remove`；批量标签用 `tags` 追加、`removeTags` 移除、`replaceTags` 整体替换，整体替换与其他标签操作互斥。`batch_update_notes` 的 `notes` 每项包含 `noteId` 和读取时的 `expectedVersion`，逐项执行并报告 `updatedCount`、`noopCount`、`failedCount`。`partial` 始终为布尔值：成功（包括无需变更）与失败混合时为 `true`，全部成功或全部失败时为 `false`。根级 `ok` 仅在所有项成功时为 `true`；有失败时为 `false`，调用方必须查看 `results` 逐项判断，避免重试已经成功的项。回收站只读，先恢复再修改；批量恢复仅传 `deleted:false`。
+收藏使用目标值而非 toggle。`manage_notes` 的 `isFavorite` 直接设定目标状态；标签可用 `tags` 追加、`removeTags` 移除、`replaceTags` 整体替换，整体替换与其他标签操作互斥，空数组可清空。`notes` 每项包含 `noteId`，可传读取时的 `expectedVersion`；省略时服务端读取当前版本，写入仍使用乐观锁。该工具逐项执行并报告 `updatedCount`、`noopCount`、`failedCount`。`partial` 始终为布尔值：成功（包括无需变更）与失败混合时为 `true`，全部成功或全部失败时为 `false`。根级 `ok` 仅在所有项成功时为 `true`；有失败时为 `false`，调用方必须查看 `results` 逐项判断，避免重试已经成功的项。回收站只读，先恢复再修改；单独传 `deleted:false` 可恢复。
 
 删除笔记本可先传 `dryRun:true`，返回 `wouldDeleteNotebook` 与 `wouldMoveNotes`，不执行删除。正式删除必须 `confirm:true`，建议将 `list_notebooks` 包括回收站的 `totalCount` 作为 `expectedNoteCount`；事务中数量不一致则拒绝。删除会将全部笔记移入收件箱并使其旧版本失效，系统收件箱不能删除。MCP 不提供永久删除笔记或清空回收站。配置有效的 `PUBLIC_URL` 后，笔记结果包含 `webUrl`（`/app?note=<id>`），登录后可直接打开对应笔记。
 
@@ -280,7 +280,7 @@ bun run start
 
 `database/schema.sql` 是 v1 schema 基线，通过 `PRAGMA user_version` 标记版本；迁移步骤登记在 `server/db.ts`。首次启动时，空数据库在一个事务中初始化并迁移到当前版本。升级已有库时，服务先检查版本号和对应的结构，再依次执行迁移。每步迁移单独提交并更新版本，最后核对结构。新增结构变更或需要重建派生索引时，在 `server/db.ts` 登记从当前版本到下一版本的迁移步骤。
 
-数据库结构变更应使用连续迁移，并递增 `CURRENT_SCHEMA_VERSION`。当前基线为 v1，当前版本为 v12，已登记 1 → 2（密码迭代次数）、2 → 3（随记）、3 → 4（移除重复链接索引）、4 → 5（随记标签覆盖索引）、5 → 6（图片附件孤立清理时间）、6 → 7（重建笔记双链关系）、7 → 8（导入幂等记录）、8 → 9（随记短词搜索索引）、9 → 10（随记转换回执）、10 → 11（按 UUID 重建笔记双链索引）和 11 → 12（双链当前标题搜索）迁移；旧版 v17 结构已归一为 v1，不能再按旧版本号直接升级。`bun run db:migrate` 可手动触发相同的启动与迁移流程；`bun run db:check` 只读检查数据库结构、SQLite 完整性、外键一致性和搜索索引重建状态：
+数据库结构变更应使用连续迁移，并递增 `CURRENT_SCHEMA_VERSION`。当前基线为 v1，当前版本为 v13，已登记 1 → 2（密码迭代次数）、2 → 3（随记）、3 → 4（移除重复链接索引）、4 → 5（随记标签覆盖索引）、5 → 6（图片附件孤立清理时间）、6 → 7（重建笔记双链关系）、7 → 8（导入幂等记录）、8 → 9（随记短词搜索索引）、9 → 10（随记转换回执）、10 → 11（按 UUID 重建笔记双链索引）、11 → 12（双链当前标题搜索）和 12 → 13（相关性搜索游标修订号）迁移；旧版 v17 结构已归一为 v1，不能再按旧版本号直接升级。`bun run db:migrate` 可手动触发相同的启动与迁移流程；`bun run db:check` 只读检查数据库结构、SQLite 完整性、外键一致性和搜索索引重建状态：
 
 ```bash
 bun run db:check

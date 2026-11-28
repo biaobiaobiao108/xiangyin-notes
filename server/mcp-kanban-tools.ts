@@ -79,7 +79,7 @@ export function registerMcpKanbanTools(
       title: "管理看板卡片",
       description:
         "加入笔记、跨列移动或列内排序、移出看板。重复加入返回现有卡片和 created=false；移出只解除看板关联。",
-      // Publish a plain object for the same client compatibility as manage_note.
+      // Publish a plain object for clients that reject inferred JSON Schema roots.
       inputSchema: z.strictObject({
         action: z.enum(["add", "move", "remove"]),
         noteId: idSchema,

@@ -185,7 +185,35 @@ type CachedStaticEntry = {
   gzMeta: { size: number; lastModified: number; etag: string } | null;
 };
 
-const productionStaticCache = new Map<string, Map<string, CachedStaticEntry | null>>();
+const STATIC_CACHE_LIMIT = 512;
+const productionStaticCache = new Map<string, CachedStaticEntry>();
+
+function staticCacheKey(
+  rootPath: string,
+  requestedPath: string,
+  relativePath: string,
+  hasExtension: boolean,
+) {
+  return `${rootPath}\0${requestedPath}\0${relativePath}\0${hasExtension ? "1" : "0"}`;
+}
+
+function readStaticCache(key: string) {
+  const entry = productionStaticCache.get(key);
+  if (!entry) return undefined;
+  productionStaticCache.delete(key);
+  productionStaticCache.set(key, entry);
+  return entry;
+}
+
+function writeStaticCache(key: string, entry: CachedStaticEntry) {
+  productionStaticCache.delete(key);
+  productionStaticCache.set(key, entry);
+  while (productionStaticCache.size > STATIC_CACHE_LIMIT) {
+    const oldestKey = productionStaticCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    productionStaticCache.delete(oldestKey);
+  }
+}
 
 function buildStaticMeta(file: ReturnType<typeof Bun.file>) {
   const lastModified = Math.floor(Number(file.lastModified ?? 0));
@@ -205,9 +233,9 @@ async function resolveStaticEntry(
   environment: Record<string, string | undefined>,
 ): Promise<CachedStaticEntry | null> {
   const isProd = environment.NODE_ENV === "production";
-  const cacheKey = `${requestedPath}\0${relativePath}\0${hasExtension ? "1" : "0"}`;
+  const cacheKey = staticCacheKey(rootPath, requestedPath, relativePath, hasExtension);
   if (isProd) {
-    const cached = productionStaticCache.get(rootPath)?.get(cacheKey);
+    const cached = readStaticCache(cacheKey);
     if (cached !== undefined) return cached;
   }
 
@@ -223,17 +251,7 @@ async function resolveStaticEntry(
     rawFile = Bun.file(rawPath);
     rawExists = await rawFile.exists();
   }
-  if (!rawExists) {
-    if (isProd) {
-      let rootCache = productionStaticCache.get(rootPath);
-      if (!rootCache) {
-        rootCache = new Map();
-        productionStaticCache.set(rootPath, rootCache);
-      }
-      rootCache.set(cacheKey, null);
-    }
-    return null;
-  }
+  if (!rawExists) return null;
 
   const ext = extname(requestedPath).toLowerCase();
   const compressible = /\.(?:css|html|js|json|webmanifest)$/u.test(ext);
@@ -267,14 +285,7 @@ async function resolveStaticEntry(
     gzMeta,
   };
 
-  if (isProd) {
-    let rootCache = productionStaticCache.get(rootPath);
-    if (!rootCache) {
-      rootCache = new Map();
-      productionStaticCache.set(rootPath, rootCache);
-    }
-    rootCache.set(cacheKey, entry);
-  }
+  if (isProd) writeStaticCache(cacheKey, entry);
   return entry;
 }
 

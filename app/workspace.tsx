@@ -1288,65 +1288,7 @@ export function Workspace() {
     emptyTrash,
   });
 
-  if (connectionError)
-    return (
-      <main className="app-loading" role="alert">
-        <span>{connectionError}</span>
-        <button className="secondary-button" type="button" onClick={retry}>
-          重试
-        </button>
-      </main>
-    );
-  if (!ready)
-    return (
-      <main className="app-loading">
-        <span className="loading-ring" />
-        <span>正在进入你的空间……</span>
-      </main>
-    );
-  const currentNotebook = notebookId
-    ? notebooks.find((notebook) => notebook.id === notebookId)
-    : undefined;
-  const listNewNote = currentNotebook ? handleNewNote : undefined;
-  // selectedNote 只保留元数据；正文从 selectedRef 单独传入，纯正文同步不更新 React state。
-  // 这样 memo(NoteEditor) 不会因每次输入触发的 Markdown 同步而重渲染，也不会在 state 中留住旧正文。
-  const renderedNote =
-    selectedNote && selectedRef.current?.id === selectedNote.id
-      ? selectedNote
-      : (selectedRef.current ?? selectedNote);
-  const renderedNoteContent =
-    renderedNote && selectedRef.current?.id === renderedNote.id
-      ? selectedRef.current.contentMarkdown
-      : (renderedNote?.contentMarkdown ?? "");
-  const splitRenderedNote =
-    splitSelectedNote && splitSelectedRef.current?.id === splitSelectedNote.id
-      ? splitSelectedNote
-      : (splitSelectedRef.current ?? splitSelectedNote);
-  const splitRenderedNoteContent =
-    splitRenderedNote && splitSelectedRef.current?.id === splitRenderedNote.id
-      ? splitSelectedRef.current.contentMarkdown
-      : (splitRenderedNote?.contentMarkdown ?? "");
-  const commandNoteReady = Boolean(
-    (!isMobileViewport || mobilePage === "editor") &&
-    renderedNote &&
-    selectedRef.current?.id === renderedNote.id &&
-    !isNoteLoading,
-  );
-  const isCardsLayout = !isMobileViewport && viewLayout === "cards";
-  const showCardsGrid = !tasksOpen && !kanbanOpen && isCardsLayout && cardEditingNoteId === null;
-  const editorContentInert = isMobileViewport && mobilePage !== "editor";
-  if (mobilePage === "editor") mobileEditorVisitedRef.current = true;
-  const mountEditor = !isMobileViewport || mobileEditorVisitedRef.current;
-
   const isSplitEditor = Boolean(splitNoteId && !isMobileViewport);
-  const mobileBackLabel = kanbanReturnRef.current
-    ? "看板"
-    : !isSplitEditor && tasksOpen
-      ? "任务"
-      : query
-        ? "搜索结果"
-        : (currentNotebook?.name ?? viewLabel(view));
-
   const handleMemoConverted = useCallback(
     (note: Note) => {
       revealCreatedNote(note, { view: "inbox", notebookId: note.notebookId });
@@ -1401,6 +1343,64 @@ export function Workspace() {
   );
   const handleCloseConfirm = useCallback(() => setConfirmRequest(null), [setConfirmRequest]);
   const handleCloseSplitPicker = useCallback(() => setSplitPickerOpen(false), [setSplitPickerOpen]);
+
+  if (connectionError)
+    return (
+      <main className="app-loading" role="alert">
+        <span>{connectionError}</span>
+        <button className="secondary-button" type="button" onClick={retry}>
+          重试
+        </button>
+      </main>
+    );
+  if (!ready)
+    return (
+      <main className="app-loading">
+        <span className="loading-ring" />
+        <span>正在进入你的空间……</span>
+      </main>
+    );
+  const currentNotebook = notebookId
+    ? notebooks.find((notebook) => notebook.id === notebookId)
+    : undefined;
+  const listNewNote = currentNotebook ? handleNewNote : undefined;
+  // selectedNote 只保留元数据；正文从 selectedRef 单独传入，纯正文同步不更新 React state。
+  // 这样 memo(NoteEditor) 不会因每次输入触发的 Markdown 同步而重渲染，也不会在 state 中留住旧正文。
+  const renderedNote =
+    selectedNote && selectedRef.current?.id === selectedNote.id
+      ? selectedNote
+      : (selectedRef.current ?? selectedNote);
+  const renderedNoteContent =
+    renderedNote && selectedRef.current?.id === renderedNote.id
+      ? selectedRef.current.contentMarkdown
+      : (renderedNote?.contentMarkdown ?? "");
+  const splitRenderedNote =
+    splitSelectedNote && splitSelectedRef.current?.id === splitSelectedNote.id
+      ? splitSelectedNote
+      : (splitSelectedRef.current ?? splitSelectedNote);
+  const splitRenderedNoteContent =
+    splitRenderedNote && splitSelectedRef.current?.id === splitRenderedNote.id
+      ? splitSelectedRef.current.contentMarkdown
+      : (splitRenderedNote?.contentMarkdown ?? "");
+  const commandNoteReady = Boolean(
+    (!isMobileViewport || mobilePage === "editor") &&
+    renderedNote &&
+    selectedRef.current?.id === renderedNote.id &&
+    !isNoteLoading,
+  );
+  const isCardsLayout = !isMobileViewport && viewLayout === "cards";
+  const showCardsGrid = !tasksOpen && !kanbanOpen && isCardsLayout && cardEditingNoteId === null;
+  const editorContentInert = isMobileViewport && mobilePage !== "editor";
+  if (mobilePage === "editor") mobileEditorVisitedRef.current = true;
+  const mountEditor = !isMobileViewport || mobileEditorVisitedRef.current;
+
+  const mobileBackLabel = kanbanReturnRef.current
+    ? "看板"
+    : !isSplitEditor && tasksOpen
+      ? "任务"
+      : query
+        ? "搜索结果"
+        : (currentNotebook?.name ?? viewLabel(view));
 
   return (
     <MemoWorkspaceProvider

@@ -37,3 +37,47 @@ test("still rejects unknown extensionless routes", async () => {
   });
   expect(response.status).toBe(404);
 });
+
+test("does not cache a missing production static file", async () => {
+  const requestStatic = () =>
+    handleRequest(new Request("http://xiangying.test/later.js"), {
+      database,
+      clientRoot,
+      environment: { NODE_ENV: "production" },
+    });
+
+  expect((await requestStatic()).status).toBe(404);
+  await Bun.write(join(clientRoot, "later.js"), "console.log('later');");
+
+  const response = await requestStatic();
+  expect(response.status).toBe(200);
+  expect(await response.text()).toContain("later");
+});
+
+test("bounds the production static file cache", async () => {
+  const environment = { NODE_ENV: "production" };
+  const requestStatic = (file: string) =>
+    handleRequest(new Request(`http://xiangying.test/${file}`), {
+      database,
+      clientRoot,
+      environment,
+    });
+  const victim = "cache-victim.js";
+  await Bun.write(join(clientRoot, victim), "old");
+  const initial = await requestStatic(victim);
+  await initial.text();
+  const initialEtag = initial.headers.get("ETag");
+
+  await Bun.write(join(clientRoot, victim), "new content that changes the file size");
+  for (let index = 0; index < 513; index += 1) {
+    const file = `uncached-${index}.js`;
+    await Bun.write(join(clientRoot, file), `export const value = ${index};`);
+    const response = await requestStatic(file);
+    await response.text();
+    expect(response.status).toBe(200);
+  }
+
+  const refreshed = await requestStatic(victim);
+  await refreshed.text();
+  expect(refreshed.headers.get("ETag")).not.toBe(initialEtag);
+});
