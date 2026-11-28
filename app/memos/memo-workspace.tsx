@@ -138,6 +138,25 @@ export function reconcileMemoListRefresh(
   };
 }
 
+const MAX_CACHED_MEMO_SCOPES = 20;
+
+type CachedMemoScope = {
+  memos: Memo[];
+  nextCursor: string | null;
+};
+
+function writeMemoScopeCache(
+  cache: Map<string, CachedMemoScope>,
+  scope: string,
+  entry: CachedMemoScope,
+) {
+  cache.delete(scope);
+  cache.set(scope, entry);
+  if (cache.size <= MAX_CACHED_MEMO_SCOPES) return;
+  const oldest = cache.keys().next().value;
+  if (oldest !== undefined) cache.delete(oldest);
+}
+
 export function MemoWorkspaceProvider({
   active,
   userKey,
@@ -181,6 +200,7 @@ export function MemoWorkspaceProvider({
   const preserveLoadedPagesRef = useRef(false);
   const loadedListScopeRef = useRef("");
   const currentListScopeRef = useRef("");
+  const scopeCacheRef = useRef(new Map<string, CachedMemoScope>());
   const memosRef = useRef<Memo[]>([]);
   const nextCursorRef = useRef<string | null>(nextCursor);
   const activeRef = useRef(active);
@@ -296,9 +316,16 @@ export function MemoWorkspaceProvider({
     loadedListScopeRef.current = listScope;
     if (scopeChanged) {
       preserveLoadedPagesRef.current = false;
-      setLoading(true);
-      setMemos([]);
-      setNextCursor(null);
+      const cached = scopeCacheRef.current.get(listScope);
+      if (cached) {
+        setMemos(cached.memos);
+        setNextCursor(cached.nextCursor);
+        setLoading(false);
+      } else {
+        setLoading(true);
+        setMemos([]);
+        setNextCursor(null);
+      }
     }
     setError(null);
     setMoreError(null);
@@ -346,6 +373,11 @@ export function MemoWorkspaceProvider({
       });
     return () => controller.abort();
   }, [active, listBounds, listScope, query, tag, refreshToken, unauthorized]);
+
+  useEffect(() => {
+    if (!active || loading || error || loadedListScopeRef.current !== listScope) return;
+    writeMemoScopeCache(scopeCacheRef.current, listScope, { memos, nextCursor });
+  }, [active, error, listScope, loading, memos, nextCursor]);
 
   useEffect(() => {
     if (!active || externalRevision === 0) return;

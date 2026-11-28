@@ -70,7 +70,7 @@ export type UseWorkspaceActionsOptions = {
   navigationIntentRef: MutableRefObject<number>;
   searchOriginRef: MutableRefObject<{ view: NoteView; notebookId?: string } | null>;
   flushEditorDraftRef: MutableRefObject<() => void>;
-  cardGridScrollPositionRef: MutableRefObject<{ scope: string; top: number }>;
+  cardGridScrollPositionRef: MutableRefObject<Map<string, number>>;
   kanbanReturnRef: MutableRefObject<boolean>;
   realtimeRefreshTimerRef: MutableRefObject<ReturnType<typeof setTimeout> | null>;
   pendingRealtimeRefreshRef: MutableRefObject<RealtimeRefreshPlan>;

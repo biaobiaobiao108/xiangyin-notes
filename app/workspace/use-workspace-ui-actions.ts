@@ -41,7 +41,7 @@ type WorkspaceUiActionsOptions = {
   splitOutlineNavigateRef: MutableRefObject<((id: string) => void) | null>;
   navigationIntentRef: MutableRefObject<number>;
   kanbanReturnRef: MutableRefObject<boolean>;
-  cardGridScrollPositionRef: MutableRefObject<{ scope: string; top: number }>;
+  cardGridScrollPositionRef: MutableRefObject<Map<string, number>>;
   flushEditorDraftRef: MutableRefObject<() => void>;
   createNoteHere: () => Promise<Note | null | void>;
   createNoteInInbox: () => Promise<Note | null | void>;
@@ -156,7 +156,12 @@ export function useWorkspaceUiActions({
     });
   const handleCardGridScrollPositionChange = useCallback(
     (scope: string, top: number) => {
-      cardGridScrollPositionRef.current = { scope, top };
+      const cache = cardGridScrollPositionRef.current;
+      cache.delete(scope);
+      cache.set(scope, top);
+      if (cache.size <= 20) return;
+      const oldest = cache.keys().next().value;
+      if (oldest !== undefined) cache.delete(oldest);
     },
     [cardGridScrollPositionRef],
   );

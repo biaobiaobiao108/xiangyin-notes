@@ -1,10 +1,20 @@
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import type { Note } from "../../shared/types";
 import { ApiError, api } from "../api";
 import { readOwnedNoteDraft, readMissingNoteDraft } from "./draft-recovery";
 import { noteMetadataSnapshot, toNoteDraft, type NoteDraft } from "./helpers";
 import { latestSelectedNoteSnapshot } from "./selected-note-sync";
 import { isMissingNoteError, noteSaveFailureState, type SaveState } from "./use-note-save-queue";
+
+const MAX_CACHED_NOTES = 20;
+
+function writeNoteCache(cache: Map<string, Note>, note: Note) {
+  cache.delete(note.id);
+  cache.set(note.id, note);
+  if (cache.size <= MAX_CACHED_NOTES) return;
+  const oldest = cache.keys().next().value;
+  if (oldest !== undefined) cache.delete(oldest);
+}
 
 export function useSelectedNoteLoader({
   userId,
@@ -55,6 +65,8 @@ export function useSelectedNoteLoader({
   notifyError: (message: string) => void;
   navigate: (path: string, options?: { replace?: boolean }) => void;
 }) {
+  const noteCacheRef = useRef(new Map<string, Note>());
+
   const loadSelectedNote = useCallback(
     async (id: string) => {
       if (!userId) return;
@@ -67,11 +79,24 @@ export function useSelectedNoteLoader({
       if (previousNote?.id !== id) {
         flushEditorDraftRef.current();
         previousNote = selectedRef.current;
+        if (previousNote) writeNoteCache(noteCacheRef.current, previousNote);
       }
       const pendingNote = pendingSavesRef.current.get(id);
       const failedSave = failedSavesRef.current.get(id);
+      const cachedNote = noteCacheRef.current.get(id);
+      const initialNote = cachedNote
+        ? pendingNote
+          ? { ...cachedNote, ...pendingNote }
+          : cachedNote
+        : null;
       activeNoteIdRef.current = id;
-      setIsNoteLoading(true);
+      if (initialNote) {
+        selectedRef.current = initialNote;
+        setSelectedNote(noteMetadataSnapshot(initialNote));
+        setIsNoteLoading(false);
+      } else {
+        setIsNoteLoading(true);
+      }
       setSaveState(failedSave ? noteSaveFailureState(failedSave) : pendingNote ? "saving" : "idle");
       try {
         const result = await api.getNote(id, { signal: controller.signal });
@@ -105,6 +130,7 @@ export function useSelectedNoteLoader({
         loadedNote = latestSelectedNoteSnapshot(loadedNote, selectedRef.current);
         const nextNote = latestPendingNote ? { ...loadedNote, ...latestPendingNote } : loadedNote;
         if (selectedRef.current?.id !== id) flushEditorDraftRef.current();
+        writeNoteCache(noteCacheRef.current, nextNote);
         selectedRef.current = nextNote;
         setSelectedNote(noteMetadataSnapshot(nextNote));
         setIsNoteLoading(false);
@@ -116,6 +142,7 @@ export function useSelectedNoteLoader({
         if (requestId !== noteLoadRequestRef.current || activeNoteIdRef.current !== id) return;
         if (reason instanceof Error && reason.name === "AbortError") return;
         if (isMissingNoteError(reason)) {
+          noteCacheRef.current.delete(id);
           const draft = await readMissingNoteDraft(
             userId,
             id,
@@ -136,6 +163,10 @@ export function useSelectedNoteLoader({
         setIsNoteLoading(false);
         if (reason instanceof ApiError && reason.status === 401) {
           navigate(`/login${window.location.search}`, { replace: true });
+          return;
+        }
+        if (initialNote) {
+          notifyError("刷新笔记失败，当前显示缓存内容");
           return;
         }
         if (previousNote) {

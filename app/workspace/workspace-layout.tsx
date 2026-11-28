@@ -113,7 +113,7 @@ export type WorkspaceLayoutInput = {
   onNoteChange: (noteId: string, patch: { title?: string; contentMarkdown?: string }) => void;
   kanbanReturnRef: MutableRefObject<boolean>;
   editorRegionRef: RefObject<HTMLElement | null>;
-  cardGridScrollPositionRef: MutableRefObject<{ scope: string; top: number }>;
+  cardGridScrollPositionRef: MutableRefObject<Map<string, number>>;
   splitMarkdownReaderRef: MutableRefObject<((noteId: string) => string | null) | null>;
   splitMarkdownDirtyNoteRef: MutableRefObject<string | null>;
   trashOperationsRef: MutableRefObject<Set<string>>;
@@ -416,11 +416,7 @@ export function WorkspaceLayout({
             onLoadMore={noteList.loadMore}
             isLoadingMore={noteList.isLoadingMore}
             scrollScope={listScope}
-            initialScrollTop={
-              cardGridScrollPositionRef.current.scope === listScope
-                ? cardGridScrollPositionRef.current.top
-                : 0
-            }
+            initialScrollTop={cardGridScrollPositionRef.current.get(listScope) ?? 0}
             onScrollPositionChange={uiActions.handleCardGridScrollPositionChange}
             inert={isMobileViewport && mobilePage !== "list"}
           />

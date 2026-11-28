@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api } from "../api";
 import type { TaskSummary } from "../../shared/types";
 import { reloadTaskPages } from "./task-pages";
@@ -10,17 +10,30 @@ export type WorkspaceTaskNavigation = {
   token: number;
 };
 
+const MAX_CACHED_TASK_SCOPES = 20;
+
+type TaskSnapshot = {
+  queryKey: string;
+  status: "open" | "done" | "all";
+  tasks: TaskSummary[];
+  total: number;
+  nextCursor: string | null;
+};
+
+function writeTaskCache(cache: Map<string, TaskSnapshot>, key: string, snapshot: TaskSnapshot) {
+  cache.delete(key);
+  cache.set(key, snapshot);
+  if (cache.size <= MAX_CACHED_TASK_SCOPES) return;
+  const oldest = cache.keys().next().value;
+  if (oldest !== undefined) cache.delete(oldest);
+}
+
 export function useWorkspaceTaskData(tasksOpen: boolean) {
   const [taskStatus, setTaskStatus] = useState<"open" | "done" | "all">("open");
   const [taskNotebookId, setTaskNotebookId] = useState("");
-  const [taskSnapshot, setTaskSnapshot] = useState<{
-    queryKey: string;
-    status: "open" | "done" | "all";
-    tasks: TaskSummary[];
-    total: number;
-    nextCursor: string | null;
-  } | null>(null);
+  const [taskSnapshot, setTaskSnapshot] = useState<TaskSnapshot | null>(null);
   const taskSnapshotRef = useRef(taskSnapshot);
+  const taskCacheRef = useRef(new Map<string, TaskSnapshot>());
   const taskRequestGenerationRef = useRef(0);
   const taskMoreInFlightRef = useRef(false);
   const [tasksMoreLoading, setTasksMoreLoading] = useState(false);
@@ -61,10 +74,20 @@ export function useWorkspaceTaskData(tasksOpen: boolean) {
       });
       const next = { ...current, tasks: updated, total: current.total - removed };
       taskSnapshotRef.current = next;
+      writeTaskCache(taskCacheRef.current, next.queryKey, next);
       setTaskSnapshot(next);
     }
     setTaskRefreshToken((value) => value + 1);
   }, []);
+
+  useLayoutEffect(() => {
+    if (!tasksOpen) return;
+    if (taskSnapshotRef.current?.queryKey === taskQueryKey) return;
+    const cached = taskCacheRef.current.get(taskQueryKey);
+    if (!cached) return;
+    taskSnapshotRef.current = cached;
+    setTaskSnapshot(cached);
+  }, [taskQueryKey, tasksOpen]);
 
   useEffect(() => {
     if (!tasksOpen) return;
@@ -96,6 +119,7 @@ export function useWorkspaceTaskData(tasksOpen: boolean) {
           nextCursor: result.nextCursor,
         };
         taskSnapshotRef.current = snapshot;
+        writeTaskCache(taskCacheRef.current, queryKey, snapshot);
         setTaskSnapshot(snapshot);
       })
       .catch((reason: unknown) => {
@@ -142,6 +166,7 @@ export function useWorkspaceTaskData(tasksOpen: boolean) {
           nextCursor: result.nextCursor,
         };
         taskSnapshotRef.current = next;
+        writeTaskCache(taskCacheRef.current, snapshot.queryKey, next);
         setTaskSnapshot(next);
       })
       .catch((reason: unknown) => {

@@ -86,7 +86,7 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
   });
 
   const searchOriginRef = useRef<{ view: NoteView; notebookId?: string } | null>(null);
-  const cardGridScrollPositionRef = useRef<{ scope: string; top: number }>({ scope: "", top: 0 });
+  const cardGridScrollPositionRef = useRef(new Map<string, number>());
   const editorRegionRef = useRef<HTMLElement | null>(null);
   const mobileRestoreRef = useRef<(context: MobileListContext, page: MobilePage) => void>(
     () => undefined,

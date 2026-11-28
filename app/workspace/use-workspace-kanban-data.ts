@@ -57,6 +57,7 @@ export function useWorkspaceKanbanData({
   const kanbanColumnsRef = useRef(kanbanColumns);
   kanbanColumnsRef.current = kanbanColumns;
   const [kanbanLoading, setKanbanLoading] = useState(false);
+  const hasLoadedKanbanRef = useRef(false);
   const [kanbanRefreshToken, setKanbanRefreshToken] = useState(0);
   const requestGenerationRef = useRef(0);
 
@@ -64,7 +65,7 @@ export function useWorkspaceKanbanData({
     if (!kanbanOpen) return;
     const generation = ++requestGenerationRef.current;
     const controller = new AbortController();
-    setKanbanLoading(true);
+    if (!hasLoadedKanbanRef.current) setKanbanLoading(true);
     const statuses: KanbanStatus[] = ["inbox", "doing", "done"];
     Promise.all(
       statuses.map((status) =>
@@ -79,6 +80,7 @@ export function useWorkspaceKanbanData({
     )
       .then(([inboxRes, doingRes, doneRes]) => {
         if (controller.signal.aborted || generation !== requestGenerationRef.current) return;
+        hasLoadedKanbanRef.current = true;
         setKanbanColumns({
           inbox: {
             cards: inboxRes.cards,
