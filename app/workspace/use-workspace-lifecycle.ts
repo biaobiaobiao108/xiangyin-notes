@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useRef,
   useState,
   type Dispatch,
   type MutableRefObject,
@@ -21,6 +22,7 @@ type WorkspaceLifecycleOptions = {
   mobilePage: MobilePage;
   isNoteLoading: boolean;
   selectedId: string | null;
+  deferredQuery: string;
   loadNotes: () => Promise<void>;
   refreshNotebooks: () => Promise<void>;
   reloadNotes: () => void;
@@ -30,7 +32,6 @@ type WorkspaceLifecycleOptions = {
   notifyInfo: (message: string) => void;
   setOutlineOpen: Dispatch<SetStateAction<boolean>>;
   setAutoReadingMode: Dispatch<SetStateAction<boolean>>;
-  setHasMoreNotes: Dispatch<SetStateAction<boolean>>;
   resetOutline: () => void;
   selectNote: (id: string | null) => void;
   setTasksOpen: Dispatch<SetStateAction<boolean>>;
@@ -43,7 +44,6 @@ type WorkspaceLifecycleOptions = {
   flushEditorDraftRef: MutableRefObject<() => void>;
   searchOriginRef: MutableRefObject<{ view: NoteView; notebookId?: string } | null>;
   mobileRestoreRef: MutableRefObject<(context: MobileListContext, page: MobilePage) => void>;
-  nextNotesCursorRef: MutableRefObject<string | null>;
   listRequestRef: MutableRefObject<number>;
   listAbortRef: MutableRefObject<AbortController | null>;
   noteLoadRequestRef: MutableRefObject<number>;
@@ -59,6 +59,7 @@ export function useWorkspaceLifecycle({
   mobilePage,
   isNoteLoading,
   selectedId,
+  deferredQuery,
   loadNotes,
   refreshNotebooks,
   reloadNotes,
@@ -68,7 +69,6 @@ export function useWorkspaceLifecycle({
   notifyInfo,
   setOutlineOpen,
   setAutoReadingMode,
-  setHasMoreNotes,
   resetOutline,
   selectNote,
   setTasksOpen,
@@ -81,7 +81,6 @@ export function useWorkspaceLifecycle({
   flushEditorDraftRef,
   searchOriginRef,
   mobileRestoreRef,
-  nextNotesCursorRef,
   listRequestRef,
   listAbortRef,
   noteLoadRequestRef,
@@ -142,16 +141,23 @@ export function useWorkspaceLifecycle({
     if (focusMode || autoReadingMode) setOutlineOpen(false);
   }, [autoReadingMode, focusMode, setOutlineOpen]);
 
+  const prevDeferredQueryRef = useRef(deferredQuery);
   useEffect(() => {
     if (!ready) return;
-    nextNotesCursorRef.current = null;
-    setHasMoreNotes(false);
-    const timer = setTimeout(() => void loadNotes(), 180);
+    const queryChanged = prevDeferredQueryRef.current !== deferredQuery;
+    prevDeferredQueryRef.current = deferredQuery;
+    if (queryChanged && deferredQuery !== "") {
+      const timer = setTimeout(() => void loadNotes(), 180);
+      return () => {
+        clearTimeout(timer);
+        listRequestRef.current += 1;
+      };
+    }
+    void loadNotes();
     return () => {
-      clearTimeout(timer);
       listRequestRef.current += 1;
     };
-  }, [listRequestRef, loadNotes, nextNotesCursorRef, ready, setHasMoreNotes]);
+  }, [deferredQuery, listRequestRef, loadNotes, ready]);
 
   useEffect(
     () => () => {

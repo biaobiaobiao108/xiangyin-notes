@@ -1,4 +1,11 @@
-import { useCallback, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import {
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import type { Note, NoteSummary, Notebook, NoteView } from "../../shared/types";
 import { ApiError, api } from "../api";
 import {
@@ -40,6 +47,28 @@ type Options = {
   navigate: (path: string, options?: { replace?: boolean }) => void;
 };
 
+const MAX_CACHED_SCOPES = 20;
+
+type CachedScopeList = {
+  notes: NoteSummary[];
+  totalNotes: number;
+  hasMoreNotes: boolean;
+  nextCursor: string | null;
+  updatedPageBoundary: NoteUpdatedPosition | null;
+};
+
+function writeScopeCache(
+  cache: Map<string, CachedScopeList>,
+  scope: string,
+  entry: CachedScopeList,
+) {
+  cache.delete(scope);
+  cache.set(scope, entry);
+  if (cache.size <= MAX_CACHED_SCOPES) return;
+  const oldest = cache.keys().next().value;
+  if (oldest !== undefined) cache.delete(oldest);
+}
+
 export function useWorkspaceNoteList({
   view,
   notebookId,
@@ -71,13 +100,51 @@ export function useWorkspaceNoteList({
   const [loadedScope, setLoadedScope] = useState<string | null>(null);
   const [failedScope, setFailedScope] = useState<string | null>(null);
   const updatedPageBoundaryRef = useRef<NoteUpdatedPosition | null>(null);
+  const scopeCacheRef = useRef(new Map<string, CachedScopeList>());
+
+  // Restore previously loaded scope immediately (SWR) so switching notebooks
+  // or views does not flash "正在加载笔记…" while revalidating in the background.
+  useLayoutEffect(() => {
+    if (pendingLinkedNoteRef.current) return;
+    const cached = scopeCacheRef.current.get(listScope);
+    if (!cached) {
+      nextNotesCursorRef.current = null;
+      setHasMoreNotes(false);
+      return;
+    }
+    replaceList(cached.notes);
+    setLoadedScope(listScope);
+    setFailedScope(null);
+    setTotalNotes(cached.totalNotes);
+    setHasMoreNotes(cached.hasMoreNotes);
+    nextNotesCursorRef.current = cached.nextCursor;
+    updatedPageBoundaryRef.current = cached.updatedPageBoundary;
+    const currentSelectedId = selectedIdRef.current;
+    const nextSelectedId =
+      currentSelectedId && cached.notes.some((note) => note.id === currentSelectedId)
+        ? currentSelectedId
+        : (cached.notes[0]?.id ?? null);
+    setSelectedId(nextSelectedId);
+    pruneNoteSelectionTo(cached.notes.map((note) => note.id));
+    playPendingListTransition();
+  }, [
+    listScope,
+    nextNotesCursorRef,
+    pendingLinkedNoteRef,
+    playPendingListTransition,
+    pruneNoteSelectionTo,
+    replaceList,
+    selectedIdRef,
+    setHasMoreNotes,
+    setSelectedId,
+    setTotalNotes,
+  ]);
+
   const loadNotes = useCallback(async () => {
     // The token is an invalidation key for the surrounding load effect.
     void notesReloadToken;
     if (pendingLinkedNoteRef.current) return;
     setFailedScope(null);
-    nextNotesCursorRef.current = null;
-    setHasMoreNotes(false);
     const requestId = ++listRequestRef.current;
     listAbortRef.current?.abort();
     const controller = new AbortController();
@@ -109,12 +176,23 @@ export function useWorkspaceNoteList({
           ? [toNoteSummary(active), ...latestNotes]
           : latestNotes;
       const orderedNotes = sortNotes(notesToDisplay);
+      const total = Math.max(result.total ?? 0, orderedNotes.length);
+      const hasMore = Boolean(result.hasMore);
+      const nextCursor = result.nextCursor ?? null;
+      const boundary = result.notes.at(-1) ?? null;
+      writeScopeCache(scopeCacheRef.current, listScope, {
+        notes: orderedNotes,
+        totalNotes: total,
+        hasMoreNotes: hasMore,
+        nextCursor,
+        updatedPageBoundary: boundary,
+      });
       replaceList(orderedNotes);
       setLoadedScope(listScope);
-      setTotalNotes(Math.max(result.total ?? 0, orderedNotes.length));
-      setHasMoreNotes(Boolean(result.hasMore));
-      nextNotesCursorRef.current = result.nextCursor ?? null;
-      updatedPageBoundaryRef.current = result.notes.at(-1) ?? null;
+      setTotalNotes(total);
+      setHasMoreNotes(hasMore);
+      nextNotesCursorRef.current = nextCursor;
+      updatedPageBoundaryRef.current = boundary;
       const currentSelectedId = selectedIdRef.current;
       const nextSelectedId =
         currentSelectedId && orderedNotes.some((note) => note.id === currentSelectedId)
@@ -190,11 +268,26 @@ export function useWorkspaceNoteList({
       const existingIds = new Set(currentList.map((note) => note.id));
       const nextNotes = result.notes.filter((note) => !existingIds.has(note.id));
       const merged = [...currentList, ...nextNotes];
-      replaceList(sortNotes(merged));
-      if (result.total !== undefined) setTotalNotes(Math.max(result.total, merged.length));
-      setHasMoreNotes(Boolean(result.hasMore));
-      nextNotesCursorRef.current = result.nextCursor ?? null;
-      updatedPageBoundaryRef.current = result.notes.at(-1) ?? null;
+      const ordered = sortNotes(merged);
+      const total =
+        result.total !== undefined
+          ? Math.max(result.total, merged.length)
+          : Math.max(ordered.length, scopeCacheRef.current.get(scope)?.totalNotes ?? 0);
+      const hasMore = Boolean(result.hasMore);
+      const nextCursor = result.nextCursor ?? null;
+      const boundary = result.notes.at(-1) ?? null;
+      writeScopeCache(scopeCacheRef.current, scope, {
+        notes: ordered,
+        totalNotes: total,
+        hasMoreNotes: hasMore,
+        nextCursor,
+        updatedPageBoundary: boundary,
+      });
+      replaceList(ordered);
+      if (result.total !== undefined) setTotalNotes(total);
+      setHasMoreNotes(hasMore);
+      nextNotesCursorRef.current = nextCursor;
+      updatedPageBoundaryRef.current = boundary;
     } catch {
       if (requestId !== listRequestRef.current || scope !== listScopeRef.current) return;
       notifyError("加载更多笔记失败，请重试");
