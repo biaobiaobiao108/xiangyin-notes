@@ -13,6 +13,7 @@ import {
   useEditorState,
   type NodeViewProps,
 } from "@tiptap/react";
+import { GapCursor } from "prosemirror-gapcursor";
 import { TextSelection } from "@tiptap/pm/state";
 import { searchHighlightPluginKey } from "../editor-search";
 import { FloatingScrollbar } from "../floating-scrollbar";
@@ -198,6 +199,30 @@ export function MermaidCodeBlock({
               aria-label="编辑图表"
               aria-controls={sourceId}
               onClick={openSource}
+              onKeyDown={(event) => {
+                if (
+                  event.key !== "ArrowDown" &&
+                  event.key !== "ArrowRight" &&
+                  event.key !== "ArrowUp" &&
+                  event.key !== "ArrowLeft"
+                )
+                  return;
+                const start = getPos();
+                if (typeof start !== "number") return;
+                const documentNode = editor.state.doc.nodeAt(start);
+                if (!documentNode) return;
+                event.preventDefault();
+                event.stopPropagation();
+                const forward = event.key === "ArrowDown" || event.key === "ArrowRight";
+                const boundary = forward ? start + documentNode.nodeSize : start;
+                const $boundary = editor.state.doc.resolve(boundary);
+                const direction = forward ? 1 : -1;
+                const selection =
+                  GapCursor.findFrom($boundary, direction) ??
+                  TextSelection.near($boundary, direction);
+                editor.view.dispatch(editor.state.tr.setSelection(selection));
+                editor.view.focus();
+              }}
             />
           ) : null}
           <DiagramPreview source={previewSource} keepPrevious />

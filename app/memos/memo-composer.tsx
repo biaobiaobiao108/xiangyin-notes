@@ -1,4 +1,6 @@
 import type { Editor } from "@tiptap/core";
+import { GapCursor } from "prosemirror-gapcursor";
+import { TextSelection } from "@tiptap/pm/state";
 import { EditorContent, useEditor } from "@tiptap/react";
 import {
   forwardRef,
@@ -384,19 +386,17 @@ export const MemoComposer = forwardRef<MemoComposerHandle, MemoComposerProps>(fu
       initialDocumentRef.current = instance.state.doc;
       if (!autoFocus) return;
       const { $from } = instance.state.selection;
-      // Focusing the source of a diagram would open it during the card transition.
+      // Focusing inside a Mermaid codeBlock would auto-open its source on mount.
+      // Place a GapCursor (or end-of-doc text selection) outside it so the user
+      // gets a visible blinking cursor and can type immediately.
       if (
         $from.parent.type.name === "codeBlock" &&
         isMermaidLanguage($from.parent.attrs.language)
       ) {
-        const block = instance.view.nodeDOM($from.before());
-        if (block instanceof HTMLElement) {
-          const trigger = block.querySelector<HTMLButtonElement>(".mermaid-edit-trigger");
-          if (trigger) {
-            trigger.focus({ preventScroll: true });
-            return;
-          }
-        }
+        const endPos = instance.state.doc.content.size;
+        const $end = instance.state.doc.resolve(endPos);
+        const selection = GapCursor.findFrom($end, -1) ?? TextSelection.near($end, -1);
+        instance.view.dispatch(instance.state.tr.setSelection(selection));
       }
       instance.view.focus();
     },
