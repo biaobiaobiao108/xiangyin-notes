@@ -7,6 +7,7 @@ import {
   NOTE_BODY_MAX_BYTES,
   NOTE_CONTENT_MAX_LENGTH,
   now,
+  rateLimitClientAddress,
   type ServerOptions,
   type SqliteDatabase,
 } from "./core";
@@ -27,15 +28,28 @@ const MCP_CONTENT_FIELDS = new Map([
 ]);
 
 const handlerByDatabase = new WeakMap<SqliteDatabase, { key: string; handler: McpHttpHandler }>();
+const realtimeIds = new WeakMap<object, number>();
+let nextRealtimeId = 1;
+
+function realtimeKey(realtime: ServerOptions["realtime"]) {
+  if (!realtime) return "";
+  let id = realtimeIds.get(realtime);
+  if (id === undefined) {
+    id = nextRealtimeId++;
+    realtimeIds.set(realtime, id);
+  }
+  return String(id);
+}
 
 function getMcpHandler(options: ServerOptions) {
   // The handler closes over `options`, so a cache keyed only by the database would
-  // keep serving the first environment/asset root it saw in the process.
+  // keep serving the first environment/asset root/realtime hub it saw in the process.
   const cacheKey = [
     options.assetRoot ?? "",
     options.clientRoot ?? "",
     options.environment?.PUBLIC_URL ?? "",
     options.environment?.XIANGYING_USERNAME ?? "",
+    realtimeKey(options.realtime),
   ].join("\u0000");
   const cached = handlerByDatabase.get(options.database);
   if (cached && cached.key === cacheKey) return cached.handler;
@@ -183,8 +197,8 @@ function invalidMcpArguments(id: unknown, message: string) {
 }
 
 async function readMcpBody(request: Request) {
-  const reader = request.clone().body?.getReader();
-  if (!reader) return { kind: "complete", value: "" } as const;
+  const reader = request.body?.getReader();
+  if (!reader) return { kind: "complete", value: "", bytes: new Uint8Array(0) } as const;
   const chunks: Uint8Array[] = [];
   let totalBytes = 0;
   try {
@@ -193,10 +207,7 @@ async function readMcpBody(request: Request) {
       if (done) break;
       totalBytes += value.byteLength;
       if (totalBytes > NOTE_BODY_MAX_BYTES) {
-        // A tee branch waits for its sibling (and potentially the source) to cancel.
-        // Stop both branches without delaying the size-limit response.
         void reader.cancel().catch(() => {});
-        void request.body?.cancel().catch(() => {});
         return { kind: "tooLarge" } as const;
       }
       chunks.push(value);
@@ -215,7 +226,82 @@ async function readMcpBody(request: Request) {
     bytes.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  return { kind: "complete", value: new TextDecoder().decode(bytes) } as const;
+  return { kind: "complete", value: new TextDecoder().decode(bytes), bytes } as const;
+}
+
+function normalizeMcpMessage(
+  message: Record<string, unknown>,
+  initialRewritten: boolean,
+): { rewritten: boolean; error?: Response } {
+  let rewritten = initialRewritten;
+  if (message.method === "tools/call") {
+    const params =
+      message.params && typeof message.params === "object" && !Array.isArray(message.params)
+        ? (message.params as Record<string, unknown>)
+        : null;
+    const rawArguments = params?.arguments;
+    let argumentsValue: unknown = rawArguments;
+    if (typeof rawArguments === "string") {
+      const inner = escapeUnescapedControlsInJsonStrings(rawArguments);
+      try {
+        argumentsValue = JSON.parse(rawArguments);
+      } catch {
+        if (!inner.changed) {
+          return {
+            rewritten,
+            error: invalidMcpArguments(
+              message.id,
+              "tools/call 的 arguments 必须是 JSON 对象，不能是字符串；请传入未二次序列化的对象参数。",
+            ),
+          };
+        }
+        try {
+          argumentsValue = JSON.parse(inner.value);
+          rewritten = true;
+        } catch {
+          return {
+            rewritten,
+            error: invalidMcpArguments(
+              message.id,
+              "字符串中存在未转义的控制字符（U+0000–U+001F），请检查 contentMarkdown；arguments 还必须是完整 JSON 对象。",
+            ),
+          };
+        }
+      }
+      rewritten = true;
+    }
+    if (
+      rawArguments !== undefined &&
+      (!argumentsValue || typeof argumentsValue !== "object" || Array.isArray(argumentsValue))
+    ) {
+      return {
+        rewritten,
+        error: invalidMcpArguments(
+          message.id,
+          "tools/call 的 arguments 必须是 JSON 对象；多行正文请放在 contentMarkdown 字段中。",
+        ),
+      };
+    }
+    const toolName = params?.name;
+    const contentField =
+      typeof toolName === "string" ? MCP_CONTENT_FIELDS.get(toolName) : undefined;
+    const contentValue =
+      argumentsValue && typeof argumentsValue === "object" && !Array.isArray(argumentsValue)
+        ? (argumentsValue as Record<string, unknown>)[contentField ?? ""]
+        : undefined;
+    if (typeof contentValue === "string" && contentValue.length > NOTE_CONTENT_MAX_LENGTH) {
+      const nextStep = "请缩短本次字段；替换或分段追加仍受单篇笔记正文总长度上限约束。";
+      return {
+        rewritten,
+        error: invalidMcpArguments(
+          message.id,
+          `${contentField} 超过单次字段 1,000,000 个 UTF-16 code units 上限；${nextStep}`,
+        ),
+      };
+    }
+    if (rewritten && params && argumentsValue !== rawArguments) params.arguments = argumentsValue;
+  }
+  return { rewritten };
 }
 
 async function normalizeMcpRequest(
@@ -237,13 +323,11 @@ async function normalizeMcpRequest(
       ),
     };
   const outer = escapeUnescapedControlsInJsonStrings(body.value);
-  let message: Record<string, unknown>;
+  let parsed: unknown;
   try {
-    const parsed = JSON.parse(outer.value) as unknown;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return { request };
-    message = parsed as Record<string, unknown>;
+    parsed = JSON.parse(outer.value) as unknown;
   } catch {
-    if (!outer.changed) return { request };
+    if (!outer.changed) return { request: new Request(request, { body: body.bytes }) };
     return {
       request,
       error: invalidMcpArguments(
@@ -254,78 +338,25 @@ async function normalizeMcpRequest(
   }
 
   let rewritten = outer.changed;
-  if (message.method === "tools/call") {
-    const params =
-      message.params && typeof message.params === "object" && !Array.isArray(message.params)
-        ? (message.params as Record<string, unknown>)
-        : null;
-    const rawArguments = params?.arguments;
-    let argumentsValue: unknown = rawArguments;
-    if (typeof rawArguments === "string") {
-      const inner = escapeUnescapedControlsInJsonStrings(rawArguments);
-      try {
-        argumentsValue = JSON.parse(rawArguments);
-      } catch {
-        if (!inner.changed) {
-          return {
-            request,
-            error: invalidMcpArguments(
-              message.id,
-              "tools/call 的 arguments 必须是 JSON 对象，不能是字符串；请传入未二次序列化的对象参数。",
-            ),
-          };
-        }
-        try {
-          argumentsValue = JSON.parse(inner.value);
-          rewritten = true;
-        } catch {
-          return {
-            request,
-            error: invalidMcpArguments(
-              message.id,
-              "字符串中存在未转义的控制字符（U+0000–U+001F），请检查 contentMarkdown；arguments 还必须是完整 JSON 对象。",
-            ),
-          };
-        }
-      }
-      rewritten = true;
+  if (Array.isArray(parsed)) {
+    for (const entry of parsed) {
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+      const result = normalizeMcpMessage(entry as Record<string, unknown>, rewritten);
+      if (result.error) return { request, error: result.error };
+      rewritten = result.rewritten;
     }
-    if (
-      rawArguments !== undefined &&
-      (!argumentsValue || typeof argumentsValue !== "object" || Array.isArray(argumentsValue))
-    ) {
-      return {
-        request,
-        error: invalidMcpArguments(
-          message.id,
-          "tools/call 的 arguments 必须是 JSON 对象；多行正文请放在 contentMarkdown 字段中。",
-        ),
-      };
-    }
-    const toolName = params?.name;
-    const contentField =
-      typeof toolName === "string" ? MCP_CONTENT_FIELDS.get(toolName) : undefined;
-    const contentValue =
-      argumentsValue && typeof argumentsValue === "object" && !Array.isArray(argumentsValue)
-        ? (argumentsValue as Record<string, unknown>)[contentField ?? ""]
-        : undefined;
-    if (typeof contentValue === "string" && contentValue.length > NOTE_CONTENT_MAX_LENGTH) {
-      const nextStep = "请缩短本次字段；替换或分段追加仍受单篇笔记正文总长度上限约束。";
-      return {
-        request,
-        error: invalidMcpArguments(
-          message.id,
-          `${contentField} 超过单次字段 1,000,000 个 UTF-16 code units 上限；${nextStep}`,
-        ),
-      };
-    }
-    if (rewritten && params && argumentsValue !== rawArguments) params.arguments = argumentsValue;
+  } else if (parsed && typeof parsed === "object") {
+    const result = normalizeMcpMessage(parsed as Record<string, unknown>, rewritten);
+    if (result.error) return { request, error: result.error };
+    rewritten = result.rewritten;
+  } else {
+    return { request: new Request(request, { body: body.bytes }) };
   }
 
-  if (!rewritten) return { request };
+  if (!rewritten) return { request: new Request(request, { body: body.bytes }) };
   const headers = new Headers(request.headers);
   headers.delete("Content-Length");
-  return { request: new Request(request, { headers, body: JSON.stringify(message) }) };
+  return { request: new Request(request, { headers, body: JSON.stringify(parsed) }) };
 }
 
 export async function handleMcpRequest(request: Request, options: ServerOptions) {
@@ -342,7 +373,7 @@ export async function handleMcpRequest(request: Request, options: ServerOptions)
   const originError = validateOrigin(request, environment);
   if (originError) return originError;
 
-  const rateLimitKey = `${options.clientAddress ?? "unknown"}:${(await digestHex(suppliedToken)).slice(0, 32)}`;
+  const rateLimitKey = `${rateLimitClientAddress(request, environment, options.clientAddress)}:${(await digestHex(suppliedToken)).slice(0, 32)}`;
   const rateLimit = checkMcpRateLimit(options.database, rateLimitKey);
   if (rateLimit)
     return jsonError(429, "TOO_MANY_MCP_REQUESTS", "MCP 请求过于频繁，请稍后再试", {

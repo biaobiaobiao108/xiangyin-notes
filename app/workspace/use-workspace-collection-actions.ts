@@ -203,13 +203,14 @@ export function useWorkspaceCollectionActions({
   );
 
   const toggleFavorite = useCallback(() => {
+    flushEditorDraftRef.current();
     const current = selectedRef.current;
     if (!current) return;
     const next = { ...current, isFavorite: !current.isFavorite };
     selectedRef.current = next;
     setSelectedNote(noteMetadataSnapshot(next));
     if (view !== "favorites" || next.isFavorite) {
-      persist(next);
+      persist(next, ["isFavorite"]);
       return;
     }
 
@@ -219,7 +220,16 @@ export function useWorkspaceCollectionActions({
         if (scope === listScopeRef.current) removeFromList(current.id);
       })
       .catch(() => undefined);
-  }, [listScopeRef, persist, removeFromList, saveImmediately, selectedRef, setSelectedNote, view]);
+  }, [
+    flushEditorDraftRef,
+    listScopeRef,
+    persist,
+    removeFromList,
+    saveImmediately,
+    selectedRef,
+    setSelectedNote,
+    view,
+  ]);
 
   const handleToggleFavoriteNote = useCallback(
     async (target: NoteSummary) => {

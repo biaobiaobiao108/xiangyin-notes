@@ -170,12 +170,16 @@ export function registerMcpNoteEditTools(
         const resultingCharacters =
           countUnicodeCharacters(body) +
           replacedCount * (countUnicodeCharacters(newText) - countUnicodeCharacters(oldText));
-        if (resultingCharacters > NOTE_CONTENT_MAX_LENGTH) {
+        const resultingLength = body.length + replacedCount * (newText.length - oldText.length);
+        if (
+          resultingCharacters > NOTE_CONTENT_MAX_LENGTH ||
+          resultingLength > NOTE_CONTENT_MAX_LENGTH
+        ) {
           return responseValue(
             {
               error: {
                 code: "NOTE_TOO_LARGE",
-                message: `替换后正文将超过 ${NOTE_CONTENT_MAX_LENGTH.toLocaleString("en-US")} 个 Unicode 字符，笔记未修改`,
+                message: `替换后正文将超过 ${NOTE_CONTENT_MAX_LENGTH.toLocaleString("en-US")} 个字符上限，笔记未修改`,
               },
             },
             true,

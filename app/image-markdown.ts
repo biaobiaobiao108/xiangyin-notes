@@ -118,7 +118,8 @@ export function serializeImageSource(
   width: number | null | undefined,
   height: number | null | undefined,
 ) {
-  if (isExternalImageSource(source)) return source;
+  if (isExternalImageSource(source) || /^(?:data|blob|javascript|vbscript):/iu.test(source.trim()))
+    return source;
   const parsed = parseImageSource(source);
   const clean = parsed.src;
   if (!width || !height) return clean;
@@ -138,5 +139,5 @@ export function escapeImageAlt(value: string) {
 }
 
 export function unescapeImageAlt(value: string) {
-  return value.replace(/\\\\/gu, "\\");
+  return value.replace(/\\([\\\]])/gu, "$1");
 }

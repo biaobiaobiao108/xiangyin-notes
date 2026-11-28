@@ -53,14 +53,14 @@ export function useEditorMarkdownSync({
   }, []);
 
   const flushMarkdownChange = useCallback(
-    (source?: Editor) => {
+    (source?: Editor, ownerNoteId?: string) => {
       clearMarkdownSyncTimer();
       const instance = source ?? editorInstanceRef.current;
       const markdown = instance ? readDirtyMarkdown(instance) : null;
       if (markdown === null) return;
       serializedMarkdownRef.current = null;
       markdownDirtyRef.current = false;
-      const { noteId } = markdownOwnerRef.current;
+      const noteId = ownerNoteId ?? markdownOwnerRef.current.noteId;
       onMarkdownDirtyChangeRef.current?.(noteId, false);
       onChangeRef.current(noteId, { contentMarkdown: markdown });
     },

@@ -264,6 +264,7 @@ export function AnnotationComposer({
         className={`annotation-card annotation-card--compact is-editing is-composer${mobile ? " annotation-composer--sheet" : ""}`}
         style={mobile ? undefined : position}
         role="dialog"
+        aria-modal="true"
         aria-label="添加批注"
       >
         <button className="annotation-close-button" type="button" aria-label="取消" onClick={close}>
@@ -777,6 +778,7 @@ export function AnnotationLayer({
       if (frame) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
+        if (editor.isDestroyed) return;
         const mark = editor.view.dom.querySelector<HTMLElement>(
           `.note-annotation[data-annotation-id="${CSS.escape(expandedId)}"]`,
         );

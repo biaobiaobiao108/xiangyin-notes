@@ -147,7 +147,7 @@ export const WikiLinkSuggestionList = forwardRef<
   useImperativeHandle(ref, () => ({
     onKeyDown: ({ event }) => {
       if (!items.length) return false;
-      if (event.isComposing || (event as any).keyCode === 229) return false;
+      if (event.isComposing || (event as KeyboardEvent).keyCode === 229) return false;
 
       if (event.key === "ArrowUp") {
         event.preventDefault();
@@ -474,7 +474,7 @@ export const WikiLinkSuggestionExtension = Extension.create<WikiLinkSuggestionOp
               });
 
               popupEl.appendChild(component.element);
-              activeClientRect = props.clientRect as any;
+              activeClientRect = props.clientRect ?? undefined;
               window.addEventListener("resize", updatePositionOnViewportChange);
               window.addEventListener("scroll", updatePositionOnViewportChange, true);
               window.visualViewport?.addEventListener("resize", updatePositionOnViewportChange);
@@ -483,7 +483,7 @@ export const WikiLinkSuggestionExtension = Extension.create<WikiLinkSuggestionOp
             },
             onUpdate: (props) => {
               component?.updateProps(props);
-              activeClientRect = props.clientRect as any;
+              activeClientRect = props.clientRect ?? undefined;
               updatePosition(activeClientRect);
             },
             onKeyDown: (props) => {

@@ -179,7 +179,7 @@ export async function handleLibraryExport(ctx: RouteContext, user: UserRow): Pro
       const assets = all<LibraryAsset>(
         database,
         `SELECT id, note_id, storage_path, original_name, mime_type, byte_size, created_at
-         FROM image_assets WHERE user_id = ? AND lower(id) IN (SELECT value FROM json_each(?)) ORDER BY id`,
+         FROM image_assets WHERE user_id = ? AND id IN (SELECT value FROM json_each(?)) ORDER BY id`,
         user.id,
         JSON.stringify([...references]),
       );

@@ -149,7 +149,7 @@ export async function handleNoteBatchRoute(
       database.query("DELETE FROM notes WHERE user_id = ? AND deleted_at IS NOT NULL").run(user.id);
       return { deletedCount, assetPaths };
     });
-    const emptiedTrash = emptyTrash();
+    const emptiedTrash = emptyTrash.immediate();
     if (emptiedTrash.deletedCount > 0)
       publishWorkspaceChange(options, user.id, { resource: "notebooks" }, request);
     await removeAssetFiles(assetRoot, emptiedTrash.assetPaths);

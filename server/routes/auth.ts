@@ -79,7 +79,7 @@ async function syncEnvironmentPassword(
   }
 
   const task = (async () => {
-    await previous?.task;
+    await previous?.task.catch(() => undefined);
     const existing = first<StoredPassword>(
       database,
       "SELECT id, username, password_hash, password_salt, password_iterations FROM users WHERE username = ?",

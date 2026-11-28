@@ -329,9 +329,9 @@ export function useVirtualCardMasonry(
         ),
       ];
       const targetIndex = tabStops.indexOf(event.target as HTMLElement);
-      const crossesCardBoundary = event.shiftKey
-        ? targetIndex === 0
-        : targetIndex === tabStops.length - 1;
+      const crossesCardBoundary =
+        tabStops.length > 0 &&
+        (event.shiftKey ? targetIndex === 0 : targetIndex === tabStops.length - 1);
       if (!crossesCardBoundary) return;
       const nextIndex = currentIndex + (event.shiftKey ? -1 : 1);
       if (

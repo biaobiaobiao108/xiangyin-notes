@@ -11,7 +11,7 @@
     "build:server": "bun build ./server/index.ts ./server/migrate.ts ./server/vacuum.ts ./scripts/check-schema-drift.ts --outdir ./dist/server --target bun --format esm --production --minify --entry-naming=\"[name].[ext]\"",
     "build": "bun run build:client && bun run build:server",
     "start": "bun dist/server/index.js",
-    "lint": "eslint app",
+    "lint": "eslint app server shared scripts tests",
     "typecheck": "bun check",
     "css:budget": "bun run scripts/check-css-budget.ts",
     "test": "bun test --check",

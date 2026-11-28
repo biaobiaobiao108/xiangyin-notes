@@ -147,12 +147,7 @@ function invalidCookieMutationOrigin(
   if (request.method === "GET" || request.method === "HEAD" || request.method === "OPTIONS")
     return false;
   const pathname = requestUrl.pathname;
-  if (
-    pathname === "/api/import" ||
-    pathname === "/api/memos/import" ||
-    pathname === "/api/auth/login" ||
-    pathname === "/api/setup"
-  )
+  if (pathname === "/api/import" || pathname === "/api/memos/import" || pathname === "/api/setup")
     return false;
 
   const fetchSite = request.headers.get("Sec-Fetch-Site");
@@ -429,11 +424,28 @@ async function handleApi(request: Request, options: ServerOptions, requestUrl?: 
   return jsonError(404, "NOT_FOUND", "接口不存在");
 }
 
+function tryParseUrl(rawUrl: string): URL | null {
+  try {
+    return new URL(rawUrl);
+  } catch {
+    return null;
+  }
+}
+
 export async function handleRequest(request: Request, options: ServerOptions) {
   const startedAt = performance.now();
   const requestId = crypto.randomUUID();
+  const parsedUrl = tryParseUrl(request.url);
+  if (!parsedUrl) {
+    return withSecurityHeaders(
+      new Response("Bad Request", { status: 400 }),
+      options.environment,
+      request,
+      options.clientAddress,
+    );
+  }
   try {
-    const url = new URL(request.url);
+    const url = parsedUrl;
     const environment = options.environment ?? {};
     let response: Response;
     if (isMcpPath(url.pathname)) {
@@ -466,9 +478,8 @@ export async function handleRequest(request: Request, options: ServerOptions) {
     }
     return secured;
   } catch (error) {
-    const url = new URL(request.url);
-    console.error(`[request] ${request.method} ${redactSensitivePath(url.pathname)}`, error);
-    if (url.pathname.startsWith("/api/") || isMcpPath(url.pathname))
+    console.error(`[request] ${request.method} ${redactSensitivePath(parsedUrl.pathname)}`, error);
+    if (parsedUrl.pathname.startsWith("/api/") || isMcpPath(parsedUrl.pathname))
       return withSecurityHeaders(
         jsonError(500, "INTERNAL_ERROR", "服务器暂时无法处理请求"),
         options.environment,
@@ -522,7 +533,7 @@ if (import.meta.main) {
         realtime,
         clientAddress: server.requestIP(request)?.address,
       };
-      const pathname = new URL(request.url).pathname;
+      const pathname = tryParseUrl(request.url)?.pathname ?? "";
       if (pathname === REALTIME_PATH) {
         const realtimeResponse = await upgradeRealtimeRequest(request, server, options);
         if (realtimeResponse)

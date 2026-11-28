@@ -79,10 +79,14 @@ export function createXiangyingMarked() {
           if (under === -1) return star;
           return Math.min(star, under);
         },
-        tokenizer(src: string, tokens: any) {
+        tokenizer(src: string, tokens: Array<{ type?: string; raw?: string; text?: string }>) {
           if (src.startsWith("__")) {
             const prev = tokens?.[tokens.length - 1];
-            if (prev && prev.type === "text" && /[^\s\p{P}\p{S}]$/u.test(prev.raw || prev.text)) {
+            if (
+              prev &&
+              prev.type === "text" &&
+              /[^\s\p{P}\p{S}]$/u.test(prev.raw || prev.text || "")
+            ) {
               return;
             }
           }
@@ -103,11 +107,11 @@ export function createXiangyingMarked() {
         start(src: string) {
           return src.indexOf("_");
         },
-        tokenizer(src: string, tokens: any) {
+        tokenizer(src: string, tokens: Array<{ type?: string; raw?: string; text?: string }>) {
           if (!src.startsWith("_")) return;
           const prev = tokens?.[tokens.length - 1];
           if (prev && prev.type === "text") {
-            const precedingText = prev.raw || prev.text;
+            const precedingText = prev.raw || prev.text || "";
             const endsWithWordCharacter = /[^\s\p{P}\p{S}]$/u.test(precedingText);
             const endsWithHanCharacter = /\p{Script=Han}$/u.test(precedingText);
             if (endsWithWordCharacter && !endsWithHanCharacter) return;

@@ -102,13 +102,7 @@ export function MermaidCodeBlock({
       closeSource();
     };
     const handleEscape = (event: KeyboardEvent) => {
-      if (
-        event.key !== "Escape" ||
-        event.defaultPrevented ||
-        event.isComposing ||
-        event.keyCode === 229
-      )
-        return;
+      if (event.key !== "Escape" || event.isComposing || event.keyCode === 229) return;
       const target = event.target;
       if (
         target instanceof Element &&

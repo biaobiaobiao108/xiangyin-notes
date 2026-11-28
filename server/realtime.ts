@@ -256,6 +256,10 @@ export async function upgradeRealtimeRequest(
     return jsonError(426, "UPGRADE_REQUIRED", "需要使用 WebSocket 连接");
   if (!options.realtime) return jsonError(503, "REALTIME_NOT_CONFIGURED", "实时连接暂不可用");
 
+  const fetchSite = request.headers.get("Sec-Fetch-Site");
+  if (fetchSite === "same-site" || fetchSite === "cross-site") {
+    return jsonError(403, "FORBIDDEN_ORIGIN", "非法的实时连接来源");
+  }
   const origin = request.headers.get("Origin");
   if (origin) {
     const requestUrl = new URL(request.url);

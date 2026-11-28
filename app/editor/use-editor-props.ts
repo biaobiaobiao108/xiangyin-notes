@@ -72,7 +72,19 @@ export function useEditorProps({
           if (anchor?.href) {
             event.preventDefault();
             event.stopPropagation();
-            window.open(anchor.href, "_blank", "noopener,noreferrer");
+            try {
+              const parsed = new URL(anchor.href, window.location.href);
+              if (
+                parsed.protocol === "http:" ||
+                parsed.protocol === "https:" ||
+                parsed.protocol === "mailto:" ||
+                parsed.protocol === "tel:"
+              ) {
+                window.open(parsed.href, "_blank", "noopener,noreferrer");
+              }
+            } catch {
+              // Ignore malformed link hrefs.
+            }
             return true;
           }
         }

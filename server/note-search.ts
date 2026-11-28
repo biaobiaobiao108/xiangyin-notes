@@ -67,7 +67,9 @@ export function syncNoteShortSearchTerms(
       .query("INSERT OR IGNORE INTO notes_short_overflow(note_id, user_id) VALUES (?, ?)")
       .run(noteId, userId);
   } else {
-    database.query("DELETE FROM notes_short_overflow WHERE note_id = ?").run(noteId);
+    database
+      .query("DELETE FROM notes_short_overflow WHERE note_id = ? AND user_id = ?")
+      .run(noteId, userId);
   }
 }
 

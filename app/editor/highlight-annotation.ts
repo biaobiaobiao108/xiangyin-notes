@@ -78,6 +78,8 @@ function tokenizeInlineHtmlTag(
         index = end.index + run.length - 1;
         continue;
       }
+      index += run.length - 1;
+      continue;
     }
     if (source.startsWith(closing, index)) {
       closingStart = index;

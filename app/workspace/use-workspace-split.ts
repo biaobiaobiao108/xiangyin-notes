@@ -194,7 +194,11 @@ export function useWorkspaceSplit({
             return;
           }
         }
-        flushSecondaryDraft();
+        notifyWarning(
+          reason instanceof ApiError && reason.status === 401
+            ? "登录状态已失效，请重新登录"
+            : "打开分屏笔记失败，请重试",
+        );
         setSplitIsNoteLoading(false);
         setSplitNoteId(null);
         setSplitSelectedNote(null);

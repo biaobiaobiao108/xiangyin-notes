@@ -1,12 +1,10 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { EditorContent, useEditor } from "@tiptap/react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { EditorContent } from "@tiptap/react";
 import type { Editor, JSONContent } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import type { Transaction } from "@tiptap/pm/state";
 import { ImageDown, Star, Trash2, Undo2 } from "lucide-react";
 import { type ImageAssetSummary, type Note, type NoteSummary } from "../shared/types";
 import { dispatchKeyboardContextMenu } from "./context-menu";
-import { SearchHighlightExtension } from "./editor-search";
 import {
   countEditorText,
   getOutlineStructureKey,
@@ -17,46 +15,29 @@ import { type EditorTextBlockStatsCache, type EditorTextStatsSnapshot } from "./
 import { EditorHeader } from "./editor/editor-header";
 import { EditorSwitchOverlay, EditorUploadNotice } from "./editor/editor-overlays";
 import type { SaveState } from "./workspace/use-note-save-queue";
-import { transactionMayChangeOutline } from "./editor/outline-change";
 import { scrollNoteNavigation } from "./editor/document-navigation";
-import { TaskNavigationExtension } from "./editor/task-navigation";
 import { FloatingScrollbar } from "./floating-scrollbar";
-import { editorCoreExtensionOptions } from "./editor/editor-config";
-import { createCommonEditorExtensions } from "./editor/common-extensions";
 import { EditorFloatingTools } from "./editor/editor-panels";
-import { ImageNode } from "./editor/image-node";
-import { ImageUploadPositions } from "./editor/image-upload-position";
 import { BacklinksDialog } from "./editor/backlinks-panel";
-import { EditableWikiLinkNode, useWikiLinkTitles, WikiLinkTitles } from "./editor/wiki-link-node";
-import {
-  WikiLinkSuggestionExtension,
-  type WikiLinkTitleSearch,
-} from "./editor/wiki-link-suggestion";
-import { CalloutNode } from "./editor/callout-node";
-import { SlashCommandExtension } from "./editor/slash-command-menu";
+import { WikiLinkTitles } from "./editor/wiki-link-node";
+import { type WikiLinkTitleSearch } from "./editor/wiki-link-suggestion";
 import { TableScrollbars } from "./editor/table-scrollbars";
 import { CardOutline } from "./editor/card-outline";
 import { MobileEditorFooter, MobileEditorOutline } from "./editor/mobile-editor-controls";
-import { useMobileCaret } from "./editor/use-mobile-caret";
-import { useEditorCaretScroll } from "./editor/use-editor-caret-scroll";
 import {
   syncEditorActiveOutline,
   useEditorOutlineNavigation,
 } from "./editor/use-editor-outline-navigation";
-import { useEditorSurfaceSync } from "./editor/use-editor-surface-sync";
-import { useEditorMarkdownSync } from "./editor/use-editor-markdown-sync";
-import { useEditorTypewriter } from "./editor/use-editor-typewriter";
-import { useEditorProps } from "./editor/use-editor-props";
 import { prepareMarkdownForEditor } from "./editor/prepare-markdown";
 import { BlockDragHandle } from "./editor/block-drag-handle";
 import { useEditorContextMenu } from "./editor/use-editor-context-menu";
-import { NoteAnnotation, NoteHighlight } from "./editor/highlight-annotation";
 import { useEditorAnnotations } from "./editor/annotation-overlay";
 import { useScrollEdges } from "./workspace/use-scroll-edges";
 import { AutoReadingHUD } from "./editor/auto-reading-hud";
 import { useEditorSearch } from "./editor/use-editor-search";
 import { useEditorImageUpload } from "./editor/use-editor-image-upload";
 import { useEditorNoteLifecycle } from "./editor/use-editor-note-lifecycle";
+import { useNoteEditorInstance } from "./editor/use-note-editor-instance";
 import "./editor/mobile-editor.css";
 
 const NO_AVAILABLE_NOTES: NoteSummary[] = [];
@@ -186,9 +167,6 @@ export function NoteEditor({
   onActivatePane?: () => void;
 }) {
   const editorScrollRef = useRef<HTMLDivElement>(null);
-  const mobileViewportRef = useRef(isMobileViewport);
-  mobileViewportRef.current = isMobileViewport;
-  const mobileCaretScrollRef = useRef<() => void>(() => undefined);
   const documentRef = useRef<HTMLDivElement>(null);
   const titleInputRef = useRef<HTMLTextAreaElement>(null);
   const editorInstanceRef = useRef<Editor | null>(null);
@@ -213,8 +191,6 @@ export function NoteEditor({
     initialContentRef.current = prepareMarkdownForEditor(contentMarkdown);
   }
 
-  const isPastingRef = useRef(false);
-  const smoothScrollToHeadRef = useRef<(view: Editor["view"]) => void>(() => undefined);
   const outlineScrollAnimRef = useRef<number | null>(null);
   const programmaticOutlineScrollIdRef = useRef<string | null>(null);
   const cancelOutlineSmoothScroll = useCallback(() => {
@@ -224,11 +200,6 @@ export function NoteEditor({
     }
     programmaticOutlineScrollIdRef.current = null;
   }, []);
-  const onChangeRef = useRef(onChange);
-  const onMarkdownDirtyChangeRef = useRef(onMarkdownDirtyChange);
-  const surfaceSyncRef = useRef<
-    (instance: Editor, outlineMayHaveChanged?: boolean, transaction?: Transaction) => void
-  >(() => undefined);
   const [editorStats, setEditorStats] = useState<EditorStats>(() => countEditorText(""));
   const editorScrollEdges = useScrollEdges(
     editorScrollRef,
@@ -260,159 +231,63 @@ export function NoteEditor({
   const typewriterTargetRef = useRef<number | null>(null);
   const outlineFallbackSyncRef = useRef<(() => void) | null>(null);
   const outlineHeadingElementsRef = useRef(new Map<string, HTMLElement>());
-  const outlineItemsRef = useRef(outlineItems);
   const outlineSelectionSynchronizedRef = useRef(false);
   const outlineStructureKey = getOutlineStructureKey(outlineItems);
 
-  const availableNotesRef = useRef(availableNotes);
-  const onNavigateWikiLinkRef = useRef(onNavigateWikiLink);
-  const onCreateAndLinkNoteRef = useRef(onCreateAndLinkNote);
-  const onSearchWikiLinkTitlesRef = useRef(onSearchWikiLinkTitles);
   const onToggleAnnotationRef = useRef<(id: string) => void>(() => undefined);
   const onClearAnnotationRef = useRef<() => void>(() => undefined);
 
-  // 最新值与回调统一在 effect 中写入 ref，避免渲染阶段直接赋值在并发渲染下产生非幂等副作用。
-  useEffect(() => {
-    markdownOwnerRef.current.noteId = note.id;
-    markdownOwnerRef.current.reloadToken = reloadToken;
-    onChangeRef.current = onChange;
-    onMarkdownDirtyChangeRef.current = onMarkdownDirtyChange;
-    typewriterModeRef.current = typewriterMode;
-    outlineItemsRef.current = outlineItems;
-    availableNotesRef.current = availableNotes;
-    onNavigateWikiLinkRef.current = onNavigateWikiLink;
-    onCreateAndLinkNoteRef.current = onCreateAndLinkNote;
-    onSearchWikiLinkTitlesRef.current = onSearchWikiLinkTitles;
-  });
-
-  const scheduleEditorSurfaceSync = useEditorSurfaceSync({
-    editorTextStatsSnapshotRef,
-    editorTextBlockStatsRef,
-    setEditorStats,
-    outlineHeadingElementsRef,
+  const {
+    editor,
+    wikiLinkTitles,
+    outlineItemsRef,
+    onMarkdownDirtyChangeRef,
+    scheduleEditorSurfaceSync,
+    readDirtyMarkdown,
+    flushMarkdownChange,
+    clearMarkdownSyncTimer,
+    resetMarkdownDirtyState,
+    alignTypewriterRef,
+    cancelTypewriterAnimation,
+  } = useNoteEditorInstance({
+    noteId: note.id,
+    reloadToken,
+    bodyEditable,
+    isMobileViewport,
+    typewriterMode,
+    outlineItems,
+    availableNotes,
+    initialContentRef,
+    editorScrollRef,
+    titleInputRef,
+    editorInstanceRef,
+    imageFileInputRef,
+    uploadImageFilesRef,
+    markdownOwnerRef,
+    onChange,
+    onMarkdownDirtyChange,
     onOutlineItemsChange,
+    onNavigateWikiLink,
+    onCreateAndLinkNote,
+    onSearchWikiLinkTitles,
+    onToggleAnnotationRef,
+    onClearAnnotationRef,
+    setEditorStats,
     syncOutlineDirtyRef,
     syncFrameRef,
     syncStartedAtRef,
     composingRef,
-  });
-
-  const extensions = useMemo(
-    () => [
-      ...createCommonEditorExtensions({ placeholder: "从一句话开始……" }),
-      NoteHighlight,
-      NoteAnnotation,
-      TaskNavigationExtension,
-      CalloutNode,
-      ImageNode,
-      ImageUploadPositions,
-      EditableWikiLinkNode,
-      SlashCommandExtension.configure({ onPickImage: () => imageFileInputRef.current?.click() }),
-      WikiLinkSuggestionExtension.configure({
-        getNotes: () => availableNotesRef.current,
-        searchTitles: (query, signal) =>
-          onSearchWikiLinkTitlesRef.current?.(query, signal) ??
-          Promise.resolve({ matches: [], exactMatch: false }),
-        onCreateNote: (title) => onCreateAndLinkNoteRef.current?.(title) ?? Promise.resolve(null),
-      }),
-      SearchHighlightExtension,
-    ],
-    [imageFileInputRef],
-  );
-
-  const { smoothScrollToHead, alignTypewriter } = useEditorCaretScroll({
-    mobileViewportRef,
-    mobileCaretScrollRef,
-    editorScrollRef,
-    typewriterModeRef,
-    typewriterAnimRef,
-    typewriterTargetRef,
-  });
-  smoothScrollToHeadRef.current = smoothScrollToHead;
-  const { alignTypewriterRef, cancelTypewriterAnimation } = useEditorTypewriter({
-    noteId: note.id,
-    typewriterMode,
-    editorScrollRef,
-    editorInstanceRef,
-    typewriterModeRef,
-    typewriterAnimRef,
-    typewriterTargetRef,
-    alignTypewriter,
-  });
-
-  const editorProps = useEditorProps({
-    mobileViewportRef,
-    onNavigateWikiLinkRef,
-    onToggleAnnotationRef,
-    onClearAnnotationRef,
-    uploadImageFilesRef,
-    editorInstanceRef,
-    isPastingRef,
-    smoothScrollToHeadRef,
-    typewriterModeRef,
-    alignTypewriterRef,
-    mobileCaretScrollRef,
-    composingRef,
     leakedCandidateRef,
     imeCleanupTimerRef,
-    surfaceSyncRef,
+    typewriterModeRef,
+    typewriterAnimRef,
+    typewriterTargetRef,
+    outlineHeadingElementsRef,
+    outlineSelectionSynchronizedRef,
+    outlineFallbackSyncRef,
+    editorTextStatsSnapshotRef,
+    editorTextBlockStatsRef,
   });
-  surfaceSyncRef.current = scheduleEditorSurfaceSync;
-
-  const {
-    readDirtyMarkdown,
-    flushMarkdownChange,
-    scheduleMarkdownChange,
-    clearMarkdownSyncTimer,
-    resetMarkdownDirtyState,
-  } = useEditorMarkdownSync({
-    editorInstanceRef,
-    markdownOwnerRef,
-    onChangeRef,
-    onMarkdownDirtyChangeRef,
-  });
-
-  const editor = useEditor({
-    injectCSS: false,
-    editable: bodyEditable,
-    extensions,
-    coreExtensionOptions: editorCoreExtensionOptions,
-    content: initialContentRef.current,
-    contentType: "markdown",
-    editorProps: {
-      ...editorProps,
-      attributes: { ...editorProps.attributes, "aria-label": "笔记正文" },
-    },
-    onUpdate: ({ editor: instance, transaction }) => {
-      // The trailing-node plugin can append an empty paragraph on a selection-only update.
-      if (transaction.docChanged) scheduleMarkdownChange(instance);
-      if (typewriterModeRef.current && !instance.view.composing && !composingRef.current) {
-        alignTypewriterRef.current(instance);
-      }
-      if (instance.view.composing || composingRef.current) return;
-      surfaceSyncRef.current(instance, transactionMayChangeOutline(transaction), transaction);
-    },
-  });
-  const wikiLinkTitles = useWikiLinkTitles(editor, availableNotes);
-
-  useLayoutEffect(() => {
-    if (!editor) return;
-    return () => {
-      // Dispose before EditorContent clears its node views and redraws the outgoing document.
-      try {
-        flushMarkdownChange(editor);
-      } finally {
-        editor.destroy();
-      }
-    };
-  }, [editor, flushMarkdownChange]);
-
-  mobileCaretScrollRef.current = useMobileCaret(
-    editor,
-    editorScrollRef,
-    titleInputRef,
-    isMobileViewport,
-  );
 
   const search = useEditorSearch({
     editor,
@@ -459,7 +334,7 @@ export function NoteEditor({
         outlineHeadingElementsRef.current,
         onOutlineActiveChange,
       ),
-    [onOutlineActiveChange],
+    [onOutlineActiveChange, outlineItemsRef],
   );
 
   const { backlinkCount, setBacklinkCount, deferredLoading } = useEditorNoteLifecycle({

@@ -315,22 +315,31 @@ export function useWorkspaceNoteSync({
   const reloadSelectedNote = useCallback(async () => {
     const current = selectedRef.current;
     if (!current) return;
+    noteAbortRef.current?.abort();
+    const controller = new AbortController();
+    noteAbortRef.current = controller;
+    const requestId = ++noteLoadRequestRef.current;
     setIsNoteLoading(true);
     try {
-      const result = await api.getNote(current.id);
-      if (selectedRef.current?.id !== result.note.id) return;
+      const result = await api.getNote(current.id, { signal: controller.signal });
+      if (requestId !== noteLoadRequestRef.current || selectedRef.current?.id !== result.note.id)
+        return;
       clearPendingForNote(current.id);
       selectedRef.current = result.note;
       setSelectedNote(noteMetadataSnapshot(result.note));
       setNoteReloadToken((value) => value + 1);
       setSaveState("idle");
-    } catch {
+    } catch (reason) {
+      if (reason instanceof Error && reason.name === "AbortError") return;
+      if (requestId !== noteLoadRequestRef.current) return;
       notifyError("重新载入失败，请重试");
     } finally {
-      setIsNoteLoading(false);
+      if (requestId === noteLoadRequestRef.current) setIsNoteLoading(false);
     }
   }, [
     clearPendingForNote,
+    noteAbortRef,
+    noteLoadRequestRef,
     notifyError,
     selectedRef,
     setIsNoteLoading,

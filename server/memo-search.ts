@@ -18,7 +18,9 @@ export function syncMemoShortSearchTerms(
       .query("INSERT OR IGNORE INTO memos_short_overflow(memo_id, user_id) VALUES (?, ?)")
       .run(memoId, userId);
   } else {
-    database.query("DELETE FROM memos_short_overflow WHERE memo_id = ?").run(memoId);
+    database
+      .query("DELETE FROM memos_short_overflow WHERE memo_id = ? AND user_id = ?")
+      .run(memoId, userId);
   }
 }
 

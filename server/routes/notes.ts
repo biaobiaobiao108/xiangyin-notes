@@ -52,6 +52,10 @@ function isPrimaryKeyConflict(error: unknown) {
   return error instanceof SQLiteError && error.code === "SQLITE_CONSTRAINT_PRIMARYKEY";
 }
 
+function isForeignKeyConflict(error: unknown) {
+  return error instanceof SQLiteError && error.code === "SQLITE_CONSTRAINT_FOREIGNKEY";
+}
+
 export async function handleNotesRoute(
   ctx: RouteContext,
   user: UserRow,
@@ -371,6 +375,7 @@ export async function handleNotesRoute(
     } catch (error) {
       if (requestedId && isPrimaryKeyConflict(error))
         return jsonError(409, "NOTE_EXISTS", "指定 ID 的笔记已存在");
+      if (isForeignKeyConflict(error)) return jsonError(404, "NOTEBOOK_NOT_FOUND", "笔记本不存在");
       throw error;
     }
     const note = getNote(database, user.id, noteId);
@@ -491,6 +496,7 @@ export async function handleNotesRoute(
     } catch (error) {
       if (error instanceof InvalidNoteAssetsError)
         return jsonError(400, "INVALID_ASSET", "图片引用无效、不受支持或附件当前不可用");
+      if (isForeignKeyConflict(error)) return jsonError(404, "NOTEBOOK_NOT_FOUND", "笔记本不存在");
       throw error;
     }
     if (!updated) {

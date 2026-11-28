@@ -132,7 +132,7 @@ export async function handleNotebooksRoute(
       ids.forEach((notebookId, index) => update.run((index + 1) * 10, notebookId, user.id));
       return "ok" as const;
     });
-    const result = transaction();
+    const result = transaction.immediate();
     if (result === "stale")
       return jsonError(409, "NOTEBOOK_ORDER_CHANGED", "笔记本列表已变化，请重试");
     if (result === "invalid")
@@ -379,7 +379,7 @@ export async function handleNotebooksRoute(
       database.query("DELETE FROM notebooks WHERE id = ? AND user_id = ?").run(current.id, user.id);
       return { movedCount, movedNotesForClient, mismatch: false as const };
     });
-    const outcome = transaction();
+    const outcome = transaction.immediate();
     if (outcome.mismatch) {
       return json(
         {

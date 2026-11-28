@@ -597,6 +597,24 @@ export function AutoReadingHUD({ scrollTargetRef, onExit }: AutoReadingHUDProps)
           onPointerMove={handleDialPointerMove}
           onPointerUp={handleDialPointerUp}
           onPointerCancel={handleDialPointerCancel}
+          onKeyDown={(event) => {
+            if (event.key === "Home") {
+              event.preventDefault();
+              event.stopPropagation();
+              setPresetIndex(0);
+              try {
+                localStorage.setItem(STORAGE_SPEED_KEY, "0");
+              } catch {}
+            } else if (event.key === "End") {
+              event.preventDefault();
+              event.stopPropagation();
+              const maxIndex = READING_SPEED_PRESETS.length - 1;
+              setPresetIndex(maxIndex);
+              try {
+                localStorage.setItem(STORAGE_SPEED_KEY, String(maxIndex));
+              } catch {}
+            }
+          }}
         >
           {/* 正中央选择指针 */}
           <div className="auto-reading-dial-needle" aria-hidden="true">

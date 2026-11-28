@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import type { Editor } from "@tiptap/react";
 import { mobileCaretBounds } from "./use-mobile-caret";
 
@@ -19,13 +19,26 @@ export function useEditorCaretScroll({
   typewriterAnimRef: Ref<number | null>;
   typewriterTargetRef: Ref<number | null>;
 }) {
+  const smoothScrollFrameRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (smoothScrollFrameRef.current !== null) {
+        cancelAnimationFrame(smoothScrollFrameRef.current);
+        smoothScrollFrameRef.current = null;
+      }
+    };
+  }, []);
+
   const smoothScrollToHead = useCallback(
     (view: Editor["view"]) => {
       if (mobileViewportRef.current) {
         mobileCaretScrollRef.current();
         return;
       }
-      requestAnimationFrame(() => {
+      if (smoothScrollFrameRef.current !== null) cancelAnimationFrame(smoothScrollFrameRef.current);
+      smoothScrollFrameRef.current = requestAnimationFrame(() => {
+        smoothScrollFrameRef.current = null;
         const scrollContainer = editorScrollRef.current;
         if (!scrollContainer) return;
         try {
@@ -83,7 +96,9 @@ export function useEditorCaretScroll({
       const view = "view" in target ? target.view : target;
       if (!view || view.isDestroyed || !view.hasFocus()) return;
 
-      requestAnimationFrame(() => {
+      if (typewriterAnimRef.current !== null) cancelAnimationFrame(typewriterAnimRef.current);
+      typewriterAnimRef.current = requestAnimationFrame(() => {
+        typewriterAnimRef.current = null;
         const scrollContainer = editorScrollRef.current;
         if (!scrollContainer || !view || view.isDestroyed || !view.hasFocus()) return;
 

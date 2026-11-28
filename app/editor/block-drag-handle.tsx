@@ -304,6 +304,19 @@ export function BlockDragHandle({
       else clearActiveBlock();
     };
 
+    let menuFocusFrame1: number | null = null;
+    let menuFocusFrame2: number | null = null;
+    const cancelMenuFocusFrames = () => {
+      if (menuFocusFrame1 !== null) {
+        window.cancelAnimationFrame(menuFocusFrame1);
+        menuFocusFrame1 = null;
+      }
+      if (menuFocusFrame2 !== null) {
+        window.cancelAnimationFrame(menuFocusFrame2);
+        menuFocusFrame2 = null;
+      }
+    };
+
     const openMenuFromSelection = () => {
       const block = getDraggableBlockFromSelection(editor);
       if (!block) return false;
@@ -311,12 +324,15 @@ export function BlockDragHandle({
       returnFocusRef.current =
         active instanceof HTMLElement && active !== document.body ? active : null;
       updateHandlePosition(block);
-      window.requestAnimationFrame(() =>
-        window.requestAnimationFrame(() => {
+      cancelMenuFocusFrames();
+      menuFocusFrame1 = window.requestAnimationFrame(() => {
+        menuFocusFrame1 = null;
+        menuFocusFrame2 = window.requestAnimationFrame(() => {
+          menuFocusFrame2 = null;
           handleRef.current?.focus();
           openMenu();
-        }),
-      );
+        });
+      });
       return true;
     };
 
@@ -359,6 +375,7 @@ export function BlockDragHandle({
       scrollElement?.removeEventListener("scroll", refreshHandle);
       resizeObserver.disconnect();
       if (pointerFrame !== null) cancelAnimationFrame(pointerFrame);
+      cancelMenuFocusFrames();
       clearHideTimeout();
     };
   }, [
@@ -413,9 +430,9 @@ export function BlockDragHandle({
   }, [clearActiveBlock, disabled]);
 
   useEffect(() => {
-    const cancelDrag = cancelDragRef.current;
+    const cancelActiveDrag = () => cancelDragRef.current?.();
     return () => {
-      cancelDrag?.();
+      cancelActiveDrag();
       clearHideTimeout();
       clearUnmountTimeout();
       cancelRevealFrame();

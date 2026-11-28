@@ -365,6 +365,24 @@ export function registerMcpContentTools(
           { includeStats },
         );
       if (isDeletedNote(note)) return noteInTrashError();
+      const countTrailingLineBreaks = (text: string) => {
+        let count = 0;
+        let index = text.length - 1;
+        while (index >= 0) {
+          const code = text.charCodeAt(index);
+          if (code === 10) {
+            count += 1;
+            index -= index > 0 && text.charCodeAt(index - 1) === 13 ? 2 : 1;
+          } else if (code === 13) {
+            count += 1;
+            index -= 1;
+          } else {
+            break;
+          }
+        }
+        return count;
+      };
+
       const body = note.contentMarkdown as string;
       const located = locateMarkdownSection(body, selector);
       if ("error" in located) return responseValue({ error: located.error }, true);
@@ -372,8 +390,7 @@ export function registerMcpContentTools(
       const lineBreak = body.match(/\r\n|\n|\r/u)?.[0] ?? "\n";
       // Keep a block boundary: a following setext heading must not absorb the
       // replacement's trailing paragraph into its heading text.
-      const trailingBreaks =
-        contentMarkdown.match(/(?:\r\n|\r|\n)+$/u)?.[0].match(/\r\n|\r|\n/gu)?.length ?? 0;
+      const trailingBreaks = countTrailingLineBreaks(contentMarkdown);
       const addition =
         end < body.length && contentMarkdown
           ? `${contentMarkdown}${lineBreak.repeat(Math.max(0, 2 - trailingBreaks))}`

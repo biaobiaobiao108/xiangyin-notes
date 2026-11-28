@@ -102,6 +102,7 @@ export function useTrashActions(options: UseTrashActionsOptions) {
       )
         return;
       const scope = listScopeRef.current;
+      const hadPendingBefore = pendingSavesRef.current.has(current.id);
       const next = { ...current, deletedAt: deleted ? Math.floor(Date.now() / 1000) : null };
       trashOperationsRef.current.add(current.id);
       setPendingTrashCount(trashOperationsRef.current.size);
@@ -116,8 +117,12 @@ export function useTrashActions(options: UseTrashActionsOptions) {
       try {
         await saveImmediately(next, false, ["deleted"]);
         if (scope === listScopeRef.current) removeFromList(current.id);
-      } catch (reason) {
-        pendingSavesRef.current.set(current.id, toNoteDraft(current));
+      } catch {
+        if (hadPendingBefore) {
+          pendingSavesRef.current.set(current.id, toNoteDraft(current));
+        } else {
+          clearPendingForNote(current.id);
+        }
         setNotebooks((items) =>
           items.map((notebook) =>
             notebook.id === current.notebookId
@@ -125,16 +130,12 @@ export function useTrashActions(options: UseTrashActionsOptions) {
               : notebook,
           ),
         );
-        notifyError(
-          reason instanceof ApiError && reason.code === "VERSION_CONFLICT"
-            ? "这篇笔记已在别处更新，操作未完成，本地草稿已保留"
-            : errorMessage(reason, deleted ? "移入回收站失败，请重试" : "恢复笔记失败，请重试"),
-        );
       } finally {
         finishTrashOperation(current.id);
       }
     },
     [
+      clearPendingForNote,
       emptyingTrashRef,
       finishTrashOperation,
       flushEditorDraftRef,
@@ -147,7 +148,6 @@ export function useTrashActions(options: UseTrashActionsOptions) {
       setNotebooks,
       setPendingTrashCount,
       trashOperationsRef,
-      notifyError,
     ],
   );
 
@@ -229,8 +229,11 @@ export function useTrashActions(options: UseTrashActionsOptions) {
   );
 
   const trashNote = useCallback(
-    (note: NoteSummary) => performBatchDelete([note.id], false, new Map([[note.id, note.version]])),
-    [performBatchDelete],
+    (note: NoteSummary) =>
+      performBatchDelete([note.id], false, new Map([[note.id, note.version]])).catch((reason) => {
+        notifyError(errorMessage(reason, "移入回收站失败，请重试"));
+      }),
+    [notifyError, performBatchDelete],
   );
 
   const trashNotes = useCallback(

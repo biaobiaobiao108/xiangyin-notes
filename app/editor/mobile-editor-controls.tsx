@@ -318,8 +318,7 @@ export function MobileEditorOutline({
           const emptyClose = layerRef.current?.querySelector<HTMLButtonElement>(
             ".mobile-editor-outline-empty-close",
           );
-          const focusTargets =
-            outlineItems.length > 0 ? outlineItems : emptyClose ? [emptyClose] : [];
+          const focusTargets = [...outlineItems, ...(emptyClose ? [emptyClose] : [])];
           if (focusTargets.length === 0) return;
           const index = focusTargets.indexOf(document.activeElement as HTMLButtonElement);
           event.preventDefault();

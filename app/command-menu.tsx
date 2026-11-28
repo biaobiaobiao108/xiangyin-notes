@@ -603,6 +603,7 @@ export function CommandMenu({
         event.key === "Enter" &&
         !event.isComposing &&
         event.keyCode !== 229 &&
+        !(event.target instanceof HTMLButtonElement) &&
         options[selected]
       ) {
         event.preventDefault();

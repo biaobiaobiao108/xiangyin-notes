@@ -48,7 +48,7 @@ type UseEditorNoteLifecycleOptions = {
   >;
   insertDeferredImages: (noteId: string, insert: (images: JSONContent[]) => boolean) => void;
   readDirtyMarkdown: (instance: Editor) => string | null;
-  flushMarkdownChange: (instance?: Editor) => void;
+  flushMarkdownChange: (instance?: Editor, ownerNoteId?: string) => void;
   clearMarkdownSyncTimer: () => void;
   resetMarkdownDirtyState: () => void;
   scheduleEditorSurfaceSync: (
@@ -298,6 +298,7 @@ export function useEditorNoteLifecycle({
     outlineHeadingElementsRef.current.clear();
     outlineSelectionSynchronizedRef.current = false;
     setEditorStats(countEditorText(""));
+    if (switchedNote) flushMarkdownChange(editor, activeEditorNoteIdRef.current);
     resetMarkdownDirtyState();
     initialContentRef.current = prepareMarkdownForEditor(contentMarkdown);
     replaceEditorMarkdown(editor, initialContentRef.current);
@@ -320,6 +321,7 @@ export function useEditorNoteLifecycle({
     documentRef,
     editor,
     editorScrollRef,
+    flushMarkdownChange,
     imeCleanupTimerRef,
     initialContentRef,
     leakedCandidateRef,

@@ -5,8 +5,6 @@ import { type Note, type NoteSummary, type NoteView, type User } from "../shared
 import { noteMetadataSnapshot, toNoteSummary } from "./workspace/helpers";
 import { isMissingNoteError, useNoteSaveQueue } from "./workspace/use-note-save-queue";
 import { emptyRealtimeRefreshPlan, type RealtimeRefreshPlan } from "./workspace/realtime-refresh";
-import { useWorkspaceShortcuts } from "./workspace/use-workspace-shortcuts";
-import { useTrashActions } from "./workspace/use-trash-actions";
 import {
   useMobileNavigation,
   type MobileListContext,
@@ -16,27 +14,17 @@ import { useNotices } from "./workspace/use-notices";
 import { useThemePreference } from "./theme";
 import { useWorkspacePreferences } from "./workspace/use-workspace-preferences";
 import { useWorkspaceTaskData } from "./workspace/use-workspace-task-data";
-import { useWorkspaceKanbanData } from "./workspace/use-workspace-kanban-data";
 import { useWorkspaceNotebookData } from "./workspace/use-workspace-notebook-data";
 import { useWorkspaceExport } from "./workspace/use-workspace-export";
 import { useWorkspaceSession } from "./workspace/use-workspace-session";
 import { useWorkspaceNoteCreation } from "./workspace/use-workspace-note-creation";
-import { useWorkspaceWikiLinks } from "./workspace/use-workspace-wiki-links";
 import { useSelectedNoteLoader } from "./workspace/use-selected-note-loader";
 import { useWorkspaceListChanges } from "./workspace/use-workspace-list-changes";
-import { useWorkspaceRealtimeRefresh } from "./workspace/use-workspace-realtime-refresh";
-import { useWorkspaceSearch } from "./workspace/use-workspace-search";
 import { useWorkspaceNotebookEditor } from "./workspace/use-workspace-notebook-editor";
-import { useWorkspaceNavigation } from "./workspace/use-workspace-navigation";
-import { useWorkspaceTaskActions } from "./workspace/use-workspace-task-actions";
-import { useWorkspaceSplit } from "./workspace/use-workspace-split";
 import { useWorkspaceNoteList } from "./workspace/use-workspace-note-list";
 import { useWorkspaceNoteChange } from "./workspace/use-workspace-note-change";
 import { useWorkspaceNoteSync } from "./workspace/use-workspace-note-sync";
-import { useWorkspaceCollectionActions } from "./workspace/use-workspace-collection-actions";
 import { useWorkspaceLifecycle } from "./workspace/use-workspace-lifecycle";
-import { useWorkspaceUiActions } from "./workspace/use-workspace-ui-actions";
-import { useWorkspaceCommands } from "./workspace/use-workspace-commands";
 import { useWorkspaceEditorDrafts } from "./workspace/use-workspace-editor-drafts";
 import { useWorkspaceSplitState } from "./workspace/use-workspace-split-state";
 import { WorkspaceLayout } from "./workspace/workspace-layout";
@@ -45,6 +33,7 @@ import { useWorkspacePanels } from "./workspace/use-workspace-panels";
 import { useWorkspaceCollectionState } from "./workspace/use-workspace-collection-state";
 import { useWorkspaceEditorState } from "./workspace/use-workspace-editor-state";
 import { useWorkspaceSearchState } from "./workspace/use-workspace-search-state";
+import { useWorkspaceActions } from "./workspace/use-workspace-actions";
 
 export type { ViewLayout } from "./workspace/use-workspace-preferences";
 
@@ -83,8 +72,7 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
   const navigate = useNavigate();
   const { openMenu: openWorkspaceMenu, menu: workspaceMenu } = useContextMenu();
   const dialogs = useWorkspaceDialogs();
-  const { editingNotebook, setEditingNotebook, confirmRequest, setConfirmRequest, requestConfirm } =
-    dialogs;
+  const { editingNotebook, setEditingNotebook, requestConfirm } = dialogs;
   const panels = useWorkspacePanels();
   const {
     tasksOpen,
@@ -93,8 +81,6 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
     setKanbanOpen,
     memosOpen,
     setMemosOpen,
-    setMemoRefreshToken,
-    cardEditingNoteId,
     setCardEditingNoteId,
   } = panels;
   const currentUserKey = user?.username ?? "";
@@ -107,30 +93,9 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
   const navigationIntentRef = useRef(0);
   const flushEditorDraftRef = useRef<() => void>(() => undefined);
   const preferences = useWorkspacePreferences();
-  const {
-    sidebarCollapsed,
-    setSidebarCollapsed,
-    toggleSidebar,
-    focusMode,
-    toggleFocusMode,
-    exitFocusMode,
-    toggleTypewriterMode,
-    viewLayout,
-    setViewLayout,
-  } = preferences;
+  const { focusMode, setViewLayout } = preferences;
   const searchState = useWorkspaceSearchState();
-  const {
-    searchRef,
-    commandOpen,
-    setCommandOpen,
-    setCommandInitialQuery,
-    inNoteSearchQuery,
-    setInNoteSearchQuery,
-    resultSearch,
-    setResultSearch,
-    resultSearchTokenRef,
-    setReplaceRequest,
-  } = searchState;
+  const { setInNoteSearchQuery, setResultSearch } = searchState;
   const collection = useWorkspaceCollectionState();
   const {
     view,
@@ -139,8 +104,6 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
     setNotebookId,
     query,
     setQuery,
-    queryDraft,
-    setQueryDraft,
     deferredQuery,
     notes,
     notesRef,
@@ -154,35 +117,19 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
     handleSearchableFieldsSaved,
     listTransitionToken,
     playListTransition,
-    requestListTransition,
     playPendingListTransition,
     listRequestRef,
     listAbortRef,
     nextNotesCursorRef,
     trashOperationsRef,
-    pendingTrashCount,
-    setPendingTrashCount,
     emptyingTrashRef,
-    emptyingTrash,
-    setEmptyingTrash,
     listScope,
     listScopeRef,
-    selectedNoteIds,
-    noteSelectionRef,
     clearNoteSelection,
-    setNoteSelectionAnchor,
-    toggleNoteSelection,
     pruneNoteSelectionTo,
   } = collection;
   const taskData = useWorkspaceTaskData(tasksOpen);
-  const {
-    setTaskRefreshToken,
-    setTaskNavigation,
-    taskNavigationTokenRef,
-    setTaskBusy,
-    applyTaskToggle,
-    taskMutationsInFlightRef,
-  } = taskData;
+  const { setTaskRefreshToken, setTaskNavigation } = taskData;
   const editorState = useWorkspaceEditorState({
     focusMode,
     navigationIntentRef,
@@ -208,11 +155,8 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
     isNoteLoading,
     setIsNoteLoading,
     setNoteReloadToken,
-    outlineOpen,
     setOutlineOpen,
-    outlineNavigateRef,
     resetOutline,
-    closeOutline,
     setEditorFocusNoteId,
     selectNote,
   } = editorState;
@@ -235,17 +179,7 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
     },
     (context, page) => mobileRestoreRef.current(context, page),
   );
-  const {
-    isMobileViewport,
-    mobilePage,
-    openMobileList,
-    openMobileNote,
-    openMobileTasks,
-    openMobileKanban,
-    openMobileMemos,
-    backMobilePage,
-    openMobileHome,
-  } = mobile;
+  const { isMobileViewport, mobilePage, openMobileList, openMobileNote } = mobile;
   const kanbanReturnRef = useRef(false);
   const notices = useNotices();
   const { notifyError, notifyWarning, notifyInfo } = notices;
@@ -259,31 +193,21 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
   const pendingRealtimeRefreshRef = useRef<RealtimeRefreshPlan>(emptyRealtimeRefreshPlan());
   const splitState = useWorkspaceSplitState(selectedIdRef);
   const {
-    splitNoteId,
-    setSplitNoteId,
     splitNoteIdRef,
     autoReadingMode,
     setAutoReadingMode,
-    toggleAutoReadingMode,
-    exitAutoReadingMode,
     closeSplitRef,
     setSplitSelectedNote,
     splitSelectedRef,
     splitNoteOpeningRef,
-    setSplitIsNoteLoading,
     splitSaveState,
     setSplitSaveState,
     setSplitNoteReloadToken,
-    activePane,
-    setActivePane,
-    splitOutlineNavigateRef,
     splitLoadRequestRef,
     splitAbortRef,
     splitMarkdownReaderRef,
     splitMarkdownDirtyNoteRef,
     setSplitSelectedNoteMetadata,
-    splitPickerOpen,
-    setSplitPickerOpen,
   } = splitState;
   const toggleViewLayout = useCallback(() => {
     if (window.matchMedia("(max-width: 900px)").matches) return;
@@ -306,8 +230,7 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
     trashOperationsRef,
     persistRef,
   });
-  const { editorMarkdownReaderRef, editorMarkdownDirtyNoteRef, flushActiveEditorDraft } =
-    editorDrafts;
+  const { editorMarkdownDirtyNoteRef, flushActiveEditorDraft } = editorDrafts;
   const handleRewrittenContent = useCallback(
     (noteId: string) => {
       if (activeNoteIdRef.current === noteId) setNoteReloadToken((value) => value + 1);
@@ -340,12 +263,6 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
     pendingSavesRef,
     failedSavesRef,
     persist,
-    runSave,
-    saveImmediately,
-    saveFavorite,
-    moveNoteToNotebook,
-    toggleNoteTask,
-    deleteNotebookAndMoveNotes,
     flushPendingSaves,
     flushDraftRecoveries,
     hasUnsavedWork,
@@ -361,8 +278,6 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
     notifyWarning,
     notifyError,
   });
-  const { imageExportSnapshot, handleExportNote, handleExportLibrary, handleExportImage } =
-    exportState;
   const taskSaveStateRef = useRef({ saveState, splitSaveState });
   useEffect(() => {
     const previous = taskSaveStateRef.current;
@@ -464,7 +379,6 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
     noteAbortRef,
     realtimeRefreshTimerRef,
   });
-  const { pwaState } = lifecycle;
   const noteListState = {
     visibleNotes,
     status: listStatus,
@@ -476,7 +390,7 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
     scope: listScope,
     transitionToken: listTransitionToken,
   } as const;
-  const { removeFromList, patchNoteFromRemote, removeManyFromList } = useWorkspaceListChanges({
+  const listChanges = useWorkspaceListChanges({
     notesRef,
     replaceList,
     setTotalNotes,
@@ -495,6 +409,7 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
     notebookId,
     clearNoteSelection,
   });
+  const { removeFromList } = listChanges;
   useSelectedNoteLoader({
     userId,
     ready,
@@ -587,6 +502,10 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
   });
   const { createNoteHere, createNoteInInbox, createNoteInNotebook, createRecoveredNote } =
     noteCreation;
+  void createNoteHere;
+  void createNoteInInbox;
+  void createNoteInNotebook;
+  void createRecoveredNote;
   const notebookEditor = useWorkspaceNotebookEditor({
     editingNotebook,
     setEditingNotebook,
@@ -597,7 +516,6 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
     setView,
     openMobileList,
   });
-  const { createNotebook } = notebookEditor;
 
   const noteSync = useWorkspaceNoteSync({
     userId,
@@ -644,475 +562,56 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
     notifyError,
     navigate,
   });
-  const { refreshSelectedNoteFromRemote, refreshSplitNoteFromRemote } = noteSync;
 
-  const trashActions = useTrashActions({
-    state: { view, totalNotes, pendingTrashCount },
-    refs: {
-      selectedRef,
-      notesRef,
-      noteSelectionRef,
-      listScopeRef,
-      pendingSavesRef,
-      trashOperationsRef,
-      emptyingTrashRef,
-      flushEditorDraftRef,
-    },
-    saveQueue: { runSave, saveImmediately, clearPendingForNote },
-    list: {
-      invalidateCollections,
-      removeFromList,
-      removeManyFromList,
-      replaceList,
-      selectNote,
-      reloadNotes,
-      refreshNotebooks,
-    },
-    ui: { setPendingTrashCount, setEmptyingTrash, setNotebooks, requestConfirm, notifyError },
-  });
   const {
-    moveToTrash,
-    restoreFromTrash,
-    trashNote,
-    trashNotes,
-    deleteSelectedNotes,
-    restoreSelectedNotes,
-    handleNoteSwipeAction,
-    emptyTrash,
-  } = trashActions;
-
-  const kanbanData = useWorkspaceKanbanData({
-    kanbanOpen,
-    notebooks,
-    notifyError,
-    notifyInfo,
-    onTrashCard: trashNote,
-    refreshNotebooks,
-    onToggleFavoriteNote: (target) => handleToggleFavoriteNote(target),
-  });
-  const {
-    kanbanColumnsRef,
-    setKanbanRefreshToken,
-    handleMoveCard: handleMoveKanbanCard,
-    handleRemoveCard: handleRemoveKanbanCard,
-    handleTrashCard: handleTrashKanbanCard,
-    handleCreateNoteInColumn: handleCreateNoteInKanbanColumn,
-    handleAddExistingNote: handleAddExistingNoteToKanban,
-    handleToggleFavoriteCard: handleToggleFavoriteKanbanCard,
-  } = kanbanData;
-
-  const collectionActions = useWorkspaceCollectionActions({
-    view,
-    notebookId,
-    notebooks,
-    kanbanOpen,
-    tasksOpen,
-    selectedRef,
-    activeNoteIdRef,
-    splitNoteIdRef,
-    listScopeRef,
-    trashOperationsRef,
-    pendingSavesRef,
-    failedSavesRef,
-    flushEditorDraftRef,
-    searchOriginRef,
-    closeSplitRef,
-    setNotebooks,
-    setNotebookId,
-    setView,
-    setQuery,
-    setTotalNotes,
-    setSelectedNote,
-    setEditingNotebook,
-    setKanbanRefreshToken,
-    setTaskRefreshToken,
-    replaceList,
-    removeFromList,
-    removeManyFromList,
-    clearNoteSelection,
-    requestListTransition,
-    invalidateCollections,
-    refreshNotebooks,
-    reloadNotes,
-    loadNotes,
-    refreshSelectedNoteFromRemote,
-    refreshSplitNoteFromRemote,
-    splitSelectedRef,
-    persist,
-    runSave,
-    saveImmediately,
-    saveFavorite,
-    moveNoteToNotebook,
-    deleteNotebookAndMoveNotes,
-    clearPendingForNote,
-    createRecoveredNote,
-    revealCreatedNote,
-    trashNotes,
-    requestConfirm,
-    notifyInfo,
-    notifyError,
-  });
-  const { deleteNotebook, toggleFavorite, handleToggleFavoriteNote, handleMoveNotesToNotebook } =
-    collectionActions;
-
-  const splitActions = useWorkspaceSplit({
+    trashActions,
+    kanbanData,
+    collectionActions,
+    splitActions,
+    navigation,
+    commands,
+    searchActions,
+    wikiActions,
+    taskActions,
+    uiActions,
+  } = useWorkspaceActions({
     userId,
     ready,
-    splitNoteId,
-    splitNoteIdRef,
-    splitSelectedRef,
-    splitLoadRequestRef,
-    splitNoteOpeningRef,
-    splitAbortRef,
-    splitMarkdownReaderRef,
-    closeSplitRef,
-    pendingSavesRef,
-    failedSavesRef,
-    markNoteMissing,
-    clearPendingForNote,
-    persistRef,
-    persist,
-    trashOperationsRef,
-    notesRef,
-    notebooks,
-    setSplitIsNoteLoading,
-    setSplitSaveState,
-    setSplitNoteId,
-    setSplitSelectedNote,
-    setSplitNoteReloadToken,
-    setActivePane,
-    setResultSearch,
-    requestConfirm,
-    notifyWarning,
-    isMobileViewport,
-    viewLayout,
-    cardEditingNoteId,
-    selectedId,
-    setCardEditingNoteId,
-    selectNote,
-    setSplitPickerOpen,
-    setEditorFocusNoteId,
-    setSidebarCollapsed,
-    replaceList,
-  });
-  const { flushSecondaryDraft, closeSplit, openInSplit, handleToggleSplit } = splitActions;
-
-  const {
-    selectView,
-    openTasks,
-    openKanban,
-    openMemos,
-    openKanbanNote,
-    selectNotebook,
-    changeQuery,
-    handleQueryDraftChange,
-    submitQuery,
-  } = useWorkspaceNavigation({
-    view,
-    notebookId,
-    query,
-    queryDraft,
-    navigationIntentRef,
-    setView,
-    setNotebookId,
-    setQuery,
-    setQueryDraft,
-    setTasksOpen,
-    setKanbanOpen,
-    setMemosOpen,
-    setCardEditingNoteId,
-    kanbanReturnRef,
-    searchOriginRef,
-    requestListTransition,
-    openMobileList,
-    openMobileTasks,
-    openMobileKanban,
-    openMobileMemos,
-    openMobileNote,
-    flushSecondaryDraft,
-    flushPendingSaves,
-    hasUnsavedWork,
-    notifyWarning,
-    flushEditorDraftRef,
-    splitNoteId,
-    closeSplit,
-    viewLayout,
-    selectNote,
-  });
-  const { openCommandMenu, openReplaceInCurrentNote, logout, command } = useWorkspaceCommands({
-    ready,
-    selectedRef,
-    splitSelectedRef,
-    editorMarkdownReaderRef,
-    searchRef,
-    activePane,
-    splitNoteId,
-    isMobileViewport,
-    viewLayout,
-    pwaState,
-    flushPendingSaves,
-    hasUnsavedWork,
-    createNoteInInbox,
-    openMobileList,
-    openMobileHome,
-    openKanban,
-    handleToggleSplit,
-    toggleViewLayout,
-    toggleFocusMode,
-    toggleAutoReadingMode,
-    toggleTypewriterMode,
-    toggleFavorite,
-    moveToTrash,
-    restoreFromTrash,
-    handleExportImage,
-    handleExportNote,
-    handleExportLibrary,
-    setSidebarCollapsed,
-    setThemePreference,
-    setCommandOpen,
-    setCommandInitialQuery,
-    setTasksOpen,
-    setCardEditingNoteId,
-    setReplaceRequest,
-    notifyInfo,
-    notifyWarning,
-    notifyError,
-    navigate,
-  });
-  useWorkspaceShortcuts({
-    focusMode,
-    autoReadingMode,
-    autoReadingAvailable: !splitNoteId,
-    exitAutoReadingMode,
-    toggleAutoReadingMode,
-    hasModalOpen: Boolean(
-      commandOpen ||
-      imageExportSnapshot ||
-      editingNotebook !== undefined ||
-      confirmRequest ||
-      splitPickerOpen,
-    ),
-    // Escape 第 1 层：正文搜索高亮清除优先于退出沉浸模式。
-    hasSearchHighlight: Boolean(inNoteSearchQuery.trim() || resultSearch),
-    clearSearchHighlight: () => handleClearInNoteSearch(),
-    toggleSidebar: () =>
-      isMobileViewport ? openMobileHome() : setSidebarCollapsed((value) => !value),
-    toggleFocusMode,
-    toggleTypewriterMode,
-    exitFocusMode,
-    openCommandMenu,
-    openReplace: openReplaceInCurrentNote,
-    toggleViewLayout,
-    isCardEditing: !isMobileViewport && viewLayout === "cards" && cardEditingNoteId !== null,
-    onExitCardEditing: () => {
-      closeSplit();
-      setCardEditingNoteId(null);
-      if (kanbanReturnRef.current) {
-        setKanbanOpen(true);
-        kanbanReturnRef.current = false;
-      }
-    },
-    hasSelection: selectedNoteIds.size > 0,
-    clearSelection: clearNoteSelection,
-    outlineOpen,
-    closeOutline,
-    returnFocusToList: () => {
-      if (kanbanReturnRef.current) {
-        setKanbanOpen(true);
-        kanbanReturnRef.current = false;
-        return;
-      }
-      if (isMobileViewport) {
-        backMobilePage();
-        return;
-      }
-      if (viewLayout === "three-column" && selectedId) {
-        const row = document.querySelector<HTMLButtonElement>(
-          `[data-note-id="${CSS.escape(selectedId)}"] .note-row`,
-        );
-        row?.focus();
-      }
-    },
-  });
-
-  useWorkspaceRealtimeRefresh({
-    ready,
-    pendingRealtimeRefreshRef,
-    realtimeRefreshTimerRef,
-    deferredQuery,
-    memosOpen,
-    tasksOpen,
-    kanbanOpen,
-    setMemoRefreshToken,
-    setTaskRefreshToken,
-    setKanbanRefreshToken,
-    refreshNotebooks,
-    reloadNotes,
-    activeNoteIdRef,
-    splitNoteIdRef,
-    refreshSelectedNoteFromRemote,
-    refreshSplitNoteFromRemote,
-    patchNoteFromRemote,
-  });
-  const { selectTask, handleToggleTask, handleTaskNavigationMissing } = useWorkspaceTaskActions({
-    flushEditorDraftRef,
-    flushSecondaryDraft,
-    selectedRef,
-    splitSelectedRef,
-    setQuery,
-    setView,
-    setNotebookId,
-    splitNoteId,
-    closeSplit,
-    setCardEditingNoteId,
-    viewLayout,
-    selectNote,
-    setTaskNavigation,
-    setTaskRefreshToken,
-    taskNavigationTokenRef,
-    openMobileNote,
-    taskMutationsInFlightRef,
-    setTaskBusy,
-    applyTaskToggle,
-    flushPendingSaves,
-    hasUnsavedWork,
-    toggleNoteTask,
-    notifyWarning,
-    notifyError,
-  });
-  const {
-    closeCommandMenu,
-    handleSearchInCurrentNote,
-    handleSearchGlobal,
-    handleClearInNoteSearch,
-    locateSearchResult,
-  } = useWorkspaceSearch({
-    setCommandOpen,
-    setCommandInitialQuery,
-    selectedRef,
-    notifyWarning,
-    setResultSearch,
-    setInNoteSearchQuery,
-    changeQuery,
-    setSidebarCollapsed,
-    setCardEditingNoteId,
-    openMobileList,
-    deferredQuery,
-    resultSearchTokenRef,
-  });
-  const { handleNavigateWikiLinkPrimary, handleNavigateWikiLinkSplit, handleCreateAndLinkNote } =
-    useWorkspaceWikiLinks({
-      view,
-      notebookId,
-      notebooks,
-      deferredQuery,
-      listScopeRef,
-      notesRef,
-      replaceList,
-      setTotalNotes,
-      refreshNotebooks,
-      selectedId,
-      splitNoteId,
-      selectNote,
-      setActivePane,
-      setSplitNoteId,
-      flushSecondaryDraft,
-      notifyError,
-    });
-  const uiActions = useWorkspaceUiActions({
     currentUserKey,
-    isMobileViewport,
-    viewLayout,
-    selectedId,
-    splitNoteId,
-    selectedRef,
-    splitSelectedRef,
-    outlineNavigateRef,
-    splitOutlineNavigateRef,
+    navigate,
+    setThemePreference,
+    openWorkspaceMenu,
+    dialogs,
+    panels,
+    preferences,
+    searchState,
+    collection,
+    taskData,
+    editorState,
+    editorDrafts,
+    splitState,
+    notebookData,
+    notices,
+    lifecycle,
+    saveQueue,
+    exportState,
+    noteCreation: { ...noteCreation, revealCreatedNote },
+    notebookEditor,
+    noteSync,
+    listChanges,
+    toggleViewLayout,
+    invalidateCollections,
+    loadNotes,
+    reloadNotes,
     navigationIntentRef,
-    kanbanReturnRef,
-    cardGridScrollPositionRef,
+    searchOriginRef,
     flushEditorDraftRef,
-    createNoteHere,
-    createNoteInInbox,
-    createNotebook,
-    setEditingNotebook,
-    requestConfirm,
-    deleteNotebook,
-    setConfirmRequest,
-    setSplitPickerOpen,
-    setEditorFocusNoteId,
-    setCardEditingNoteId,
-    setKanbanOpen,
-    setTaskRefreshToken,
-    openMobileHome,
-    backMobilePage,
-    closeOutline,
-    closeSplit,
-    handleMoveNotesToNotebook,
-    handleNoteSwipeAction,
-    changeQuery,
-    revealCreatedNote,
-    refreshNotebooks,
-    notifyInfo,
-    notifyWarning,
-    notifyError,
-    noteInteractions: {
-      isMobileViewport,
-      openInSplit,
-      locateSearchResult,
-      notesRef,
-      noteSelectionRef,
-      toggleNoteSelection,
-      splitNoteId,
-      activePane,
-      selectedId,
-      setActivePane,
-      setEditorFocusNoteId,
-      flushSecondaryDraft,
-      setSplitNoteId,
-      selectNote,
-      setNoteSelectionAnchor,
-      openMobileNote,
-      setCardEditingNoteId,
-    },
-    contextMenu: {
-      openWorkspaceMenu,
-      searchRef,
-      changeQuery,
-      openKanbanNote,
-      handleToggleFavoriteKanbanCard,
-      kanbanColumnsRef,
-      handleMoveKanbanCard,
-      handleRemoveKanbanCard,
-      handleTrashKanbanCard,
-      handleCreateNoteInKanbanColumn,
-      notesRef,
-      pendingTrashCount,
-      emptyingTrash,
-      view,
-      selectedNoteIds,
-      clearNoteSelection,
-      viewLayout,
-      isMobileViewport,
-      openInSplit,
-      handleNoteSwipeAction,
-      restoreSelectedNotes,
-      deleteSelectedNotes,
-      handleToggleFavoriteNote,
-      handleAddExistingNoteToKanban,
-      notebooks,
-      selectNotebook,
-      createNoteInNotebook,
-      sidebarCollapsed,
-      selectView,
-      handleCollapseSidebar: toggleSidebar,
-      closeOutline,
-      query,
-      totalNotes,
-      toggleViewLayout,
-      emptyTrash,
-    },
+    cardGridScrollPositionRef,
+    kanbanReturnRef,
+    realtimeRefreshTimerRef,
+    pendingRealtimeRefreshRef,
+    persistRef,
+    mobile,
   });
   return (
     <WorkspaceLayout
@@ -1139,29 +638,11 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
       trashActions={trashActions}
       collectionActions={collectionActions}
       splitActions={splitActions}
-      navigation={{
-        selectView,
-        openTasks,
-        openKanban,
-        openMemos,
-        openKanbanNote,
-        selectNotebook,
-        handleQueryDraftChange,
-        submitQuery,
-      }}
-      commands={{ logout, command, openReplaceInCurrentNote }}
-      searchActions={{
-        closeCommandMenu,
-        handleSearchInCurrentNote,
-        handleSearchGlobal,
-        handleClearInNoteSearch,
-      }}
-      wikiActions={{
-        handleNavigateWikiLinkPrimary,
-        handleNavigateWikiLinkSplit,
-        handleCreateAndLinkNote,
-      }}
-      taskActions={{ selectTask, handleToggleTask, handleTaskNavigationMissing }}
+      navigation={navigation}
+      commands={commands}
+      searchActions={searchActions}
+      wikiActions={wikiActions}
+      taskActions={taskActions}
       uiActions={uiActions}
       saveQueue={saveQueue}
       exportState={exportState}

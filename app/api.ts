@@ -53,6 +53,9 @@ async function request<T>(path: string, init: RequestInit = {}) {
       payload ?? undefined,
     );
   }
+  if (payload === null) {
+    throw new ApiError(response.status, "INVALID_RESPONSE", "服务器返回了无效响应");
+  }
   return payload as T;
 }
 

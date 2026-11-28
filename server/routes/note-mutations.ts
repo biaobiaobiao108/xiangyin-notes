@@ -36,9 +36,9 @@ export function syncNoteTasks(
   const tasks = extractMarkdownTasks(contentMarkdown, parsedTokens);
   const existingTasks = database
     .query(
-      "SELECT notebook_id, ordinal, depth, text, done FROM note_tasks WHERE note_id = ? ORDER BY ordinal",
+      "SELECT notebook_id, ordinal, depth, text, done FROM note_tasks WHERE note_id = ? AND user_id = ? ORDER BY ordinal",
     )
-    .all(noteId) as Array<{
+    .all(noteId, userId) as Array<{
     notebook_id: string;
     ordinal: number;
     depth: number;
@@ -61,15 +61,15 @@ export function syncNoteTasks(
     return;
   const oldCounts = database
     .query(
-      "SELECT notebook_id, done, COUNT(*) AS task_count FROM note_tasks WHERE note_id = ? GROUP BY notebook_id, done",
+      "SELECT notebook_id, done, COUNT(*) AS task_count FROM note_tasks WHERE note_id = ? AND user_id = ? GROUP BY notebook_id, done",
     )
-    .all(noteId) as Array<{ notebook_id: string; done: number; task_count: number }>;
+    .all(noteId, userId) as Array<{ notebook_id: string; done: number; task_count: number }>;
   for (const oldCount of oldCounts)
     addDelta(oldCount.notebook_id, oldCount.done, -oldCount.task_count);
 
   for (const task of tasks) addDelta(notebookId, task.completed ? 1 : 0, 1);
 
-  database.query("DELETE FROM note_tasks WHERE note_id = ?").run(noteId);
+  database.query("DELETE FROM note_tasks WHERE note_id = ? AND user_id = ?").run(noteId, userId);
   const updateTaskCount = database.query(
     "INSERT INTO note_task_counts (user_id, notebook_id, done, task_count) VALUES (?, ?, ?, ?) ON CONFLICT(user_id, notebook_id, done) DO UPDATE SET task_count = excluded.task_count",
   );
@@ -234,16 +234,18 @@ export function updateNote(
   isFavorite: number,
   deletedAt: number | null,
 ) {
-  return database.transaction(() =>
-    updateNoteInTransaction(
-      database,
-      current,
-      userId,
-      title,
-      contentMarkdown,
-      notebookId,
-      isFavorite,
-      deletedAt,
-    ),
-  )();
+  return database
+    .transaction(() =>
+      updateNoteInTransaction(
+        database,
+        current,
+        userId,
+        title,
+        contentMarkdown,
+        notebookId,
+        isFavorite,
+        deletedAt,
+      ),
+    )
+    .immediate();
 }

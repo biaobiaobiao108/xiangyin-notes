@@ -1,6 +1,7 @@
 import { constants } from "node:fs";
 import { copyFile } from "node:fs/promises";
 import { extname } from "node:path";
+import { SQLiteError } from "bun:sqlite";
 import {
   first,
   getNote,
@@ -193,23 +194,35 @@ export function handleMemosRoute(
         const createdAt = validateMemoCreatedAtPayload(payload.createdAt);
         if (createdAt === null) return jsonError(400, "INVALID_CREATED_AT", "创建时间无效");
         const database = ctx.options.database;
-        const result = database
-          .transaction(() => {
-            const existing = getMemo(database, user.id, memoId);
-            if (
-              existing &&
-              existing.version === 1 &&
-              existing.content_markdown === payload.contentMarkdown &&
-              (payload.createdAt === undefined || existing.created_at === createdAt)
-            )
-              return { kind: "replayed" as const, memo: existing };
-            if (existing) return { kind: "conflict" as const };
-            if (memoHasMissingNewAssets(database, user.id, payload.contentMarkdown as string))
-              return { kind: "invalid-asset" as const };
-            createMemo(database, user.id, payload.contentMarkdown as string, memoId, createdAt);
-            return { kind: "created" as const };
-          })
-          .immediate();
+        let result:
+          | { kind: "replayed"; memo: NonNullable<ReturnType<typeof getMemo>> }
+          | { kind: "conflict" }
+          | { kind: "invalid-asset" }
+          | { kind: "created" };
+        try {
+          result = database
+            .transaction(() => {
+              const existing = getMemo(database, user.id, memoId);
+              if (
+                existing &&
+                existing.version === 1 &&
+                existing.content_markdown === payload.contentMarkdown &&
+                (payload.createdAt === undefined || existing.created_at === createdAt)
+              )
+                return { kind: "replayed" as const, memo: existing };
+              if (existing) return { kind: "conflict" as const };
+              if (memoHasMissingNewAssets(database, user.id, payload.contentMarkdown as string))
+                return { kind: "invalid-asset" as const };
+              createMemo(database, user.id, payload.contentMarkdown as string, memoId, createdAt);
+              return { kind: "created" as const };
+            })
+            .immediate();
+        } catch (error) {
+          if (error instanceof SQLiteError && error.code === "SQLITE_CONSTRAINT_PRIMARYKEY") {
+            return jsonError(409, "MEMO_EXISTS", "指定 ID 的随记已存在");
+          }
+          throw error;
+        }
         if (result.kind === "replayed") return json({ memo: memoFromRow(result.memo) }, 200);
         if (result.kind === "conflict")
           return jsonError(409, "MEMO_EXISTS", "指定 ID 的随记已存在");

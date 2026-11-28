@@ -168,6 +168,7 @@ export function handleWorkspaceKeyDown(event: KeyboardEvent, ctx: WorkspaceKeybo
 
   if (event.defaultPrevented) return;
   const isMod = event.ctrlKey || event.metaKey;
+  if (hasModalOpen) return;
 
   if (matchesCommandMenuShortcut(event)) {
     event.preventDefault();
@@ -175,13 +176,7 @@ export function handleWorkspaceKeyDown(event: KeyboardEvent, ctx: WorkspaceKeybo
   } else if (isMod && (event.key === "k" || event.key === "K")) {
     event.preventDefault();
     openCommandMenu("");
-  } else if (
-    isMod &&
-    matchesShortcutLetter(event, "f") &&
-    !event.shiftKey &&
-    !event.altKey &&
-    !hasModalOpen
-  ) {
+  } else if (isMod && matchesShortcutLetter(event, "f") && !event.shiftKey && !event.altKey) {
     event.preventDefault();
     openReplace?.();
   } else if (isMod && event.key === "\\") {

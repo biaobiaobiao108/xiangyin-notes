@@ -568,6 +568,7 @@ export function useNoteSaveQueue(options: UseNoteSaveQueueOptions) {
             return note.version;
           }
           const rebased = { ...draft, version: note.version, contentMarkdown };
+          unconfirmedSavesRef.current.delete(id);
           pendingSavesRef.current.set(id, rebased);
           writeDraftRecovery(userId, rebased);
           next = { ...note, ...rebased };
