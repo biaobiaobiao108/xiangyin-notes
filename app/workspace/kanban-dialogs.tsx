@@ -187,17 +187,13 @@ export function MoveKanbanCardSheet({
         return;
       }
       if (event.key !== "Tab") return;
-      const buttons =
-        sheetRef.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)");
-      const firstButton = buttons?.[0];
-      const lastButton = buttons?.[buttons.length - 1];
-      if (event.shiftKey && document.activeElement === firstButton) {
-        event.preventDefault();
-        lastButton?.focus();
-      } else if (!event.shiftKey && document.activeElement === lastButton) {
-        event.preventDefault();
-        firstButton?.focus();
-      }
+      const buttons = Array.from(
+        sheetRef.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [],
+      );
+      const target = getDialogTabTarget(buttons, document.activeElement, event.shiftKey);
+      if (!target) return;
+      event.preventDefault();
+      target.focus();
     };
     window.addEventListener("keydown", handleKeyDown, true);
     return () => window.removeEventListener("keydown", handleKeyDown, true);

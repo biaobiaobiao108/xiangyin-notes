@@ -17,6 +17,17 @@ export const sessionScenario = {
     await page.getByRole("complementary", { name: "主导航" }).waitFor();
     await auditAccessibility(page, "工作区");
 
+    stage("命令菜单键盘关闭");
+    await page.keyboard.press("ControlOrMeta+k");
+    const commandDialog = 'dialog[aria-labelledby="command-menu-title"]';
+    await page.locator(commandDialog).waitFor();
+    await auditAccessibility(page, "命令菜单");
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(
+      (selector) => !document.querySelector(selector)?.hasAttribute("open"),
+      commandDialog,
+    );
+
     stage("刷新已登录工作区");
     await page.reload();
     await page.getByRole("complementary", { name: "主导航" }).waitFor();

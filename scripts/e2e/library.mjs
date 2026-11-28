@@ -66,6 +66,14 @@ export const libraryScenario = {
     await doingColumn.locator(`[data-kanban-note-id="${kanbanNoteId}"]`).waitFor();
     await auditAccessibility(page, "看板页面");
 
+    const addExistingTrigger = page.getByRole("button", { name: "添加现有笔记到收集箱" });
+    await addExistingTrigger.click();
+    const addExistingDialog = '[role="dialog"][aria-labelledby="kanban-add-note-title"]';
+    await page.locator(addExistingDialog).waitFor();
+    await auditAccessibility(page, "看板添加笔记弹窗");
+    await page.keyboard.press("Escape");
+    await page.locator(addExistingDialog).waitFor({ state: "detached" });
+
     stage("任务面板勾选与编辑器联动");
     await createNote(context, app, {
       title: "E2E 任务测试笔记",

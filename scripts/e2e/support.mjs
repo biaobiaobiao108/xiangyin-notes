@@ -85,19 +85,17 @@ export async function auditAccessibility(page, label) {
     const result = await globalThis.axe.run(document, {
       runOnly: {
         type: "tag",
-        values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"],
+        values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"],
       },
     });
-    return result.violations
-      .filter((violation) => violation.impact === "critical" || violation.impact === "serious")
-      .map((violation) => ({
-        id: violation.id,
-        impact: violation.impact,
-        help: violation.help,
-        targets: violation.nodes.slice(0, 5).flatMap((node) => node.target),
-      }));
+    return result.violations.map((violation) => ({
+      id: violation.id,
+      impact: violation.impact,
+      help: violation.help,
+      targets: violation.nodes.slice(0, 5).flatMap((node) => node.target),
+    }));
   });
-  assert.deepEqual(violations, [], `${label} 存在 axe critical/serious 问题`);
+  assert.deepEqual(violations, [], `${label} 存在 axe WCAG 2.2 A/AA 问题`);
 }
 
 export function assertNoBrowserErrors(errors) {

@@ -27,7 +27,7 @@
 - 提交标题使用中文，并按 `feat:`、`fix:`、`docs:`、`test:`、`chore:` 或 `ci:` 分类。
 
 - 本地不需要构建 Docker 镜像；由 CI 负责。
-- 创建发布 Tag 前，必须创建并完成“Safari 发布验收”Issue；真实 macOS 和 iPhone Safari 均通过后才能发布。
+- 创建发布 Tag 前，必须创建并完成“Safari 发布验收”和“无障碍发布验收”Issue；真实 macOS 和 iPhone Safari，以及键盘、缩放和 VoiceOver 验收均通过后才能发布。
 
 ## 运行与部署
 

@@ -21,9 +21,15 @@ export const cardsScenario = {
     await page.locator(".app-shell.layout-cards .note-card-grid-panel").waitFor();
     await auditAccessibility(page, "卡片网格");
     await page.locator(`.note-card[data-note-id="${primary.id}"]`).click();
-    await page.getByRole("button", { name: "分屏显示" }).click();
-    await page.locator('[aria-labelledby="split-note-dialog-title"]').waitFor();
+    const splitTrigger = page.getByRole("button", { name: "分屏显示" });
+    await splitTrigger.click();
+    const splitDialog = '[aria-labelledby="split-note-dialog-title"]';
+    await page.locator(splitDialog).waitFor();
     await auditAccessibility(page, "分屏选择对话框");
+    await page.keyboard.press("Escape");
+    await page.locator(splitDialog).waitFor({ state: "detached" });
+    await splitTrigger.click();
+    await page.locator(splitDialog).waitFor();
     await page
       .locator(
         '[aria-labelledby="split-note-dialog-title"] [role="option"]:has-text("E2E 分屏副笔记")',

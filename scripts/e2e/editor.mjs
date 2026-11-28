@@ -58,6 +58,7 @@ export const editorScenario = {
     await page.keyboard.press("End");
     await page.keyboard.insertText(" 离线草稿内容");
     await page.getByRole("button", { name: "重试保存" }).waitFor();
+    await auditAccessibility(page, "离线保存状态");
     const recoverySave = page.waitForResponse(
       (response) =>
         new URL(response.url()).pathname === `/api/notes/${created.id}` &&
@@ -89,7 +90,15 @@ export const editorScenario = {
     });
     assert.equal(remoteUpdate.status(), 200);
     assert.equal((await conflictSave).status(), 409);
-    await page.getByRole("button", { name: "重新载入最新版本" }).click();
+    const conflictTrigger = page.getByRole("button", { name: "重新载入最新版本" });
+    await conflictTrigger.click();
+    const conflictDialog = 'dialog[aria-labelledby="confirm-dialog-title"]';
+    await page.locator(conflictDialog).waitFor();
+    await auditAccessibility(page, "版本冲突确认框");
+    await page.keyboard.press("Escape");
+    await page.locator(conflictDialog).waitFor({ state: "detached" });
+    await conflictTrigger.click();
+    await page.locator(conflictDialog).waitFor();
     const reloadNoteResponse = page.waitForResponse(
       (response) =>
         new URL(response.url()).pathname === `/api/notes/${created.id}` &&

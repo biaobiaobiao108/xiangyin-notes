@@ -6,6 +6,7 @@ import { editorScenario } from "./e2e/editor.mjs";
 import { libraryScenario } from "./e2e/library.mjs";
 import { mobileScenario } from "./e2e/mobile.mjs";
 import { sessionScenario } from "./e2e/session.mjs";
+import { statesScenario } from "./e2e/states.mjs";
 import { assertNoBrowserErrors, createScenarioContext } from "./e2e/support.mjs";
 
 const playwright = await loadPlaywright();
@@ -16,7 +17,14 @@ if (!browserType || typeof browserType.launch !== "function") {
   throw new Error(`不支持的 BROWSER_ENGINE: ${browserEngine}（仅支持 chromium / webkit）`);
 }
 
-const scenarios = [sessionScenario, editorScenario, libraryScenario, cardsScenario, mobileScenario];
+const scenarios = [
+  sessionScenario,
+  statesScenario,
+  editorScenario,
+  libraryScenario,
+  cardsScenario,
+  mobileScenario,
+];
 const app = await startApp({ clientRoot: resolve(process.argv[2] ?? "dist/client") });
 const browserChannel = process.env.BROWSER_CHANNEL?.trim();
 const browser = await browserType.launch(browserChannel ? { channel: browserChannel } : {});
