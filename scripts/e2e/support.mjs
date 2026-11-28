@@ -13,6 +13,13 @@ function expectedConsoleError(text) {
   return text.includes("status of 401 (Unauthorized)");
 }
 
+function isFetchCancelledByNavigation(error) {
+  const message = error instanceof Error ? error.message : String(error);
+  // WebKit 把所有 outgoing-document fetch 取消都上报成 pageerror，即使 Promise
+  // 已被业务代码 catch；等上游 WebKit 329152 修复后可以删除这里的兼容。
+  return message.includes("/api/") && message.endsWith("due to access control checks.");
+}
+
 export async function createScenarioContext(browser, options = {}) {
   const context = await browser.newContext({
     viewport: options.viewport ?? { width: 1440, height: 900 },
@@ -24,7 +31,19 @@ export async function createScenarioContext(browser, options = {}) {
 
   const errors = { page: [], console: [], http: [] };
   const page = await context.newPage();
-  page.on("pageerror", (error) => errors.page.push(String(error)));
+  let navigationInProgress = false;
+  page.on("request", (request) => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
+      navigationInProgress = true;
+    }
+  });
+  page.on("load", () => {
+    navigationInProgress = false;
+  });
+  page.on("pageerror", (error) => {
+    if (navigationInProgress && isFetchCancelledByNavigation(error)) return;
+    errors.page.push(String(error));
+  });
   page.on("console", (message) => {
     if (
       message.type() === "error" &&
