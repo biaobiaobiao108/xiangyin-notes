@@ -274,7 +274,7 @@ bun run start
 
 访问 `http://127.0.0.1:3000/app`。修改项目并进行开发时，可以运行 `bun run dev`。
 
-发布前除真实 Safari 桌面、移动端、长内容和保存冲突检查外，还要完成 [无障碍验收清单](docs/无障碍验收清单.md) 中的键盘、焦点、缩放和 VoiceOver 检查。浏览器 E2E 已覆盖核心流程的 axe WCAG 2.2 A/AA 规则和关键弹窗 `Escape` 路径；看板部分焦点循环另有单元测试，原生 `<dialog>` 的完整焦点顺序仍由真实浏览器验收确认。自动化结果不构成全站 WCAG 合规声明，真实辅助技术验收仍是发布门槛。
+发布前除真实 Safari 桌面、移动端、长内容和保存冲突检查外，还要完成 [无障碍验收清单](docs/无障碍验收清单.md) 中的键盘、焦点、缩放和 VoiceOver 检查。看板部分焦点循环另有单元测试，原生 `<dialog>` 的完整焦点顺序仍由真实浏览器验收确认。验收结果不构成全站 WCAG 合规声明，真实辅助技术验收是发布门槛。
 
 ### 数据库初始化与升级
 
@@ -367,7 +367,7 @@ macOS 上把 `Ctrl` 换成 `⌘`，把 `Alt` 换成 `⌥`。
 
 象映笔记使用 Bun、TypeScript、React、Bun Server 和 SQLite 构建。开发时运行 `bun run dev`，类型检查、测试和构建命令分别是 `bun run typecheck`、`bun test` 和 `bun run build`；`bun run css:budget` 检查样式总量预算，内容性能基准使用 `bun run bench:content`。
 
-生产构建完成后，可使用全局 Playwright 1.64.1 和 Chromium 运行 `bun run bench:browser`，或运行 `bun run e2e` 执行核心路径浏览器回归测试（CI 会自动安装 Chromium 并执行）。如果 Playwright 安装在其他位置，可用 `PLAYWRIGHT_MODULE` 指定其 `index.mjs` 的绝对路径。
+生产构建完成后，可使用全局 Playwright 1.64.1 和 Chromium 运行 `bun run bench:browser` 进行浏览器性能基准。如果 Playwright 安装在其他位置，可用 `PLAYWRIGHT_MODULE` 指定其 `index.mjs` 的绝对路径。
 
 本项目采用 [MIT License](LICENSE) 开源。
 

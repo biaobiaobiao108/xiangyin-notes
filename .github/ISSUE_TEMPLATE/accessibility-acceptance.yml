@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        请按照 `docs/无障碍验收清单.md` 执行。自动化 axe 和键盘 E2E 不能代替真实 macOS Safari、iPhone Safari 和 VoiceOver 人工验收。所有必选项通过后才能创建发布 Tag。
+        请按照 `docs/无障碍验收清单.md` 执行。自动化检查不能代替真实 macOS Safari、iPhone Safari 和 VoiceOver 人工验收。所有必选项通过后才能创建发布 Tag。
 
   - type: input
     id: commit
@@ -34,9 +34,9 @@ body:
   - type: textarea
     id: automated
     attributes:
-      label: 自动化验收结果
-      description: 记录 Edge/Chromium、WebKit、axe WCAG 2.2 AA 和焦点/键盘 E2E 结果。
-      placeholder: 全部通过，或列出失败场景与命令。
+      label: 自动化与人工检查结果
+      description: 记录代码检查、单元测试结果，以及真实浏览器中的 axe WCAG 2.2 AA 与焦点/键盘检查结果。
+      placeholder: 全部通过，或列出失败项与复现步骤。
     validations:
       required: true
 
@@ -45,7 +45,7 @@ body:
     attributes:
       label: 必须通过的验收项
       options:
-        - label: 自动化覆盖核心流程，axe WCAG 2.2 A/AA violations 为 0，弹窗 Escape 路径通过，已记录键盘/焦点自动化覆盖边界
+        - label: 代码检查与单元测试通过；真实浏览器中 axe WCAG 2.2 A/AA violations 为 0，弹窗 Escape 与键盘/焦点路径通过
           required: true
         - label: macOS Safari + VoiceOver 的地标、表单、编辑器、弹窗和 live region 通过
           required: true

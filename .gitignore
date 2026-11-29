@@ -13,4 +13,3 @@ data
 *.sqlite
 *.sqlite-*
 *.log
-test-results

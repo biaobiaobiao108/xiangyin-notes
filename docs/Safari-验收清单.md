@@ -2,7 +2,7 @@
 
 本清单用于发布前在真实 Safari 中复查主要写作流程、移动布局和保存保护。每次记录 Safari 与系统版本、设备型号、屏幕尺寸、应用 commit，以及通过或失败的项目；失败时附截图和复现步骤。
 
-每次发布前请在 GitHub 使用“Safari 发布验收”Issue 模板归档结果。必须等该 Issue 的全部必选项目通过后，才能创建发布 Tag；不要用桌面窗口缩窄、Playwright WebKit 或模拟器代替真实 iPhone Safari。
+每次发布前请在 GitHub 使用“Safari 发布验收”Issue 模板归档结果。必须等该 Issue 的全部必选项目通过后，才能创建发布 Tag；不要用桌面窗口缩窄或模拟器代替真实 iPhone Safari。
 
 ## 准备独立测试数据
 
