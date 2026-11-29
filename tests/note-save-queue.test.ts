@@ -3,9 +3,11 @@ import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ApiError, api } from "../app/api";
+import { NoteSaveEngine } from "../app/services/note-save-engine";
 import { useNoteSaveQueue } from "../app/workspace/use-note-save-queue";
 import { latestSelectedNoteSnapshot } from "../app/workspace/selected-note-sync";
 import { toNoteSummary } from "../app/workspace/helpers";
+import { noteMatchesDraft } from "../app/workspace/draft-recovery";
 import type { Note, NoteSummary, TaskSummary } from "../shared/types";
 
 const original: Note = {
@@ -24,7 +26,7 @@ const original: Note = {
   updatedAt: 1,
 };
 
-let queue: ReturnType<typeof useNoteSaveQueue>;
+let queue: NoteSaveEngine;
 let selectedRef: { current: Note | null };
 let notesRef: { current: NoteSummary[] };
 let splitSelectedRef: { current: Note | null };
@@ -55,42 +57,89 @@ beforeEach(() => {
     return { note: toNoteSummary(stored) };
   });
   get = spyOn(api, "getNote").mockImplementation(async () => ({ note: { ...stored } }));
-  // Server rendering supplies real React hooks without a DOM; these tests drive
-  // the queue directly and clean up its timers instead of mounting UI effects.
-  renderToString(
-    createElement(
-      QueryClientProvider,
-      { client: queryClient },
-      createElement(function Harness() {
-        queue = useNoteSaveQueue({
-          userId: "owner",
-          selectedRef,
-          notesRef,
-          activeNoteIdRef: { current: original.id },
-          trashOperationsRef: { current: new Set() },
-          flushEditorDraftRef: { current: () => undefined },
-          replaceList: (notes) => {
-            notesRef.current = notes;
-          },
-          setSelectedNote: () => {},
-          setToast: () => {},
-          splitSelectedRef,
-          splitNoteIdRef,
-        });
-        return null;
-      }),
-    ),
-  );
+  const activeNoteIdRef = { current: original.id };
+  queue = new NoteSaveEngine({
+    userId: "owner",
+    api,
+    storage: {
+      listMissing: () => [],
+      write: () => undefined,
+      clear: () => undefined,
+      rememberMissing: () => undefined,
+      matchesDraft: noteMatchesDraft,
+    },
+    host: {
+      getSelectedNote: () => selectedRef.current,
+      setSelectedNote: (note) => {
+        selectedRef.current = note;
+      },
+      getActiveNoteId: () => activeNoteIdRef.current,
+      getNoteOpening: () => null,
+      getNotes: () => notesRef.current,
+      replaceList: (notes) => {
+        notesRef.current = notes;
+      },
+      getTrashOperations: () => new Set(),
+      flushEditorDraft: () => undefined,
+      setToast: () => undefined,
+      getSplitSelectedNote: () => splitSelectedRef.current,
+      setSplitSelectedNote: (note) => {
+        splitSelectedRef.current = note;
+      },
+      getSplitNoteId: () => splitNoteIdRef.current,
+      getSplitNoteOpening: () => null,
+    },
+  });
 });
 
 afterEach(() => {
-  for (const id of new Set([original.id, ...queue.pendingSavesRef.current.keys()]))
+  for (const id of new Set([original.id, ...queue.pendingSaves.keys()]))
     queue.clearPendingForNote(id);
+  queue.dispose();
   update.mockRestore();
   get.mockRestore();
 });
 
 describe("favorite operations and the save queue", () => {
+  test("publishes saving before the request and saved after the local snapshots update", async () => {
+    const events: Array<{ state: string; requests: number; selectedVersion: number }> = [];
+    queue.subscribe(() => {
+      events.push({
+        state: queue.getSnapshot().saveState,
+        requests: update.mock.calls.length,
+        selectedVersion: selectedRef.current?.version ?? 0,
+      });
+    });
+
+    queue.persist({ ...original, contentMarkdown: "事件顺序" }, ["contentMarkdown"]);
+    await queue.runSave(original.id);
+
+    const transitions = events.filter(
+      (event, index) => index === 0 || event.state !== events[index - 1]?.state,
+    );
+    expect(transitions).toEqual([
+      { state: "saving", requests: 0, selectedVersion: 1 },
+      { state: "saved", requests: 1, selectedVersion: 2 },
+    ]);
+  });
+
+  test("publishes missing only after the failed draft remains recoverable", async () => {
+    const missing = new ApiError(404, "NOTE_NOT_FOUND", "笔记不存在");
+    update.mockRejectedValueOnce(missing);
+    const states: string[] = [];
+    queue.subscribe(() => {
+      const state = queue.getSnapshot().saveState;
+      if (state !== states.at(-1)) states.push(state);
+    });
+
+    queue.persist({ ...original, contentMarkdown: "删除后的草稿" }, ["contentMarkdown"]);
+    await expect(queue.runSave(original.id)).rejects.toBe(missing);
+
+    expect(states).toEqual(["saving", "missing"]);
+    expect(queue.pendingSaves.get(original.id)?.contentMarkdown).toBe("删除后的草稿");
+    expect(queue.hasUnsavedWork()).toBe(true);
+  });
+
   test("keeps the latest draft and stops remote retries when its note was permanently deleted", async () => {
     const missing = new ApiError(404, "NOTE_NOT_FOUND", "笔记不存在");
     update.mockRejectedValueOnce(missing);
@@ -101,7 +150,7 @@ describe("favorite operations and the save queue", () => {
     await queue.retryFailedSaves();
     await expect(queue.runSave(original.id)).rejects.toBe(missing);
     expect(update).toHaveBeenCalledTimes(1);
-    expect(queue.pendingSavesRef.current.get(original.id)?.contentMarkdown).toBe("更新的草稿");
+    expect(queue.pendingSaves.get(original.id)?.contentMarkdown).toBe("更新的草稿");
   });
 
   test("preserves a draft when a remote deletion overtakes its in-flight save response", async () => {
@@ -114,9 +163,7 @@ describe("favorite operations and the save queue", () => {
     queue.markNoteMissing(original.id, missing);
     response.resolve({ note: toNoteSummary({ ...draft, version: 2 }) });
     await expect(saving).rejects.toBe(missing);
-    expect(queue.pendingSavesRef.current.get(original.id)?.contentMarkdown).toBe(
-      draft.contentMarkdown,
-    );
+    expect(queue.pendingSaves.get(original.id)?.contentMarkdown).toBe(draft.contentMarkdown);
   });
 
   test("keeps a completed save when an older split load finishes afterwards", async () => {
@@ -126,7 +173,7 @@ describe("favorite operations and the save queue", () => {
     queue.persist(draft, ["contentMarkdown"]);
     await queue.runSave(original.id);
 
-    expect(queue.pendingSavesRef.current.has(original.id)).toBe(false);
+    expect(queue.pendingSaves.has(original.id)).toBe(false);
     const loaded = latestSelectedNoteSnapshot(original, splitSelectedRef.current);
     expect(loaded.contentMarkdown).toBe(draft.contentMarkdown);
     expect(loaded.version).toBe(2);
@@ -187,10 +234,8 @@ describe("favorite operations and the save queue", () => {
     );
     await queue.retryFailedSaves();
 
-    expect(queue.pendingSavesRef.current.get(original.id)?.contentMarkdown).toBe(
-      draft.contentMarkdown,
-    );
-    expect(queue.failedSavesRef.current.get(original.id)).toMatchObject({
+    expect(queue.pendingSaves.get(original.id)?.contentMarkdown).toBe(draft.contentMarkdown);
+    expect(queue.failedSaves.get(original.id)).toMatchObject({
       code: "VERSION_CONFLICT",
     });
   });
@@ -262,7 +307,7 @@ describe("favorite operations and the save queue", () => {
     });
 
     expect(stored.contentMarkdown).toBe("远端正文");
-    expect(queue.pendingSavesRef.current.get(original.id)?.contentMarkdown).toBe("本地草稿");
+    expect(queue.pendingSaves.get(original.id)?.contentMarkdown).toBe("本地草稿");
     expect(queue.hasUnsavedWork()).toBe(true);
   });
 });
@@ -321,12 +366,10 @@ describe("task toggles and the save queue", () => {
       stored = { ...original, version: 2, contentMarkdown: "原文\n\n- [x] 核对清单" };
       response.resolve({ note: stored });
       await expect(toggling).resolves.toBe(2);
-      expect(queue.failedSavesRef.current.get(task.noteId)).toMatchObject({
+      expect(queue.failedSaves.get(task.noteId)).toMatchObject({
         code: "VERSION_CONFLICT",
       });
-      expect(queue.pendingSavesRef.current.get(task.noteId)?.contentMarkdown).toBe(
-        draft.contentMarkdown,
-      );
+      expect(queue.pendingSaves.get(task.noteId)?.contentMarkdown).toBe(draft.contentMarkdown);
       expect(selectedRef.current).toBe(draft);
       expect(update).not.toHaveBeenCalled();
     } finally {
@@ -361,8 +404,8 @@ describe("deleting a notebook while editing notes", () => {
     await queue.deleteNotebookAndMoveNotes("work", 1, inbox);
 
     expect(stored.contentMarkdown).toBe("删除笔记本前的编辑");
-    expect(queue.pendingSavesRef.current.has(original.id)).toBe(false);
-    expect(queue.pendingSavesRef.current.get("note-2")?.contentMarkdown).toBe("其他草稿");
+    expect(queue.pendingSaves.has(original.id)).toBe(false);
+    expect(queue.pendingSaves.get("note-2")?.contentMarkdown).toBe("其他草稿");
     expect(update).toHaveBeenCalledTimes(1);
   });
 
@@ -371,7 +414,7 @@ describe("deleting a notebook while editing notes", () => {
     update.mockRejectedValueOnce(new Error("offline"));
 
     await expect(queue.deleteNotebookAndMoveNotes("work", 1, inbox)).rejects.toThrow("offline");
-    expect(queue.pendingSavesRef.current.get(original.id)?.contentMarkdown).toBe("不能丢失的草稿");
+    expect(queue.pendingSaves.get(original.id)?.contentMarkdown).toBe("不能丢失的草稿");
     expect(remove).not.toHaveBeenCalled();
   });
 
@@ -429,7 +472,7 @@ describe("deleting a notebook while editing notes", () => {
       movedNotes: [{ id: original.id, previousVersion: 2, version: 3 }],
     });
     await deleting;
-    expect(queue.pendingSavesRef.current.get(original.id)).toMatchObject({
+    expect(queue.pendingSaves.get(original.id)).toMatchObject({
       version: 1,
       contentMarkdown: "待保留草稿",
     });
@@ -537,7 +580,7 @@ describe("moving notes between notebooks", () => {
     await expect(queue.moveNoteToNotebook(original.id, "inbox")).rejects.toThrow("版本冲突");
     expect(selectedRef.current).toEqual(original);
     expect(notesRef.current).toEqual([toNoteSummary(original)]);
-    expect(queue.pendingSavesRef.current.size).toBe(0);
+    expect(queue.pendingSaves.size).toBe(0);
   });
 });
 
@@ -553,9 +596,7 @@ describe("offline draft protection and recovery retry", () => {
       queue.persist(draft, ["contentMarkdown"]);
       await expect(queue.runSave(original.id)).rejects.toThrow("网络已断开");
       expect(update).toHaveBeenCalledTimes(0);
-      expect(queue.pendingSavesRef.current.get(original.id)?.contentMarkdown).toBe(
-        "离线编辑的正文",
-      );
+      expect(queue.pendingSaves.get(original.id)?.contentMarkdown).toBe("离线编辑的正文");
 
       Object.defineProperty(globalThis, "navigator", {
         configurable: true,
