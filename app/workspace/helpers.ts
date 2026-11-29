@@ -22,6 +22,8 @@ import { ApiError } from "../api";
 import type { Note, NoteSummary, NoteView, Notebook } from "../../shared/types";
 import { extractTags } from "../../shared/tags";
 
+export { toNoteDraft, toNoteSummary, type NoteDraft } from "../services/note-save-model";
+
 export const navItems: Array<{ id: NoteView; label: string; icon: typeof Inbox }> = [
   { id: "inbox", label: "收件箱", icon: Inbox },
   { id: "all", label: "全部笔记", icon: FileText },
@@ -65,28 +67,6 @@ export type NotebookIconId = (typeof notebookIconOptions)[number]["id"];
 export function getNotebookIconComponent(iconId?: string) {
   const matched = notebookIconOptions.find((opt) => opt.id === iconId);
   return matched ? matched.icon : Folder;
-}
-
-export type NoteDraft = Pick<
-  Note,
-  "id" | "version" | "title" | "contentMarkdown" | "notebookId" | "isFavorite" | "deletedAt"
->;
-
-export function toNoteDraft(note: Note | NoteDraft): NoteDraft {
-  return {
-    id: note.id,
-    version: note.version,
-    title: note.title,
-    contentMarkdown: note.contentMarkdown,
-    notebookId: note.notebookId,
-    isFavorite: note.isFavorite,
-    deletedAt: note.deletedAt,
-  };
-}
-
-export function toNoteSummary(note: Note): NoteSummary {
-  const { contentMarkdown: _contentMarkdown, ...summary } = note;
-  return summary;
 }
 
 export function noteMetadataSnapshot(note: Note): Note {

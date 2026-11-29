@@ -1,7 +1,7 @@
 import { ApiError } from "../api";
 import type { Note, NoteSummary, Notebook, TaskSummary } from "../../shared/types";
 import { mergeTaskToggleIntoDraft } from "../../shared/tasks";
-import { errorMessage, toNoteDraft, toNoteSummary, type NoteDraft } from "../workspace/helpers";
+import { toNoteDraft, toNoteSummary, type NoteDraft } from "./note-save-model";
 
 const KEEPALIVE_BODY_MAX_BYTES = 48 * 1024;
 const ALL_SAVE_FIELDS = [
@@ -85,6 +85,10 @@ export function isMissingNoteError(reason: unknown): reason is ApiError {
 export function noteSaveFailureState(reason: unknown) {
   if (isMissingNoteError(reason)) return "missing";
   return reason instanceof ApiError && reason.code === "VERSION_CONFLICT" ? "conflict" : "error";
+}
+
+function saveErrorMessage(reason: unknown, fallback: string) {
+  return reason instanceof ApiError && reason.message ? reason.message : fallback;
 }
 
 export class NoteSaveEngine {
@@ -185,7 +189,7 @@ export class NoteSaveEngine {
           ? "原笔记已删除，可以将本地草稿另存为新笔记"
           : state === "conflict"
             ? "这篇笔记已在别处更新，请重新载入"
-            : errorMessage(reason, "保存失败，请检查网络后重试"),
+            : saveErrorMessage(reason, "保存失败，请检查网络后重试"),
       );
     }
   }

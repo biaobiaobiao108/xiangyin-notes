@@ -42,4 +42,98 @@ export default [
       "react-hooks/rules-of-hooks": "error",
     },
   },
+  {
+    files: ["app/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["../../server/*", "../../server/**"],
+              message: "前端代码不得依赖服务端实现。",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["app/services/**/*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["react", "react-dom", "react/*", "react-dom/*", "lucide-react"],
+              message: "服务层不得依赖 React 或界面组件。",
+            },
+            {
+              group: [
+                "../workspace/*",
+                "../editor/*",
+                "../memos/*",
+                "../image-export/*",
+                "../../server/*",
+              ],
+              message: "服务层不得反向依赖具体界面模块或服务端。",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["app/core/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["../workspace/*", "../editor/*", "../memos/*", "../image-export/*"],
+              message: "core 不得依赖具体界面模块。",
+            },
+            {
+              group: ["../../server/*"],
+              message: "前端代码不得依赖服务端实现。",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["shared/**/*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["../app/*", "../app/**", "../server/*", "../server/**"],
+              message: "shared 只能依赖共享代码或第三方库。",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["server/**/*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["../app/*", "../app/**"],
+              message: "服务端不得依赖前端代码。",
+            },
+          ],
+        },
+      ],
+    },
+  },
 ];
