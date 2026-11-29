@@ -1,52 +1,42 @@
-import { useCallback, useReducer, useRef, type SetStateAction } from "react";
-import {
-  initialWorkspaceDestinationState,
-  workspaceDestinationReducer,
-  type WorkspaceCollectionDestination,
-} from "./workspace-destinations";
+import { useRef } from "react";
+import { useWorkspaceUISlice } from "./workspace-ui-store";
 
 export function useWorkspacePanels() {
-  const [state, dispatch] = useReducer(
-    workspaceDestinationReducer,
-    initialWorkspaceDestinationState,
-  );
-  const setPanel = useCallback(
-    (destination: WorkspaceCollectionDestination, value: SetStateAction<boolean>) =>
-      dispatch({ type: "set-panel", destination, value }),
-    [],
-  );
-  const setTasksOpen = useCallback(
-    (value: SetStateAction<boolean>) => setPanel("tasks", value),
-    [setPanel],
-  );
-  const setKanbanOpen = useCallback(
-    (value: SetStateAction<boolean>) => setPanel("kanban", value),
-    [setPanel],
-  );
-  const setMemosOpen = useCallback(
-    (value: SetStateAction<boolean>) => setPanel("memos", value),
-    [setPanel],
-  );
-  const setMemoRefreshToken = useCallback(
-    (value: SetStateAction<number>) => dispatch({ type: "update-memo-refresh", value }),
-    [],
-  );
-  const setCardEditingNoteId = useCallback(
-    (value: SetStateAction<string | null>) => dispatch({ type: "set-card-editing", value }),
-    [],
-  );
+  const {
+    tasksOpen,
+    kanbanOpen,
+    memosOpen,
+    memoRefreshToken,
+    cardEditingNoteId,
+    setTasksOpen,
+    setKanbanOpen,
+    setMemosOpen,
+    setMemoRefreshToken,
+    setCardEditingNoteId,
+  } = useWorkspaceUISlice((state) => ({
+    tasksOpen: state.destination === "tasks",
+    kanbanOpen: state.destination === "kanban",
+    memosOpen: state.destination === "memos",
+    memoRefreshToken: state.memoRefreshToken,
+    cardEditingNoteId: state.cardEditingNoteId,
+    setTasksOpen: state.setTasksOpen,
+    setKanbanOpen: state.setKanbanOpen,
+    setMemosOpen: state.setMemosOpen,
+    setMemoRefreshToken: state.setMemoRefreshToken,
+    setCardEditingNoteId: state.setCardEditingNoteId,
+  }));
   const mobileEditorVisitedRef = useRef(false);
 
   return {
-    tasksOpen: state.destination === "tasks",
+    tasksOpen,
     setTasksOpen,
-    kanbanOpen: state.destination === "kanban",
+    kanbanOpen,
     setKanbanOpen,
-    memosOpen: state.destination === "memos",
+    memosOpen,
     setMemosOpen,
-    memoRefreshToken: state.memoRefreshToken,
+    memoRefreshToken,
     setMemoRefreshToken,
-    cardEditingNoteId: state.cardEditingNoteId,
+    cardEditingNoteId,
     setCardEditingNoteId,
     mobileEditorVisitedRef,
   };

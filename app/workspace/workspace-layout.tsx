@@ -55,10 +55,7 @@ export type WorkspaceLayoutInput = {
   currentUserKey: string;
   handleUnauthorized: () => void;
   mobile: ReturnType<typeof useMobileNavigation>;
-  panels: ReturnType<typeof useWorkspacePanels>;
-  preferences: ReturnType<typeof useWorkspacePreferences>;
   themePreference: ThemePreference;
-  searchState: ReturnType<typeof useWorkspaceSearchState>;
   collection: ReturnType<typeof useWorkspaceCollectionState>;
   taskData: ReturnType<typeof useWorkspaceTaskData>;
   kanbanData: ReturnType<typeof useWorkspaceKanbanData>;
@@ -124,10 +121,7 @@ export function WorkspaceLayout({
   currentUserKey,
   handleUnauthorized,
   mobile,
-  panels,
-  preferences,
   themePreference,
-  searchState,
   collection,
   taskData,
   kanbanData,
@@ -162,6 +156,9 @@ export function WorkspaceLayout({
   splitMarkdownDirtyNoteRef,
   trashOperationsRef,
 }: WorkspaceLayoutInput) {
+  const panels = useWorkspacePanels();
+  const preferences = useWorkspacePreferences();
+  const searchState = useWorkspaceSearchState();
   const { isMobileViewport, mobilePage } = mobile;
   const { tasksOpen, kanbanOpen, memosOpen, memoRefreshToken, cardEditingNoteId } = panels;
   const { sidebarCollapsed, toggleSidebar, focusMode, typewriterMode, viewLayout } = preferences;

@@ -1,22 +1,36 @@
-import { useCallback, useRef, useState } from "react";
+import { useRef } from "react";
+import { useWorkspaceUISlice } from "./workspace-ui-store";
 
 export type WorkspaceResultSearch = { id: string; query: string; token: number } | null;
 
 export function useWorkspaceSearchState() {
   const searchRef = useRef<HTMLInputElement>(null);
-  const [commandOpen, setCommandOpen] = useState(false);
-  const [commandInitialQuery, setCommandInitialQuery] = useState("");
-  const [inNoteSearchQuery, setInNoteSearchQuery] = useState("");
-  const [resultSearch, setResultSearch] = useState<WorkspaceResultSearch>(null);
   const resultSearchTokenRef = useRef(0);
-  const [replaceRequest, setReplaceRequest] = useState<{
-    noteId: string;
-    token: number;
-    query: string;
-  } | null>(null);
-  const handleReplaceRequestHandled = useCallback((token: number) => {
-    setReplaceRequest((current) => (current?.token === token ? null : current));
-  }, []);
+  const {
+    commandOpen,
+    commandInitialQuery,
+    inNoteSearchQuery,
+    resultSearch,
+    replaceRequest,
+    setCommandOpen,
+    setCommandInitialQuery,
+    setInNoteSearchQuery,
+    setResultSearch,
+    setReplaceRequest,
+    handleReplaceRequestHandled,
+  } = useWorkspaceUISlice((state) => ({
+    commandOpen: state.commandOpen,
+    commandInitialQuery: state.commandInitialQuery,
+    inNoteSearchQuery: state.inNoteSearchQuery,
+    resultSearch: state.resultSearch,
+    replaceRequest: state.replaceRequest,
+    setCommandOpen: state.setCommandOpen,
+    setCommandInitialQuery: state.setCommandInitialQuery,
+    setInNoteSearchQuery: state.setInNoteSearchQuery,
+    setResultSearch: state.setResultSearch,
+    setReplaceRequest: state.setReplaceRequest,
+    handleReplaceRequestHandled: state.handleReplaceRequestHandled,
+  }));
 
   return {
     searchRef,

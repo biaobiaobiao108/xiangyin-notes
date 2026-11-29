@@ -23,6 +23,7 @@ import { useWorkspaceEditorState } from "./workspace/use-workspace-editor-state"
 import { useWorkspaceSearchState } from "./workspace/use-workspace-search-state";
 import { useWorkspacePersistence } from "./workspace/use-workspace-persistence";
 import { useWorkspaceRuntime } from "./workspace/use-workspace-runtime";
+import { WorkspaceUIStoreProvider } from "./workspace/workspace-ui-store";
 
 export type { ViewLayout } from "./workspace/use-workspace-preferences";
 
@@ -56,6 +57,14 @@ type WorkspaceContentProps = {
 };
 
 function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentProps) {
+  return (
+    <WorkspaceUIStoreProvider>
+      <WorkspaceContentBody ready={ready} user={user} handleUnauthorized={handleUnauthorized} />
+    </WorkspaceUIStoreProvider>
+  );
+}
+
+function WorkspaceContentBody({ ready, user, handleUnauthorized }: WorkspaceContentProps) {
   const navigate = useNavigate();
   const { openMenu: openWorkspaceMenu, menu: workspaceMenu } = useContextMenu();
   const dialogs = useWorkspaceDialogs();
@@ -191,10 +200,7 @@ function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentP
       currentUserKey={currentUserKey}
       handleUnauthorized={handleUnauthorized}
       mobile={mobile}
-      panels={panels}
-      preferences={preferences}
       themePreference={themePreference}
-      searchState={searchState}
       collection={collection}
       taskData={taskData}
       kanbanData={runtime.kanbanData}
