@@ -43,8 +43,6 @@ export function useWorkspaceCollectionState() {
     playListTransition();
   }, [playListTransition]);
 
-  const listRequestRef = useRef(0);
-  const listAbortRef = useRef<AbortController | null>(null);
   const nextNotesCursorRef = useRef<string | null>(null);
   const trashOperationsRef = useRef(new Set<string>());
   const [pendingTrashCount, setPendingTrashCount] = useState(0);
@@ -93,8 +91,6 @@ export function useWorkspaceCollectionState() {
     playListTransition,
     requestListTransition,
     playPendingListTransition,
-    listRequestRef,
-    listAbortRef,
     nextNotesCursorRef,
     trashOperationsRef,
     pendingTrashCount,

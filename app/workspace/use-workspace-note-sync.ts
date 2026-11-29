@@ -6,8 +6,10 @@ import {
   type MutableRefObject,
   type SetStateAction,
 } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import type { Note, NoteSummary, NoteView } from "../../shared/types";
 import { ApiError, api } from "../api";
+import { queryKeys } from "../core/query-keys";
 import type { ConfirmRequest } from "./dialogs";
 import { readMissingNoteDraft } from "./draft-recovery";
 import {
@@ -112,6 +114,7 @@ export function useWorkspaceNoteSync({
   notifyError,
   navigate,
 }: UseWorkspaceNoteSyncOptions) {
+  const queryClient = useQueryClient();
   const deepLinkActionsRef = useRef({
     invalidateCollections,
     markNoteMissing,
@@ -154,6 +157,7 @@ export function useWorkspaceNoteSync({
       .then(({ note }) => {
         if (controller.signal.aborted) return;
         deepLinkActionsRef.current.invalidateCollections();
+        if (userId) queryClient.setQueryData(queryKeys.notes.detail(userId, note.id), note);
         selectedRef.current = note;
         setSelectedNote(noteMetadataSnapshot(note));
         setView(note.deletedAt !== null ? "trash" : "all");
@@ -191,6 +195,7 @@ export function useWorkspaceNoteSync({
     userId,
     pendingLinkedNoteRef,
     pendingSavesRef,
+    queryClient,
     ready,
     selectedRef,
     setCardEditingNoteId,
@@ -218,6 +223,7 @@ export function useWorkspaceNoteSync({
         },
         onMissingWithDraft: markNoteMissing,
         onUpdated: (note, reloadEditor = true) => {
+          if (userId) queryClient.setQueryData(queryKeys.notes.detail(userId, noteId), note);
           setSelectedNote(noteMetadataSnapshot(note));
           replaceList(
             notesRef.current.map((n) => (n.id === noteId ? { ...n, ...toNoteSummary(note) } : n)),
@@ -247,6 +253,7 @@ export function useWorkspaceNoteSync({
       notifyError,
       notifyWarning,
       pendingSavesRef,
+      queryClient,
       removeFromList,
       replaceList,
       selectNote,
@@ -254,6 +261,7 @@ export function useWorkspaceNoteSync({
       setNoteReloadToken,
       setSaveState,
       setSelectedNote,
+      userId,
     ],
   );
 
@@ -275,6 +283,7 @@ export function useWorkspaceNoteSync({
         },
         onMissingWithDraft: markNoteMissing,
         onUpdated: (note, reloadEditor = true) => {
+          if (userId) queryClient.setQueryData(queryKeys.notes.detail(userId, noteId), note);
           setSplitSelectedNote(noteMetadataSnapshot(note));
           replaceList(
             notesRef.current.map((n) => (n.id === noteId ? { ...n, ...toNoteSummary(note) } : n)),
@@ -299,6 +308,7 @@ export function useWorkspaceNoteSync({
       notifyError,
       notifyWarning,
       pendingSavesRef,
+      queryClient,
       replaceList,
       setSplitNoteReloadToken,
       setSplitSaveState,
@@ -309,6 +319,7 @@ export function useWorkspaceNoteSync({
       splitNoteIdRef,
       splitNoteOpeningRef,
       splitSelectedRef,
+      userId,
     ],
   );
 
@@ -324,6 +335,7 @@ export function useWorkspaceNoteSync({
       const result = await api.getNote(current.id, { signal: controller.signal });
       if (requestId !== noteLoadRequestRef.current || selectedRef.current?.id !== result.note.id)
         return;
+      if (userId) queryClient.setQueryData(queryKeys.notes.detail(userId, current.id), result.note);
       clearPendingForNote(current.id);
       selectedRef.current = result.note;
       setSelectedNote(noteMetadataSnapshot(result.note));
@@ -338,6 +350,7 @@ export function useWorkspaceNoteSync({
     }
   }, [
     clearPendingForNote,
+    queryClient,
     noteAbortRef,
     noteLoadRequestRef,
     notifyError,
@@ -346,6 +359,7 @@ export function useWorkspaceNoteSync({
     setNoteReloadToken,
     setSaveState,
     setSelectedNote,
+    userId,
   ]);
 
   const requestConflictReload = useCallback(() => {

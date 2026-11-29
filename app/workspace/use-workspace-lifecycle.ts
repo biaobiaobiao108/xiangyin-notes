@@ -1,7 +1,6 @@
 import {
   useCallback,
   useEffect,
-  useRef,
   useState,
   type Dispatch,
   type MutableRefObject,
@@ -22,8 +21,6 @@ type WorkspaceLifecycleOptions = {
   mobilePage: MobilePage;
   isNoteLoading: boolean;
   selectedId: string | null;
-  deferredQuery: string;
-  loadNotes: () => Promise<void>;
   refreshNotebooks: () => Promise<void>;
   reloadNotes: () => void;
   flushDraftRecoveries: () => void;
@@ -44,8 +41,6 @@ type WorkspaceLifecycleOptions = {
   flushEditorDraftRef: MutableRefObject<() => void>;
   searchOriginRef: MutableRefObject<{ view: NoteView; notebookId?: string } | null>;
   mobileRestoreRef: MutableRefObject<(context: MobileListContext, page: MobilePage) => void>;
-  listRequestRef: MutableRefObject<number>;
-  listAbortRef: MutableRefObject<AbortController | null>;
   noteLoadRequestRef: MutableRefObject<number>;
   noteAbortRef: MutableRefObject<AbortController | null>;
   realtimeRefreshTimerRef: MutableRefObject<ReturnType<typeof setTimeout> | null>;
@@ -59,8 +54,6 @@ export function useWorkspaceLifecycle({
   mobilePage,
   isNoteLoading,
   selectedId,
-  deferredQuery,
-  loadNotes,
   refreshNotebooks,
   reloadNotes,
   flushDraftRecoveries,
@@ -81,8 +74,6 @@ export function useWorkspaceLifecycle({
   flushEditorDraftRef,
   searchOriginRef,
   mobileRestoreRef,
-  listRequestRef,
-  listAbortRef,
   noteLoadRequestRef,
   noteAbortRef,
   realtimeRefreshTimerRef,
@@ -95,12 +86,6 @@ export function useWorkspaceLifecycle({
 
   useEffect(() => registerDragOverGuard(), []);
   useEffect(() => subscribePwa(setPwaState), []);
-
-  useEffect(() => {
-    if (!ready) return;
-    void refreshNotebooks();
-    reloadNotes();
-  }, [ready, refreshNotebooks, reloadNotes]);
 
   const handleOffline = useCallback(() => {
     flushDraftRecoveries();
@@ -141,33 +126,14 @@ export function useWorkspaceLifecycle({
     if (focusMode || autoReadingMode) setOutlineOpen(false);
   }, [autoReadingMode, focusMode, setOutlineOpen]);
 
-  const prevDeferredQueryRef = useRef(deferredQuery);
-  useEffect(() => {
-    if (!ready) return;
-    const queryChanged = prevDeferredQueryRef.current !== deferredQuery;
-    prevDeferredQueryRef.current = deferredQuery;
-    if (queryChanged && deferredQuery !== "") {
-      const timer = setTimeout(() => void loadNotes(), 180);
-      return () => {
-        clearTimeout(timer);
-        listRequestRef.current += 1;
-      };
-    }
-    void loadNotes();
-    return () => {
-      listRequestRef.current += 1;
-    };
-  }, [deferredQuery, listRequestRef, loadNotes, ready]);
-
   useEffect(
     () => () => {
       navigationIntentRef.current += 1;
-      listAbortRef.current?.abort();
       noteLoadRequestRef.current += 1;
       noteAbortRef.current?.abort();
       if (realtimeRefreshTimerRef.current !== null) clearTimeout(realtimeRefreshTimerRef.current);
     },
-    [listAbortRef, navigationIntentRef, noteAbortRef, noteLoadRequestRef, realtimeRefreshTimerRef],
+    [navigationIntentRef, noteAbortRef, noteLoadRequestRef, realtimeRefreshTimerRef],
   );
 
   useEffect(() => {

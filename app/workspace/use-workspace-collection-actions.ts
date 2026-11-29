@@ -46,7 +46,6 @@ export type UseWorkspaceCollectionActionsOptions = {
   invalidateCollections: () => void;
   refreshNotebooks: () => Promise<void>;
   reloadNotes: () => void;
-  loadNotes: () => Promise<void>;
   refreshSelectedNoteFromRemote: (noteId: string) => Promise<void>;
   refreshSplitNoteFromRemote: (noteId: string) => Promise<void>;
   persist: (
@@ -105,7 +104,6 @@ export function useWorkspaceCollectionActions({
   invalidateCollections,
   refreshNotebooks,
   reloadNotes,
-  loadNotes,
   refreshSelectedNoteFromRemote,
   refreshSplitNoteFromRemote,
   persist,
@@ -183,17 +181,17 @@ export function useWorkspaceCollectionActions({
       setNotebooks((current) => current.filter((notebook) => notebook.id !== id));
       if (notebookId === id) setNotebookId(undefined);
       void refreshNotebooks();
-      void loadNotes();
+      reloadNotes();
       setEditingNotebook(undefined);
     },
     [
       deleteNotebookAndMoveNotes,
-      loadNotes,
       notebookId,
       notebooks,
       refreshNotebooks,
       refreshSelectedNoteFromRemote,
       refreshSplitNoteFromRemote,
+      reloadNotes,
       selectedRef,
       splitSelectedRef,
       setEditingNotebook,

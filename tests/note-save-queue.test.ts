@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { createElement } from "react";
 import { renderToString } from "react-dom/server";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ApiError, api } from "../app/api";
 import { useNoteSaveQueue } from "../app/workspace/use-note-save-queue";
 import { latestSelectedNoteSnapshot } from "../app/workspace/selected-note-sync";
@@ -31,6 +32,7 @@ let splitNoteIdRef: { current: string | null };
 let stored: Note;
 let update: ReturnType<typeof spyOn<typeof api, "updateNote">>;
 let get: ReturnType<typeof spyOn<typeof api, "getNote">>;
+let queryClient: QueryClient;
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -41,6 +43,7 @@ function deferred<T>() {
 }
 
 beforeEach(() => {
+  queryClient = new QueryClient();
   stored = { ...original };
   selectedRef = { current: { ...original } };
   notesRef = { current: [toNoteSummary(original)] };
@@ -55,24 +58,28 @@ beforeEach(() => {
   // Server rendering supplies real React hooks without a DOM; these tests drive
   // the queue directly and clean up its timers instead of mounting UI effects.
   renderToString(
-    createElement(function Harness() {
-      queue = useNoteSaveQueue({
-        userId: "owner",
-        selectedRef,
-        notesRef,
-        activeNoteIdRef: { current: original.id },
-        trashOperationsRef: { current: new Set() },
-        flushEditorDraftRef: { current: () => undefined },
-        replaceList: (notes) => {
-          notesRef.current = notes;
-        },
-        setSelectedNote: () => {},
-        setToast: () => {},
-        splitSelectedRef,
-        splitNoteIdRef,
-      });
-      return null;
-    }),
+    createElement(
+      QueryClientProvider,
+      { client: queryClient },
+      createElement(function Harness() {
+        queue = useNoteSaveQueue({
+          userId: "owner",
+          selectedRef,
+          notesRef,
+          activeNoteIdRef: { current: original.id },
+          trashOperationsRef: { current: new Set() },
+          flushEditorDraftRef: { current: () => undefined },
+          replaceList: (notes) => {
+            notesRef.current = notes;
+          },
+          setSelectedNote: () => {},
+          setToast: () => {},
+          splitSelectedRef,
+          splitNoteIdRef,
+        });
+        return null;
+      }),
+    ),
   );
 });
 
@@ -438,30 +445,34 @@ describe("split editor save queue integration", () => {
     let splitSaveState = "idle";
 
     renderToString(
-      createElement(function SplitHarness() {
-        splitQueue = useNoteSaveQueue({
-          userId: "owner",
-          selectedRef,
-          notesRef,
-          activeNoteIdRef: { current: original.id },
-          trashOperationsRef: { current: new Set() },
-          flushEditorDraftRef: { current: () => undefined },
-          replaceList: (notes) => {
-            notesRef.current = notes;
-          },
-          setSelectedNote: () => {},
-          setToast: () => {},
-          splitSelectedRef,
-          splitNoteIdRef: { current: splitNote.id },
-          setSplitSelectedNote: (note) => {
-            splitSelectedUpdated = note;
-          },
-          setSplitSaveState: (state) => {
-            splitSaveState = state;
-          },
-        });
-        return null;
-      }),
+      createElement(
+        QueryClientProvider,
+        { client: queryClient },
+        createElement(function SplitHarness() {
+          splitQueue = useNoteSaveQueue({
+            userId: "owner",
+            selectedRef,
+            notesRef,
+            activeNoteIdRef: { current: original.id },
+            trashOperationsRef: { current: new Set() },
+            flushEditorDraftRef: { current: () => undefined },
+            replaceList: (notes) => {
+              notesRef.current = notes;
+            },
+            setSelectedNote: () => {},
+            setToast: () => {},
+            splitSelectedRef,
+            splitNoteIdRef: { current: splitNote.id },
+            setSplitSelectedNote: (note) => {
+              splitSelectedUpdated = note;
+            },
+            setSplitSaveState: (state) => {
+              splitSaveState = state;
+            },
+          });
+          return null;
+        }),
+      ),
     );
 
     let splitStored = { ...splitNote };

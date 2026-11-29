@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type SetStateAction } from "react";
+import { useCallback, useMemo, useRef, useState, type SetStateAction } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Notebook } from "../../shared/types";
 import { api } from "../api";
@@ -23,7 +23,7 @@ export function useWorkspaceNotebookData({
   notifyError,
 }: UseWorkspaceNotebookDataOptions) {
   const queryClient = useQueryClient();
-  const key = queryKeys.notebooks(userId ?? "");
+  const key = useMemo(() => queryKeys.notebooks(userId ?? ""), [userId]);
   const query = useQuery({
     queryKey: key,
     queryFn: ({ signal }) => api.listNotebooks({ signal }).then((result) => result.notebooks),

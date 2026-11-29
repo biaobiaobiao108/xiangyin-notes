@@ -113,15 +113,11 @@ export function useWorkspaceRuntime({
     hasMoreNotes,
     setHasMoreNotes,
     notesReloadToken,
-    setNotesReloadToken,
     listTransitionToken,
     playListTransition,
     playPendingListTransition,
-    listRequestRef,
-    listAbortRef,
     nextNotesCursorRef,
     trashOperationsRef,
-    emptyingTrashRef,
     listScope,
     listScopeRef,
     clearNoteSelection,
@@ -188,12 +184,10 @@ export function useWorkspaceRuntime({
   });
 
   const invalidateCollections = useCallback(() => {
-    listRequestRef.current += 1;
     invalidateNotebookRequests();
-  }, [invalidateNotebookRequests, listRequestRef]);
+  }, [invalidateNotebookRequests]);
 
   const {
-    loadNotes,
     loadMoreNotes,
     isLoadingMore,
     reloadNotes,
@@ -201,19 +195,18 @@ export function useWorkspaceRuntime({
     loadedScope,
     failedScope,
   } = useWorkspaceNoteList({
+    userId,
     view,
     notebookId,
     deferredQuery,
     listScope,
     notebooks,
     notesReloadToken,
+    pendingTrashCount: collection.pendingTrashCount,
+    emptyingTrash: collection.emptyingTrash,
     pendingLinkedNoteRef,
     nextNotesCursorRef,
-    listRequestRef,
-    listAbortRef,
-    listScopeRef,
     trashOperationsRef,
-    emptyingTrashRef,
     selectedRef,
     selectedIdRef,
     isMissingDraft,
@@ -222,7 +215,6 @@ export function useWorkspaceRuntime({
     setHasMoreNotes,
     setTotalNotes,
     setSelectedId,
-    setNotesReloadToken,
     replaceList,
     pruneNoteSelectionTo,
     playPendingListTransition,
@@ -248,8 +240,6 @@ export function useWorkspaceRuntime({
     mobilePage,
     isNoteLoading,
     selectedId,
-    deferredQuery,
-    loadNotes,
     refreshNotebooks,
     reloadNotes,
     flushDraftRecoveries,
@@ -270,8 +260,6 @@ export function useWorkspaceRuntime({
     flushEditorDraftRef,
     searchOriginRef,
     mobileRestoreRef,
-    listRequestRef,
-    listAbortRef,
     noteLoadRequestRef,
     noteAbortRef,
     realtimeRefreshTimerRef,
@@ -490,7 +478,6 @@ export function useWorkspaceRuntime({
     listChanges,
     toggleViewLayout,
     invalidateCollections,
-    loadNotes,
     reloadNotes,
     navigationIntentRef,
     searchOriginRef,

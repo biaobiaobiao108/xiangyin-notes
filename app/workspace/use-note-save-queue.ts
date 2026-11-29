@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { ApiError, api } from "../api";
+import { queryKeys } from "../core/query-keys";
 import type { Note, NoteSummary, Notebook, TaskSummary } from "../../shared/types";
 import { mergeTaskToggleIntoDraft } from "../../shared/tasks";
 import {
@@ -93,6 +95,14 @@ export function useNoteSaveQueue(options: UseNoteSaveQueueOptions) {
   const [missingDraftNotes, setMissingDraftNotes] = useState<Note[]>(() =>
     listMissingDraftNotes(userId),
   );
+  const queryClient = useQueryClient();
+
+  const writeDetailCache = useCallback(
+    (note: Note) => {
+      if (userId) queryClient.setQueryData(queryKeys.notes.detail(userId, note.id), note);
+    },
+    [queryClient, userId],
+  );
 
   const refreshMissingDraftNotes = useCallback(() => {
     setMissingDraftNotes(listMissingDraftNotes(userId));
@@ -110,6 +120,7 @@ export function useNoteSaveQueue(options: UseNoteSaveQueueOptions) {
       if (activeNoteIdRef.current === noteId) setSaveState(state);
       if (splitSelectedRef?.current?.id === noteId) setSplitSaveState?.(state);
       if (state === "missing") {
+        if (userId) queryClient.removeQueries({ queryKey: queryKeys.notes.detail(userId, noteId) });
         const draft = pendingSavesRef.current.get(noteId);
         if (draft) {
           writeDraftRecovery(userId, draft);
@@ -130,6 +141,7 @@ export function useNoteSaveQueue(options: UseNoteSaveQueueOptions) {
     },
     [
       activeNoteIdRef,
+      queryClient,
       refreshMissingDraftNotes,
       setSplitSaveState,
       setToast,
@@ -246,6 +258,7 @@ export function useNoteSaveQueue(options: UseNoteSaveQueueOptions) {
             }
 
             failedSavesRef.current.delete(noteId);
+            writeDetailCache(next ?? savedNote);
             const nextSummary = next ? toNoteSummary(next) : undefined;
             replaceList(
               notesRef.current.map((note) =>
@@ -310,6 +323,7 @@ export function useNoteSaveQueue(options: UseNoteSaveQueueOptions) {
       replaceList,
       selectedRef,
       setSelectedNote,
+      writeDetailCache,
       recordSaveFailure,
       splitSelectedRef,
       splitNoteIdRef,
@@ -539,10 +553,12 @@ export function useNoteSaveQueue(options: UseNoteSaveQueueOptions) {
           if (selectedRef.current?.id === id && activeNoteIdRef.current === id) {
             selectedRef.current = applySummary(selectedRef.current);
             setSelectedNote(selectedRef.current);
+            writeDetailCache(selectedRef.current);
           }
           if (splitSelectedRef?.current?.id === id && splitNoteIdRef?.current === id) {
             splitSelectedRef.current = applySummary(splitSelectedRef.current);
             setSplitSelectedNote?.(splitSelectedRef.current);
+            writeDetailCache(splitSelectedRef.current);
           }
           replaceList(notesRef.current.map(applySummary));
         });
@@ -568,6 +584,7 @@ export function useNoteSaveQueue(options: UseNoteSaveQueueOptions) {
       splitNoteOpeningRef,
       splitSelectedRef,
       trashOperationsRef,
+      writeDetailCache,
     ],
   );
 
@@ -619,6 +636,7 @@ export function useNoteSaveQueue(options: UseNoteSaveQueueOptions) {
           next = { ...note, ...rebased };
         }
         const summary = toNoteSummary(next);
+        writeDetailCache(next);
         replaceList(
           notesRef.current.map((item) =>
             item.id === id && item.version < note.version ? { ...item, ...summary } : item,
@@ -671,6 +689,7 @@ export function useNoteSaveQueue(options: UseNoteSaveQueueOptions) {
       splitNoteOpeningRef,
       splitSelectedRef,
       userId,
+      writeDetailCache,
     ],
   );
 
@@ -717,6 +736,7 @@ export function useNoteSaveQueue(options: UseNoteSaveQueueOptions) {
           if (primary && activeNoteIdRef.current === move.id && matchesMove(primary)) {
             selectedRef.current = { ...primary, ...patch };
             setSelectedNote(selectedRef.current);
+            writeDetailCache(selectedRef.current);
           }
           const secondary = splitSelectedRef?.current;
           if (
@@ -727,6 +747,7 @@ export function useNoteSaveQueue(options: UseNoteSaveQueueOptions) {
           ) {
             splitSelectedRef.current = { ...secondary, ...patch };
             setSplitSelectedNote?.(splitSelectedRef.current);
+            writeDetailCache(splitSelectedRef.current);
           }
         }
       })();
@@ -749,6 +770,7 @@ export function useNoteSaveQueue(options: UseNoteSaveQueueOptions) {
       splitNoteIdRef,
       splitSelectedRef,
       userId,
+      writeDetailCache,
     ],
   );
 

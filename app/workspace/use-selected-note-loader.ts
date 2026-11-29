@@ -1,20 +1,12 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import type { Note } from "../../shared/types";
 import { ApiError, api } from "../api";
+import { queryKeys } from "../core/query-keys";
 import { clearMissingDraft, readOwnedNoteDraft, readMissingNoteDraft } from "./draft-recovery";
 import { noteMetadataSnapshot, toNoteDraft, type NoteDraft } from "./helpers";
 import { latestSelectedNoteSnapshot } from "./selected-note-sync";
 import { isMissingNoteError, noteSaveFailureState, type SaveState } from "./use-note-save-queue";
-
-const MAX_CACHED_NOTES = 20;
-
-function writeNoteCache(cache: Map<string, Note>, note: Note) {
-  cache.delete(note.id);
-  cache.set(note.id, note);
-  if (cache.size <= MAX_CACHED_NOTES) return;
-  const oldest = cache.keys().next().value;
-  if (oldest !== undefined) cache.delete(oldest);
-}
 
 export function useSelectedNoteLoader({
   userId,
@@ -65,25 +57,23 @@ export function useSelectedNoteLoader({
   notifyError: (message: string) => void;
   navigate: (path: string, options?: { replace?: boolean }) => void;
 }) {
-  const noteCacheRef = useRef(new Map<string, Note>());
+  const queryClient = useQueryClient();
 
   const loadSelectedNote = useCallback(
     async (id: string) => {
       if (!userId) return;
-      noteAbortRef.current?.abort();
-      const controller = new AbortController();
-      noteAbortRef.current = controller;
+      void queryClient.cancelQueries({ queryKey: ["notes", userId, "detail"] });
       setEditorFocusNoteId((current) => (current === id ? current : null));
       const requestId = ++noteLoadRequestRef.current;
       let previousNote = selectedRef.current;
       if (previousNote?.id !== id) {
         flushEditorDraftRef.current();
         previousNote = selectedRef.current;
-        if (previousNote) writeNoteCache(noteCacheRef.current, previousNote);
       }
+      const detailKey = queryKeys.notes.detail(userId, id);
       const pendingNote = pendingSavesRef.current.get(id);
       const failedSave = failedSavesRef.current.get(id);
-      const cachedNote = noteCacheRef.current.get(id);
+      const cachedNote = queryClient.getQueryData<Note>(detailKey);
       const initialNote = cachedNote
         ? pendingNote
           ? { ...cachedNote, ...pendingNote }
@@ -99,14 +89,19 @@ export function useSelectedNoteLoader({
       }
       setSaveState(failedSave ? noteSaveFailureState(failedSave) : pendingNote ? "saving" : "idle");
       try {
-        const result = await api.getNote(id, { signal: controller.signal });
+        const serverNote = await queryClient.fetchQuery({
+          queryKey: detailKey,
+          queryFn: ({ signal }) => api.getNote(id, { signal }).then((result) => result.note),
+          staleTime: 0,
+          gcTime: 60_000,
+        });
         if (requestId !== noteLoadRequestRef.current || activeNoteIdRef.current !== id) return;
         clearMissingDraft(userId, id);
-        let loadedNote = latestSelectedNoteSnapshot(result.note, selectedRef.current);
+        let loadedNote = latestSelectedNoteSnapshot(serverNote, selectedRef.current);
         // The load can outlive a queued save; do not recover the same draft after
         // that save has already succeeded and started clearing its recovery copy.
         if (!pendingNote && !pendingSavesRef.current.has(id)) {
-          const recovery = await readOwnedNoteDraft(userId, result.note);
+          const recovery = await readOwnedNoteDraft(userId, serverNote);
           if (requestId !== noteLoadRequestRef.current || activeNoteIdRef.current !== id) return;
           loadedNote = latestSelectedNoteSnapshot(loadedNote, selectedRef.current);
           if (recovery && !pendingSavesRef.current.has(id)) {
@@ -131,7 +126,7 @@ export function useSelectedNoteLoader({
         loadedNote = latestSelectedNoteSnapshot(loadedNote, selectedRef.current);
         const nextNote = latestPendingNote ? { ...loadedNote, ...latestPendingNote } : loadedNote;
         if (selectedRef.current?.id !== id) flushEditorDraftRef.current();
-        writeNoteCache(noteCacheRef.current, nextNote);
+        queryClient.setQueryData(detailKey, nextNote);
         selectedRef.current = nextNote;
         setSelectedNote(noteMetadataSnapshot(nextNote));
         setIsNoteLoading(false);
@@ -143,7 +138,7 @@ export function useSelectedNoteLoader({
         if (requestId !== noteLoadRequestRef.current || activeNoteIdRef.current !== id) return;
         if (reason instanceof Error && reason.name === "AbortError") return;
         if (isMissingNoteError(reason)) {
-          noteCacheRef.current.delete(id);
+          queryClient.removeQueries({ queryKey: detailKey });
           const draft = await readMissingNoteDraft(
             userId,
             id,
@@ -192,18 +187,16 @@ export function useSelectedNoteLoader({
           setSelectedNote(null);
         }
         notifyError("无法打开这篇笔记");
-      } finally {
-        if (noteAbortRef.current === controller) noteAbortRef.current = null;
       }
     },
     [
       userId,
+      queryClient,
       activeNoteIdRef,
       failedSavesRef,
       flushEditorDraftRef,
       markNoteMissing,
       navigate,
-      noteAbortRef,
       noteLoadRequestRef,
       notifyError,
       notifyWarning,

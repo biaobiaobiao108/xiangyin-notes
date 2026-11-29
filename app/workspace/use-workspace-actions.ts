@@ -65,7 +65,6 @@ export type UseWorkspaceActionsOptions = {
   listChanges: ReturnType<typeof useWorkspaceListChanges>;
   toggleViewLayout: () => void;
   invalidateCollections: () => void;
-  loadNotes: (options?: { reset?: boolean }) => Promise<void>;
   reloadNotes: () => void;
   navigationIntentRef: MutableRefObject<number>;
   searchOriginRef: MutableRefObject<{ view: NoteView; notebookId?: string } | null>;
@@ -105,7 +104,6 @@ export function useWorkspaceActions({
   listChanges,
   toggleViewLayout,
   invalidateCollections,
-  loadNotes,
   reloadNotes,
   navigationIntentRef,
   searchOriginRef,
@@ -347,7 +345,6 @@ export function useWorkspaceActions({
     invalidateCollections,
     refreshNotebooks,
     reloadNotes,
-    loadNotes,
     refreshSelectedNoteFromRemote,
     refreshSplitNoteFromRemote,
     splitSelectedRef,
