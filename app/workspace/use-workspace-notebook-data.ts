@@ -1,53 +1,63 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState, type SetStateAction } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Notebook } from "../../shared/types";
 import { api } from "../api";
+import { queryKeys } from "../core/query-keys";
 import { errorMessage } from "./helpers";
 
 type UseWorkspaceNotebookDataOptions = {
+  userId: string | null;
   trashOperationsRef: { current: Set<string> };
   emptyingTrashRef: { current: boolean };
   notifyError: (message: string) => void;
 };
 
+function resolveSetStateAction<T>(value: SetStateAction<T>, current: T) {
+  return typeof value === "function" ? (value as (previous: T) => T)(current) : value;
+}
+
 export function useWorkspaceNotebookData({
+  userId,
   trashOperationsRef,
   emptyingTrashRef,
   notifyError,
 }: UseWorkspaceNotebookDataOptions) {
-  const [notebooks, setNotebooks] = useState<Notebook[]>([]);
-  const notebooksRequestRef = useRef(0);
+  const queryClient = useQueryClient();
+  const key = queryKeys.notebooks(userId ?? "");
+  const query = useQuery({
+    queryKey: key,
+    queryFn: ({ signal }) => api.listNotebooks({ signal }).then((result) => result.notebooks),
+    enabled: Boolean(userId),
+  });
+  const notebooks = query.data ?? [];
   const reorderBusyRef = useRef(false);
   const [reorderingNotebooks, setReorderingNotebooks] = useState(false);
 
-  const invalidateNotebookRequests = useCallback(() => {
-    notebooksRequestRef.current += 1;
-  }, []);
-
-  useEffect(() => () => invalidateNotebookRequests(), [invalidateNotebookRequests]);
+  const setNotebooks = useCallback(
+    (value: SetStateAction<Notebook[]>) => {
+      if (!userId) return;
+      queryClient.setQueryData<Notebook[]>(key, (current = []) =>
+        resolveSetStateAction(value, current),
+      );
+    },
+    [key, queryClient, userId],
+  );
 
   const refreshNotebooks = useCallback(async () => {
-    const requestId = ++notebooksRequestRef.current;
-    try {
-      const result = await api.listNotebooks();
-      if (
-        requestId === notebooksRequestRef.current &&
-        !reorderBusyRef.current &&
-        !trashOperationsRef.current.size &&
-        !emptyingTrashRef.current
-      ) {
-        setNotebooks(result.notebooks);
-      }
-    } catch {
-      // Keep the current list visible until the next request succeeds.
-    }
-  }, [emptyingTrashRef, trashOperationsRef]);
+    if (!userId || trashOperationsRef.current.size || emptyingTrashRef.current) return;
+    await queryClient.invalidateQueries({ queryKey: key });
+  }, [emptyingTrashRef, key, queryClient, trashOperationsRef, userId]);
+
+  const invalidateNotebookRequests = useCallback(() => {
+    if (!userId) return;
+    void queryClient.cancelQueries({ queryKey: key });
+  }, [key, queryClient, userId]);
 
   const handleReorderNotebooks = useCallback(
     async (ids: string[], expectedIds: string[]) => {
-      if (reorderBusyRef.current) return;
+      if (reorderBusyRef.current || !userId) return;
       reorderBusyRef.current = true;
       setReorderingNotebooks(true);
-      ++notebooksRequestRef.current;
       try {
         await api.reorderNotebooks(ids, expectedIds);
         setNotebooks((current) => {
@@ -68,7 +78,7 @@ export function useWorkspaceNotebookData({
         void refreshNotebooks();
       }
     },
-    [notifyError, refreshNotebooks],
+    [notifyError, refreshNotebooks, setNotebooks, userId],
   );
 
   return {

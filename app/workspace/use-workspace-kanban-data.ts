@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import type {
   KanbanCard,
   KanbanPlacement,
@@ -7,7 +8,9 @@ import type {
   Notebook,
 } from "../../shared/types";
 import { api, ApiError } from "../api";
-import type { KanbanColumnData } from "./kanban-panel";
+import { queryKeys } from "../core/query-keys";
+import type { KanbanColumnData } from "./kanban-column";
+import { removeCardFromKanbanPages, type KanbanPages } from "./kanban-cache";
 
 const KANBAN_PAGE_SIZE = 30;
 
@@ -19,18 +22,28 @@ function compareKanbanCards(left: KanbanCard, right: KanbanCard) {
   );
 }
 
-function emptyColumn(): KanbanColumnData {
-  return {
-    cards: [],
-    total: 0,
-    hasMore: false,
-    nextCursor: null,
-    isLoadingMore: false,
-    loadMoreError: null,
-  };
+function resolveSetStateAction<T>(value: SetStateAction<T>, current: T) {
+  return typeof value === "function" ? (value as (previous: T) => T)(current) : value;
+}
+
+function useKanbanColumnQuery(status: KanbanStatus, kanbanOpen: boolean, userId: string | null) {
+  return useInfiniteQuery({
+    queryKey: queryKeys.kanban(userId ?? "", status),
+    queryFn: async ({ pageParam, signal }) => {
+      const result = await api.listKanbanCards(
+        { status, limit: KANBAN_PAGE_SIZE, cursor: pageParam },
+        { signal },
+      );
+      return { ...result, status };
+    },
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+    enabled: kanbanOpen && Boolean(userId),
+  });
 }
 
 type UseWorkspaceKanbanDataOptions = {
+  userId: string | null;
   kanbanOpen: boolean;
   notebooks: Notebook[];
   notifyError: (message: string) => void;
@@ -41,6 +54,7 @@ type UseWorkspaceKanbanDataOptions = {
 };
 
 export function useWorkspaceKanbanData({
+  userId,
   kanbanOpen,
   notebooks,
   notifyError,
@@ -49,216 +63,96 @@ export function useWorkspaceKanbanData({
   onTrashCard,
   onToggleFavoriteNote,
 }: UseWorkspaceKanbanDataOptions) {
-  const [kanbanColumns, setKanbanColumns] = useState<Record<KanbanStatus, KanbanColumnData>>({
-    inbox: emptyColumn(),
-    doing: emptyColumn(),
-    done: emptyColumn(),
+  const queryClient = useQueryClient();
+  const inboxQuery = useKanbanColumnQuery("inbox", kanbanOpen, userId);
+  const doingQuery = useKanbanColumnQuery("doing", kanbanOpen, userId);
+  const doneQuery = useKanbanColumnQuery("done", kanbanOpen, userId);
+  const [kanbanRefreshToken, setKanbanRefreshTokenState] = useState(0);
+  const setKanbanRefreshToken = useCallback<Dispatch<SetStateAction<number>>>(
+    (value) => {
+      setKanbanRefreshTokenState((current) => resolveSetStateAction(value, current));
+      if (userId) void queryClient.invalidateQueries({ queryKey: ["kanban", userId] });
+    },
+    [queryClient, userId],
+  );
+
+  const inboxCards = inboxQuery.data
+    ? [...inboxQuery.data.pages.flatMap((page) => page.cards)].sort(compareKanbanCards)
+    : [];
+  const doingCards = doingQuery.data
+    ? [...doingQuery.data.pages.flatMap((page) => page.cards)].sort(compareKanbanCards)
+    : [];
+  const doneCards = doneQuery.data
+    ? [...doneQuery.data.pages.flatMap((page) => page.cards)].sort(compareKanbanCards)
+    : [];
+
+  const toColumn = (query: typeof inboxQuery, cards: KanbanCard[]): KanbanColumnData => ({
+    cards,
+    total: query.data?.pages[0]?.total ?? cards.length,
+    hasMore: Boolean(query.hasNextPage),
+    nextCursor: query.data?.pages.at(-1)?.nextCursor ?? null,
+    isLoadingMore: query.isFetchingNextPage,
+    loadMoreError: query.isFetchNextPageError ? "加载失败" : null,
   });
+
+  const kanbanColumns = {
+    inbox: toColumn(inboxQuery, inboxCards),
+    doing: toColumn(doingQuery, doingCards),
+    done: toColumn(doneQuery, doneCards),
+  } satisfies Record<KanbanStatus, KanbanColumnData>;
   const kanbanColumnsRef = useRef(kanbanColumns);
   kanbanColumnsRef.current = kanbanColumns;
-  const [kanbanLoading, setKanbanLoading] = useState(false);
-  const hasLoadedKanbanRef = useRef(false);
-  const [kanbanRefreshToken, setKanbanRefreshToken] = useState(0);
-  const requestGenerationRef = useRef(0);
-
-  useEffect(() => {
-    if (!kanbanOpen) return;
-    const generation = ++requestGenerationRef.current;
-    const controller = new AbortController();
-    if (!hasLoadedKanbanRef.current) setKanbanLoading(true);
-    const statuses: KanbanStatus[] = ["inbox", "doing", "done"];
-    Promise.all(
-      statuses.map((status) =>
-        api.listKanbanCards(
-          {
-            status,
-            limit: KANBAN_PAGE_SIZE,
-          },
-          { signal: controller.signal },
-        ),
-      ),
-    )
-      .then(([inboxRes, doingRes, doneRes]) => {
-        if (controller.signal.aborted || generation !== requestGenerationRef.current) return;
-        hasLoadedKanbanRef.current = true;
-        setKanbanColumns({
-          inbox: {
-            cards: inboxRes.cards,
-            total: inboxRes.total,
-            hasMore: inboxRes.hasMore,
-            nextCursor: inboxRes.nextCursor,
-            isLoadingMore: false,
-            loadMoreError: null,
-          },
-          doing: {
-            cards: doingRes.cards,
-            total: doingRes.total,
-            hasMore: doingRes.hasMore,
-            nextCursor: doingRes.nextCursor,
-            isLoadingMore: false,
-            loadMoreError: null,
-          },
-          done: {
-            cards: doneRes.cards,
-            total: doneRes.total,
-            hasMore: doneRes.hasMore,
-            nextCursor: doneRes.nextCursor,
-            isLoadingMore: false,
-            loadMoreError: null,
-          },
-        });
-      })
-      .catch((error: unknown) => {
-        if (error instanceof Error && error.name === "AbortError") return;
-        if (controller.signal.aborted) return;
-        notifyError("加载看板数据失败，请重试");
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setKanbanLoading(false);
-      });
-    return () => {
-      controller.abort();
-    };
-  }, [kanbanOpen, kanbanRefreshToken, notifyError]);
+  const kanbanLoading =
+    kanbanOpen && (inboxQuery.isLoading || doingQuery.isLoading || doneQuery.isLoading);
 
   const loadMoreKanbanColumn = useCallback(
-    async (status: KanbanStatus) => {
-      const column = kanbanColumnsRef.current[status];
-      if (!column || column.isLoadingMore || !column.hasMore || !column.nextCursor) return;
-      const generation = requestGenerationRef.current;
-
-      setKanbanColumns((previous) => ({
-        ...previous,
-        [status]: {
-          ...previous[status],
-          isLoadingMore: true,
-          loadMoreError: null,
-        },
-      }));
-
-      try {
-        const result = await api.listKanbanCards({
-          status,
-          limit: KANBAN_PAGE_SIZE,
-          cursor: column.nextCursor,
-        });
-        if (generation !== requestGenerationRef.current) return;
-
-        setKanbanColumns((previous) => {
-          const currentColumn = previous[status];
-          const existingIds = new Set(currentColumn.cards.map((card) => card.noteId));
-          const newCards = result.cards.filter((card) => !existingIds.has(card.noteId));
-          return {
-            ...previous,
-            [status]: {
-              ...currentColumn,
-              cards: [...currentColumn.cards, ...newCards].sort(compareKanbanCards),
-              total: result.total,
-              hasMore: result.hasMore,
-              nextCursor: result.nextCursor,
-              isLoadingMore: false,
-              loadMoreError: null,
-            },
-          };
-        });
-      } catch {
-        if (generation !== requestGenerationRef.current) return;
+    (status: KanbanStatus) => {
+      const query = status === "inbox" ? inboxQuery : status === "doing" ? doingQuery : doneQuery;
+      if (!query.hasNextPage || query.isFetchingNextPage) return;
+      void query.fetchNextPage().catch(() => {
         notifyError(
           `加载更多${status === "inbox" ? "收集箱" : status === "doing" ? "进行中" : "已完成"}卡片失败`,
         );
-        setKanbanColumns((previous) => ({
-          ...previous,
-          [status]: {
-            ...previous[status],
-            isLoadingMore: false,
-            loadMoreError: "加载失败",
-          },
-        }));
-      }
+      });
     },
-    [notifyError],
+    [doneQuery, doingQuery, inboxQuery, notifyError],
   );
 
   const handleMoveCard = useCallback(
     async (noteId: string, targetStatus: KanbanStatus, placement: KanbanPlacement) => {
       const card = Object.values(kanbanColumnsRef.current)
         .flatMap((column) => column.cards)
-        .find((card) => card.noteId === noteId);
+        .find((candidate) => candidate.noteId === noteId);
       if (!card) {
         notifyError("卡片状态已变化，请刷新后重试");
         setKanbanRefreshToken((value) => value + 1);
         return;
       }
-
-      const sourceStatus = card.status;
-      const generation = requestGenerationRef.current;
       try {
-        const result = await api.updateKanbanCard(noteId, {
+        await api.updateKanbanCard(noteId, {
           status: targetStatus,
           expectedUpdatedAt: card.updatedAt,
           ...placement,
         });
-        const columns = kanbanColumnsRef.current;
-        if (
-          result.reordered ||
-          generation !== requestGenerationRef.current ||
-          columns[sourceStatus].isLoadingMore ||
-          columns[targetStatus].isLoadingMore
-        ) {
-          setKanbanRefreshToken((value) => value + 1);
-          return;
-        }
-        setKanbanColumns((previous) => {
-          const source = previous[sourceStatus];
-          const current = source.cards.find((item) => item.noteId === noteId);
-          if (current?.updatedAt !== card.updatedAt) return previous;
-
-          const destination = previous[targetStatus];
-          const destinationCards = destination.cards.filter((item) => item.noteId !== noteId);
-          const cards = [...destinationCards, result.card].sort(compareKanbanCards);
-          if (sourceStatus === targetStatus) {
-            return { ...previous, [targetStatus]: { ...destination, cards } };
-          }
-          return {
-            ...previous,
-            [sourceStatus]: {
-              ...source,
-              cards: source.cards.filter((item) => item.noteId !== noteId),
-              total: Math.max(0, source.total - 1),
-            },
-            [targetStatus]: { ...destination, cards, total: destination.total + 1 },
-          };
-        });
+        setKanbanRefreshToken((value) => value + 1);
       } catch (error) {
         const conflict = error instanceof ApiError && error.status === 409;
         notifyError(conflict ? "卡片或排序位置已变化，正在刷新看板" : "更新卡片状态失败");
         setKanbanRefreshToken((value) => value + 1);
       }
     },
-    [notifyError],
+    [notifyError, setKanbanRefreshToken],
   );
 
   const handleRemoveCard = useCallback(
     async (noteId: string) => {
       const card = Object.values(kanbanColumnsRef.current)
         .flatMap((column) => column.cards)
-        .find((item) => item.noteId === noteId);
+        .find((candidate) => candidate.noteId === noteId);
       if (!card) return;
-      setKanbanColumns((previous) => {
-        let changed = false;
-        const next = { ...previous };
-        for (const status of ["inbox", "doing", "done"] as const) {
-          if (next[status].cards.some((card) => card.noteId === noteId)) {
-            next[status] = {
-              ...next[status],
-              cards: next[status].cards.filter((card) => card.noteId !== noteId),
-              total: Math.max(0, next[status].total - 1),
-            };
-            changed = true;
-          }
-        }
-        return changed ? next : previous;
-      });
+      queryClient.setQueriesData<KanbanPages>({ queryKey: ["kanban", userId ?? ""] }, (current) =>
+        current ? removeCardFromKanbanPages(current, noteId) : current,
+      );
       try {
         await api.deleteKanbanCard(noteId, card.updatedAt);
         notifyInfo("已从看板移出");
@@ -267,31 +161,18 @@ export function useWorkspaceKanbanData({
         setKanbanRefreshToken((value) => value + 1);
       }
     },
-    [notifyError, notifyInfo],
+    [notifyError, notifyInfo, queryClient, setKanbanRefreshToken, userId],
   );
 
   const handleTrashCard = useCallback(
     async (noteId: string) => {
-      const card = (["inbox", "doing", "done"] as const)
-        .flatMap((status) => kanbanColumnsRef.current[status].cards)
+      const card = Object.values(kanbanColumnsRef.current)
+        .flatMap((column) => column.cards)
         .find((candidate) => candidate.noteId === noteId);
       if (!card) return;
-
-      setKanbanColumns((previous) => {
-        let changed = false;
-        const next = { ...previous };
-        for (const status of ["inbox", "doing", "done"] as const) {
-          if (next[status].cards.some((card) => card.noteId === noteId)) {
-            next[status] = {
-              ...next[status],
-              cards: next[status].cards.filter((card) => card.noteId !== noteId),
-              total: Math.max(0, next[status].total - 1),
-            };
-            changed = true;
-          }
-        }
-        return changed ? next : previous;
-      });
+      queryClient.setQueriesData<KanbanPages>({ queryKey: ["kanban", userId ?? ""] }, (current) =>
+        current ? removeCardFromKanbanPages(current, noteId) : current,
+      );
       try {
         await onTrashCard(card.note);
         notifyInfo("已移入回收站");
@@ -300,7 +181,7 @@ export function useWorkspaceKanbanData({
         setKanbanRefreshToken((value) => value + 1);
       }
     },
-    [notifyError, notifyInfo, onTrashCard],
+    [notifyError, notifyInfo, onTrashCard, queryClient, setKanbanRefreshToken, userId],
   );
 
   const handleCreateNoteInColumn = useCallback(
@@ -325,7 +206,7 @@ export function useWorkspaceKanbanData({
         notifyError("新建卡片失败");
       }
     },
-    [notebooks, notifyError, notifyInfo, refreshNotebooks],
+    [notebooks, notifyError, notifyInfo, refreshNotebooks, setKanbanRefreshToken],
   );
 
   const handleAddExistingNote = useCallback(
@@ -338,7 +219,7 @@ export function useWorkspaceKanbanData({
         notifyError("添加到看板失败");
       }
     },
-    [notifyError, notifyInfo],
+    [notifyError, notifyInfo, setKanbanRefreshToken],
   );
 
   const handleToggleFavoriteCard = useCallback(
@@ -346,12 +227,11 @@ export function useWorkspaceKanbanData({
       await onToggleFavoriteNote(target);
       setKanbanRefreshToken((value) => value + 1);
     },
-    [onToggleFavoriteNote],
+    [onToggleFavoriteNote, setKanbanRefreshToken],
   );
 
   return {
     kanbanColumns,
-    setKanbanColumns,
     kanbanColumnsRef,
     kanbanLoading,
     kanbanRefreshToken,

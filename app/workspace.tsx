@@ -24,6 +24,7 @@ import { useWorkspaceSearchState } from "./workspace/use-workspace-search-state"
 import { useWorkspacePersistence } from "./workspace/use-workspace-persistence";
 import { useWorkspaceRuntime } from "./workspace/use-workspace-runtime";
 import { WorkspaceUIStoreProvider } from "./workspace/workspace-ui-store";
+import { AppQueryProvider } from "./core/query-provider";
 
 export type { ViewLayout } from "./workspace/use-workspace-preferences";
 
@@ -59,7 +60,9 @@ type WorkspaceContentProps = {
 function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentProps) {
   return (
     <WorkspaceUIStoreProvider>
-      <WorkspaceContentBody ready={ready} user={user} handleUnauthorized={handleUnauthorized} />
+      <AppQueryProvider>
+        <WorkspaceContentBody ready={ready} user={user} handleUnauthorized={handleUnauthorized} />
+      </AppQueryProvider>
     </WorkspaceUIStoreProvider>
   );
 }
@@ -81,7 +84,7 @@ function WorkspaceContentBody({ ready, user, handleUnauthorized }: WorkspaceCont
   const preferences = useWorkspacePreferences();
   const searchState = useWorkspaceSearchState();
   const collection = useWorkspaceCollectionState();
-  const taskData = useWorkspaceTaskData(panels.tasksOpen);
+  const taskData = useWorkspaceTaskData(panels.tasksOpen, userId);
   const editorState = useWorkspaceEditorState({
     focusMode: preferences.focusMode,
     navigationIntentRef,
@@ -116,6 +119,7 @@ function WorkspaceContentBody({ ready, user, handleUnauthorized }: WorkspaceCont
   const kanbanReturnRef = useRef(false);
   const notices = useNotices();
   const notebookData = useWorkspaceNotebookData({
+    userId,
     trashOperationsRef: collection.trashOperationsRef,
     emptyingTrashRef: collection.emptyingTrashRef,
     notifyError: notices.notifyError,

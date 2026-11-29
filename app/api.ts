@@ -228,7 +228,8 @@ export const api = {
       body: JSON.stringify({ notes }),
     }),
   emptyTrash: () => request<{ ok: true; deletedCount: number }>("/api/trash", { method: "DELETE" }),
-  listNotebooks: () => request<{ notebooks: Notebook[] }>("/api/notebooks"),
+  listNotebooks: (options?: RequestOptions) =>
+    request<{ notebooks: Notebook[] }>("/api/notebooks", options),
   listTasks: (
     params: {
       status: "open" | "done" | "all";

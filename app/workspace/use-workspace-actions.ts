@@ -294,6 +294,7 @@ export function useWorkspaceActions({
   } = trashActions;
 
   const kanbanData = useWorkspaceKanbanData({
+    userId,
     kanbanOpen,
     notebooks,
     notifyError,
