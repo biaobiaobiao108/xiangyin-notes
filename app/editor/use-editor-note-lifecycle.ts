@@ -279,10 +279,12 @@ export function useEditorNoteLifecycle({
   useEffect(() => {
     if (!editor) return;
     const onMarkdownDirtyChange = onMarkdownDirtyChangeRef.current;
-    const switchedNote = activeEditorNoteIdRef.current !== note.id;
+    const previousNoteId = activeEditorNoteIdRef.current;
+    const switchedNote = previousNoteId !== note.id;
     if (!switchedNote && appliedReloadTokenRef.current === reloadToken) return;
     let enteringAnimation: Animation | null = null;
-    onMarkdownDirtyChange?.(activeEditorNoteIdRef.current, false);
+    if (switchedNote) flushMarkdownChange(editor, previousNoteId);
+    onMarkdownDirtyChange?.(previousNoteId, false);
     appliedReloadTokenRef.current = reloadToken;
     activeEditorNoteIdRef.current = note.id;
     onMarkdownDirtyChange?.(note.id, false);
@@ -298,7 +300,6 @@ export function useEditorNoteLifecycle({
     outlineHeadingElementsRef.current.clear();
     outlineSelectionSynchronizedRef.current = false;
     setEditorStats(countEditorText(""));
-    if (switchedNote) flushMarkdownChange(editor, activeEditorNoteIdRef.current);
     resetMarkdownDirtyState();
     initialContentRef.current = prepareMarkdownForEditor(contentMarkdown);
     replaceEditorMarkdown(editor, initialContentRef.current);

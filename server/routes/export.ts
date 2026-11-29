@@ -36,7 +36,7 @@ export function handleExportRoute(
     return handleLibraryExport(ctx, user);
   if (
     method !== "GET" ||
-    url.pathname !== `/api/notes/${segments[1]}/export` ||
+    url.pathname.endsWith("/") ||
     segments.length !== 3 ||
     segments[0] !== "notes" ||
     segments[2] !== "export"

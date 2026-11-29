@@ -309,13 +309,16 @@ export async function handleNotesRoute(
 
   // Create note
   if (!id && method === "POST") {
-    const payload = await readJson<{
+    const bodyResult = await readJsonResult<{
       id?: unknown;
       title?: unknown;
       contentMarkdown?: unknown;
       notebookId?: unknown;
       kanbanStatus?: unknown;
     }>(request, NOTE_BODY_MAX_BYTES);
+    if (!bodyResult.ok && bodyResult.reason === "too-large")
+      return jsonError(413, "NOTE_TOO_LARGE", "笔记正文超过大小限制");
+    const payload = bodyResult.ok ? bodyResult.value : null;
     if (!payload) return jsonError(400, "INVALID_JSON", "请求体无效或超出大小限制");
     const rawTitle = payload?.title === undefined ? "未命名笔记" : payload.title;
     const contentMarkdown = payload?.contentMarkdown === undefined ? "" : payload.contentMarkdown;

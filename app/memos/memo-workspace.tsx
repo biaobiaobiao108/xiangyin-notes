@@ -15,6 +15,7 @@ import {
   browserTimeZone,
   currentMonthKey,
   dayBounds,
+  localDateKey,
   monthBounds,
   selectedDayCreateTime,
 } from "./memo-date";
@@ -418,13 +419,22 @@ export function MemoWorkspaceProvider({
       const scopeAtStart = listScope;
       const revisionAtStart = draftRevisionRef.current;
       const stored = readDraft(draftKey).submission;
+      const matchesRequestedDate = (candidate: { createdAt?: number } | undefined) => {
+        if (!candidate) return false;
+        if (!date) return candidate.createdAt === undefined;
+        return candidate.createdAt !== undefined && localDateKey(candidate.createdAt) === date;
+      };
+      const cached = matchesRequestedDate(submissionRef.current)
+        ? submissionRef.current
+        : stored?.markdown === contentMarkdown && matchesRequestedDate(stored)
+          ? stored
+          : undefined;
       // The editor may normalize a draft on reload. An edit clears this ref in setDraft.
-      const submission = submissionRef.current ??
-        (stored?.markdown === contentMarkdown ? stored : undefined) ?? {
-          id: createUuid(),
-          markdown: contentMarkdown,
-          ...(date ? { createdAt: selectedDayCreateTime(date) } : {}),
-        };
+      const submission = cached ?? {
+        id: createUuid(),
+        markdown: contentMarkdown,
+        ...(date ? { createdAt: selectedDayCreateTime(date) } : {}),
+      };
       submissionRef.current = submission;
       // Persist the exact payload before sending it so refresh can retry the same creation.
       try {

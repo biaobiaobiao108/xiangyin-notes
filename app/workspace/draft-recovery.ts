@@ -324,7 +324,7 @@ function canUseIndexedDb() {
 function openDraftDatabase() {
   if (!canUseIndexedDb()) return Promise.resolve<IDBDatabase | null>(null);
   if (draftDatabasePromise) return draftDatabasePromise;
-  draftDatabasePromise = new Promise((resolve) => {
+  const pending = new Promise<IDBDatabase | null>((resolve) => {
     try {
       const request = indexedDB.open(DRAFT_DATABASE_NAME, 1);
       request.onupgradeneeded = () => {
@@ -332,13 +332,21 @@ function openDraftDatabase() {
           request.result.createObjectStore(DRAFT_STORE_NAME);
       };
       request.onsuccess = () => resolve(request.result);
-      request.onerror = () => resolve(null);
-      request.onblocked = () => resolve(null);
+      request.onerror = () => {
+        if (draftDatabasePromise === pending) draftDatabasePromise = null;
+        resolve(null);
+      };
+      request.onblocked = () => {
+        if (draftDatabasePromise === pending) draftDatabasePromise = null;
+        resolve(null);
+      };
     } catch {
+      if (draftDatabasePromise === pending) draftDatabasePromise = null;
       resolve(null);
     }
   });
-  return draftDatabasePromise;
+  draftDatabasePromise = pending;
+  return pending;
 }
 
 async function writeIndexedDraft(key: string, serialized: string, isCurrent: () => boolean) {

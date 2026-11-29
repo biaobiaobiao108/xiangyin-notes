@@ -37,11 +37,11 @@ type ZipStreamRecord = {
 const ZIP32_MAX = 0xffffffff;
 
 function dosDateTime(date: Date) {
+  const year = Math.max(0, Math.min(127, date.getFullYear() - 1980));
   return {
     dosTime:
       ((date.getHours() << 11) | (date.getMinutes() << 5) | (date.getSeconds() >> 1)) & 0xffff,
-    dosDate:
-      (((date.getFullYear() - 1980) << 9) | ((date.getMonth() + 1) << 5) | date.getDate()) & 0xffff,
+    dosDate: ((year << 9) | ((date.getMonth() + 1) << 5) | date.getDate()) & 0xffff,
   };
 }
 

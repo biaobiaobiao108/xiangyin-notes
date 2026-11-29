@@ -26,6 +26,7 @@
 @import "./styles/editor-tools/notices.css" layer(components);
 @import "./styles/editor-tools/auth.css" layer(components);
 @import "./styles/editor-tools/responsive.css" layer(responsive);
+@import "./styles/editor-tools/responsive-mobile.css" layer(responsive);
 @import "./styles/image-actions.css" layer(components);
 @import "./styles/links/wiki.css" layer(components);
 @import "./styles/links/backlinks.css" layer(components);

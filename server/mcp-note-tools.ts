@@ -242,38 +242,57 @@ export function registerMcpNoteTools(
           true,
         );
       }
-      // One query for the whole batch: per-note reads would repeat the join and the
-      // preview formatter for every id. Preview and thumbnail are not exposed here.
-      const rows = all<{
-        id: string;
-        title: string;
-        content_length: number;
-        notebook_id: string;
-        notebook_name: string;
-        is_favorite: number;
-        deleted_at: number | null;
-        version: number;
-        created_at: number;
-        updated_at: number;
-        tags_json: string;
-      }>(
-        options.database,
-        `
-      SELECT n.id, n.title, length(n.content_markdown) AS content_length,
-        n.notebook_id, b.name AS notebook_name,
-        n.is_favorite, n.deleted_at, n.version, n.created_at, n.updated_at,
-        COALESCE((SELECT json_group_array(tag) FROM (SELECT tag FROM note_tags WHERE note_id = n.id ORDER BY position)), '[]') AS tags_json
-      FROM notes n
-      JOIN notebooks b ON b.id = n.notebook_id AND b.user_id = n.user_id
-      WHERE n.user_id = ? AND n.id IN (${noteIds.map(() => "?").join(",")})
-    `,
-        user.id,
-        ...noteIds,
-      );
+      // One read transaction for the whole batch: keeps metadata, tags, and
+      // content_markdown on a single consistent snapshot without repeating the join.
+      const { rows, contentById } = options.database.transaction(() => {
+        const rows = all<{
+          id: string;
+          title: string;
+          content_length: number;
+          notebook_id: string;
+          notebook_name: string;
+          is_favorite: number;
+          deleted_at: number | null;
+          version: number;
+          created_at: number;
+          updated_at: number;
+          tags_json: string;
+        }>(
+          options.database,
+          `
+        SELECT n.id, n.title, length(n.content_markdown) AS content_length,
+          n.notebook_id, b.name AS notebook_name,
+          n.is_favorite, n.deleted_at, n.version, n.created_at, n.updated_at,
+          COALESCE((SELECT json_group_array(tag) FROM (SELECT tag FROM note_tags WHERE note_id = n.id ORDER BY position)), '[]') AS tags_json
+        FROM notes n
+        JOIN notebooks b ON b.id = n.notebook_id AND b.user_id = n.user_id
+        WHERE n.user_id = ? AND n.id IN (${noteIds.map(() => "?").join(",")})
+      `,
+          user.id,
+          ...noteIds,
+        );
+        const contentStatement = options.database.query(
+          "SELECT content_markdown FROM notes WHERE id = ? AND user_id = ?",
+        );
+        const contentById = new Map<string, string>();
+        let count = 0;
+        let totalCharacters = 0;
+        for (const noteId of noteIds) {
+          if (count >= effectiveLimit) continue;
+          const row = rows.find((item) => item.id === noteId);
+          if (!row) continue;
+          if (totalCharacters + row.content_length > maxTotalCharacters) continue;
+          const contentRow = contentStatement.get(noteId, user.id) as {
+            content_markdown: string;
+          } | null;
+          if (!contentRow) continue;
+          contentById.set(noteId, contentRow.content_markdown);
+          count += 1;
+          totalCharacters += row.content_length;
+        }
+        return { rows, contentById };
+      })();
       const rowsById = new Map(rows.map((row) => [row.id, row]));
-      const contentStatement = options.database.query(
-        "SELECT content_markdown FROM notes WHERE id = ? AND user_id = ?",
-      );
 
       const notes: Record<string, unknown>[] = [];
       const notFoundIds: string[] = [];
@@ -297,14 +316,11 @@ export function registerMcpNoteTools(
           oversizedIds.push(noteId);
           continue;
         }
-        const contentRow = contentStatement.get(noteId, user.id) as {
-          content_markdown: string;
-        } | null;
-        if (!contentRow) {
+        const contentMarkdown = contentById.get(noteId);
+        if (contentMarkdown === undefined) {
           notFoundIds.push(noteId);
           continue;
         }
-        const contentMarkdown = contentRow.content_markdown;
         notes.push({
           id: row.id,
           notebookId: row.notebook_id,

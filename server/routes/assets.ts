@@ -358,7 +358,7 @@ async function runOrphanAssetCleanup(
       let ownerId: string | undefined;
       let referenced = new Set<string>();
       const stale: Array<{ id: string; storage_path: string }> = [];
-      for (const asset of candidates.iterate(cutoff)) {
+      for (const asset of candidates.all(cutoff)) {
         if (asset.user_id !== ownerId) {
           ownerId = asset.user_id;
           referenced = referencedAssetIds(bodies.iterate(ownerId, ownerId));

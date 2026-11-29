@@ -73,7 +73,7 @@ export function extractMarkdownTasks(
         }
         continue;
       }
-      if (token.tokens) visit(token.tokens);
+      if (token.tokens) visit(token.tokens, depth);
     }
   };
 

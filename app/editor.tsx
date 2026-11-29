@@ -416,7 +416,9 @@ export function NoteEditor({
         ? "检测到版本冲突，点击重新载入"
         : saveState === "error"
           ? "保存失败，点击重试"
-          : "已保存";
+          : saveState === "missing"
+            ? "笔记已移除"
+            : "已保存";
   const annotations = useEditorAnnotations({
     editor,
     noteId: note.id,

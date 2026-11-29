@@ -8,11 +8,10 @@ export async function renderPageImage(page: HTMLElement, stage: HTMLElement, sig
   const target = page.cloneNode(true) as HTMLElement;
   const body = document.body;
   stage.replaceChildren(target);
-  let frame: Element | null = null;
+  const existingFrames = new Set(document.querySelectorAll("iframe.html2canvas-container"));
   try {
     // html2canvas clones the document and WebKit waits for the clone's images.
     // Keep the stylesheets and the one export page, without the workspace DOM.
-    const lastChild = body.lastElementChild;
     const capture = html2canvas(target, {
       scale: 2,
       backgroundColor: null,
@@ -33,8 +32,6 @@ export async function renderPageImage(page: HTMLElement, stage: HTMLElement, sig
         canvas.height = 0;
       }
     });
-    const child = body.lastElementChild;
-    if (child !== lastChild && child?.matches("iframe.html2canvas-container")) frame = child;
     return await waitForExport(capture, captureSignal);
   } catch (reason) {
     if (captureSignal.aborted && !signal.aborted) {
@@ -42,7 +39,9 @@ export async function renderPageImage(page: HTMLElement, stage: HTMLElement, sig
     }
     throw reason;
   } finally {
-    frame?.remove();
+    for (const candidate of document.querySelectorAll("iframe.html2canvas-container")) {
+      if (!existingFrames.has(candidate)) candidate.remove();
+    }
     target.remove();
   }
 }

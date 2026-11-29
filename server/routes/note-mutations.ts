@@ -144,7 +144,7 @@ export function createNote(
     syncNoteLinks(database, userId, id, contentMarkdown);
     syncNoteTasks(database, userId, id, notebookId, createdAt, contentMarkdown, tokens);
   });
-  transaction();
+  transaction.immediate();
   return id;
 }
 

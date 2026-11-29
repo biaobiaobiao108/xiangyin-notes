@@ -4,7 +4,7 @@ import {
   json,
   jsonError,
   now,
-  readJson,
+  readJsonResult,
   type RouteContext,
   type SqliteDatabase,
   type UserRow,
@@ -162,10 +162,13 @@ export async function handleNoteBatchRoute(
     return null;
   }
 
-  const payload = await readJson<{ notes?: unknown; deleted?: unknown }>(
+  const bodyResult = await readJsonResult<{ notes?: unknown; deleted?: unknown }>(
     request,
     NOTE_BATCH_BODY_MAX_BYTES,
   );
+  if (!bodyResult.ok && bodyResult.reason === "too-large")
+    return jsonError(413, "PAYLOAD_TOO_LARGE", "批量操作请求体超过大小限制");
+  const payload = bodyResult.ok ? bodyResult.value : null;
   if (
     method === "PATCH" &&
     payload?.deleted !== undefined &&

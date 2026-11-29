@@ -12,6 +12,7 @@ import {
   noteAssetIds,
   now,
   readJson,
+  readJsonResult,
   rewriteMarkdownAssetDestinations,
   type RouteContext,
   toFullNote,
@@ -56,10 +57,13 @@ function memoMutation(ctx: RouteContext, user: UserRow, memoId: string) {
   const { request, method, options } = ctx;
   if (method === "PATCH") {
     return (async () => {
-      const payload = await readJson<{ version?: unknown; contentMarkdown?: unknown }>(
+      const bodyResult = await readJsonResult<{ version?: unknown; contentMarkdown?: unknown }>(
         request,
         NOTE_BODY_MAX_BYTES,
       );
+      if (!bodyResult.ok && bodyResult.reason === "too-large")
+        return jsonError(413, "MEMO_TOO_LARGE", "随记正文超过大小限制");
+      const payload = bodyResult.ok ? bodyResult.value : null;
       if (!payload) return jsonError(400, "INVALID_JSON", "请求体无效或超出大小限制");
       if (!Number.isSafeInteger(payload.version) || (payload.version as number) < 1)
         return jsonError(400, "VERSION_REQUIRED", "更新随记必须携带版本号");
@@ -181,11 +185,14 @@ export function handleMemosRoute(
     if (method === "GET") return listMemos(ctx, user);
     if (method === "POST") {
       return (async () => {
-        const payload = await readJson<{
+        const bodyResult = await readJsonResult<{
           id?: unknown;
           contentMarkdown?: unknown;
           createdAt?: unknown;
         }>(ctx.request, NOTE_BODY_MAX_BYTES);
+        if (!bodyResult.ok && bodyResult.reason === "too-large")
+          return jsonError(413, "MEMO_TOO_LARGE", "随记正文超过大小限制");
+        const payload = bodyResult.ok ? bodyResult.value : null;
         if (!payload) return jsonError(400, "INVALID_JSON", "请求体无效或超出大小限制");
         const memoId = parseMemoId(payload.id);
         if (!memoId) return jsonError(400, "INVALID_MEMO_ID", "随记 ID 无效");

@@ -157,4 +157,12 @@ describe("Markdown task extraction", () => {
       "- [ ] 第一项\r- - [x] 子项",
     );
   });
+
+  test("preserves nesting depth when a nested list sits inside a blockquote", () => {
+    const markdown = "- [ ] 父任务\n  > - [ ] 引用内子任务";
+    expect(extractMarkdownTasks(markdown)).toEqual([
+      { text: "父任务", completed: false, ordinal: 0, depth: 0 },
+      { text: "引用内子任务", completed: false, ordinal: 1, depth: 1 },
+    ]);
+  });
 });

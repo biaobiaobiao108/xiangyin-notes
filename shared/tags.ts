@@ -91,7 +91,14 @@ function lineFence(markdown: string, lineStart: number, lineEnd: number): Fence 
   if (marker !== "`" && marker !== "~") return null;
   let length = 0;
   while (cursor + length < lineEnd && markdown[cursor + length] === marker) length += 1;
-  return length >= 3 ? { marker, length, markerEnd: cursor + length } : null;
+  if (length < 3) return null;
+  const markerEnd = cursor + length;
+  if (marker === "`") {
+    for (let index = markerEnd; index < lineEnd; index += 1) {
+      if (markdown[index] === "`") return null;
+    }
+  }
+  return { marker, length, markerEnd };
 }
 
 function isClosingFence(

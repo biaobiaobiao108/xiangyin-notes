@@ -61,10 +61,10 @@ export function tokenizeCallout<T>(source: string, blockTokens: (body: string) =
  * by CJK or other non-whitespace characters.
  */
 const STAR_STRONG_RE =
-  /^\*\*(?!\*|\s)((?:\\.|(?!\*\*)(?:[^\n\r]|\r?\n(?!\r?\n)))+?)(?<!\*|\s)\*\*(?!\*)/u;
-const UND_STRONG_RE = /^__(?!_|\s)((?:\\.|(?!__)(?:[^\n\r]|\r?\n(?!\r?\n)))+?)(?<!_|\s)__(?!_)/u;
+  /^\*\*(?!\*|\s)((?:\\.|(?!\*\*)(?:[^\n\r\\]|\r?\n(?!\r?\n)))+?)(?<!\*|\s)\*\*(?!\*)/u;
+const UND_STRONG_RE = /^__(?!_|\s)((?:\\.|(?!__)(?:[^\n\r\\]|\r?\n(?!\r?\n)))+?)(?<!_|\s)__(?!_)/u;
 const UND_EM_CJK_RE =
-  /^_(?!_|\s)((?:\\.|(?!_)(?:[^\n\r]|\r?\n(?!\r?\n)))+?)(?<!_|\s)_(?=[\p{Script=Han}\u3000-\u303f\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65])/u;
+  /^_(?!_|\s)((?:\\.|(?!_)(?:[^\n\r\\]|\r?\n(?!\r?\n)))+?)(?<!_|\s)_(?=[\p{Script=Han}\u3000-\u303f\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65])/u;
 
 export function createXiangyingMarked() {
   return new Marked({

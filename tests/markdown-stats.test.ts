@@ -129,4 +129,12 @@ describe("Markdown statistics", () => {
       wordCount: 1,
     });
   });
+
+  test("handles unclosed strong delimiters with many backslashes in linear time", () => {
+    const startedAt = performance.now();
+    const markdown = "**" + "\\\\".repeat(32) + "a";
+    const stats = countMarkdownStats(markdown);
+    expect(performance.now() - startedAt).toBeLessThan(100);
+    expect(stats.wordCount).toBe(1);
+  });
 });

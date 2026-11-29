@@ -61,6 +61,32 @@ type StoredPassword = UserRow & {
 };
 
 const credentialChecks = new WeakMap<SqliteDatabase, CredentialCheck>();
+const loginAttemptLocks = new WeakMap<SqliteDatabase, Map<string, Promise<void>>>();
+
+async function withLoginAttemptLock<T>(
+  database: SqliteDatabase,
+  key: string,
+  operation: () => Promise<T>,
+): Promise<T> {
+  let locks = loginAttemptLocks.get(database);
+  if (!locks) {
+    locks = new Map();
+    loginAttemptLocks.set(database, locks);
+  }
+  const previous = locks.get(key) ?? Promise.resolve();
+  let release!: () => void;
+  const current = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  locks.set(key, current);
+  await previous;
+  try {
+    return await operation();
+  } finally {
+    release();
+    if (locks.get(key) === current) locks.delete(key);
+  }
+}
 
 async function syncEnvironmentPassword(
   database: SqliteDatabase,
@@ -95,27 +121,29 @@ async function syncEnvironmentPassword(
     if (passwordMatches && existing.password_iterations >= PASSWORD_ITERATIONS) return null;
 
     const replacement = await hashPassword(credentials.password);
-    return database.transaction(() => {
-      const updated = database
-        .query(
-          "UPDATE users SET password_hash = ?, password_salt = ?, password_iterations = ? WHERE id = ? AND password_hash = ? AND password_salt = ? AND password_iterations = ?",
-        )
-        .run(
-          replacement.hash,
-          replacement.salt,
-          replacement.iterations,
-          existing.id,
-          existing.password_hash,
-          existing.password_salt,
-          existing.password_iterations,
-        );
-      if (!updated.changes) return null;
-      if (!passwordMatches) {
-        database.query("DELETE FROM sessions WHERE user_id = ?").run(existing.id);
-        return existing.id;
-      }
-      return null;
-    })();
+    return database
+      .transaction(() => {
+        const updated = database
+          .query(
+            "UPDATE users SET password_hash = ?, password_salt = ?, password_iterations = ? WHERE id = ? AND password_hash = ? AND password_salt = ? AND password_iterations = ?",
+          )
+          .run(
+            replacement.hash,
+            replacement.salt,
+            replacement.iterations,
+            existing.id,
+            existing.password_hash,
+            existing.password_salt,
+            existing.password_iterations,
+          );
+        if (!updated.changes) return null;
+        if (!passwordMatches) {
+          database.query("DELETE FROM sessions WHERE user_id = ?").run(existing.id);
+          return existing.id;
+        }
+        return null;
+      })
+      .immediate();
   })();
   const check = { signature, task, revocationNotified: false };
   credentialChecks.set(database, check);
@@ -253,44 +281,45 @@ export function recordFailedLogin(
   timestamp: number,
   action: LoginRateLimitAction = "login",
 ): LoginRateLimitRecordResult {
-  return database.transaction((): LoginRateLimitRecordResult => {
-    const current = getLoginAttempt(database, key, timestamp, action);
-    const existing = database
-      .query("SELECT 1 AS found FROM rate_limits WHERE action = ? AND key = ?")
-      .get(action, key);
-    if (!existing) {
-      pruneRateLimitAction(database, action, LOGIN_ATTEMPT_MAX_ENTRIES - 1, timestamp);
-      const count =
-        first<{ count: number }>(
-          database,
-          "SELECT COUNT(*) AS count FROM rate_limits WHERE action = ?",
-          action,
-        )?.count ?? 0;
-      if (Number(count) >= LOGIN_ATTEMPT_MAX_ENTRIES) {
-        const nextRelease = first<{ next_release: number | null }>(
-          database,
-          "SELECT MIN(blocked_until) AS next_release FROM rate_limits WHERE action = ? AND blocked_until > ?",
-          action,
-          timestamp,
-        )?.next_release;
-        return {
-          recorded: false,
-          retryAfter:
-            nextRelease === null || nextRelease === undefined
-              ? LOGIN_BLOCK_SECONDS
-              : Math.max(1, nextRelease - timestamp),
-        };
+  return database
+    .transaction((): LoginRateLimitRecordResult => {
+      const current = getLoginAttempt(database, key, timestamp, action);
+      const existing = database
+        .query("SELECT 1 AS found FROM rate_limits WHERE action = ? AND key = ?")
+        .get(action, key);
+      if (!existing) {
+        pruneRateLimitAction(database, action, LOGIN_ATTEMPT_MAX_ENTRIES - 1, timestamp);
+        const count =
+          first<{ count: number }>(
+            database,
+            "SELECT COUNT(*) AS count FROM rate_limits WHERE action = ?",
+            action,
+          )?.count ?? 0;
+        if (Number(count) >= LOGIN_ATTEMPT_MAX_ENTRIES) {
+          const nextRelease = first<{ next_release: number | null }>(
+            database,
+            "SELECT MIN(blocked_until) AS next_release FROM rate_limits WHERE action = ? AND blocked_until > ?",
+            action,
+            timestamp,
+          )?.next_release;
+          return {
+            recorded: false,
+            retryAfter:
+              nextRelease === null || nextRelease === undefined
+                ? LOGIN_BLOCK_SECONDS
+                : Math.max(1, nextRelease - timestamp),
+          };
+        }
       }
-    }
-    const failures = current.failures + 1;
-    const windowStartedAt = current.failures === 0 ? timestamp : current.windowStartedAt;
-    const maxFailures =
-      action === "login_address" ? LOGIN_ADDRESS_MAX_FAILURES : LOGIN_MAX_FAILURES;
-    const blockedUntil = failures >= maxFailures ? timestamp + LOGIN_BLOCK_SECONDS : 0;
+      const failures = current.failures + 1;
+      const windowStartedAt = current.failures === 0 ? timestamp : current.windowStartedAt;
+      const maxFailures =
+        action === "login_address" ? LOGIN_ADDRESS_MAX_FAILURES : LOGIN_MAX_FAILURES;
+      const blockedUntil = failures >= maxFailures ? timestamp + LOGIN_BLOCK_SECONDS : 0;
 
-    database
-      .query(
-        `
+      database
+        .query(
+          `
       INSERT INTO rate_limits (action, key, points, window_started_at, blocked_until, updated_at)
       VALUES (?, ?, ?, ?, ?, ?)
       ON CONFLICT(action, key) DO UPDATE SET
@@ -299,10 +328,11 @@ export function recordFailedLogin(
         blocked_until = excluded.blocked_until,
         updated_at = excluded.updated_at
     `,
-      )
-      .run(action, key, failures, windowStartedAt, blockedUntil, timestamp);
-    return { recorded: true };
-  })();
+        )
+        .run(action, key, failures, windowStartedAt, blockedUntil, timestamp);
+      return { recorded: true };
+    })
+    .immediate();
 }
 
 export function resetLoginAttempt(
@@ -405,7 +435,7 @@ export async function ensureEnvironmentUser(
       syncNoteTags(database, userId, noteId, welcomeMarkdown);
       syncNoteSearchIndexes(database, userId, noteId, "开始记录你的想法", welcomeMarkdown);
     });
-    seed();
+    seed.immediate();
     return { id: userId, username: credentials.username };
   } catch (error) {
     const concurrent = first<UserRow>(
@@ -536,7 +566,9 @@ export async function handleAuthRoute(ctx: RouteContext): Promise<Response | nul
     const payload = await readJson<{ username?: unknown; password?: unknown }>(request, 64 * 1024);
     if (!payload || typeof payload.username !== "string" || typeof payload.password !== "string")
       return jsonError(400, "INVALID_LOGIN", "请输入用户名和密码");
-    if (payload.username.length > LOGIN_USERNAME_MAX_LENGTH)
+    const username = payload.username;
+    const password = payload.password;
+    if (username.length > LOGIN_USERNAME_MAX_LENGTH)
       return jsonError(400, "INVALID_LOGIN", "用户名或密码格式无效");
     const credentials = getAuthCredentials(environment);
     if (!credentials)
@@ -545,61 +577,63 @@ export async function handleAuthRoute(ctx: RouteContext): Promise<Response | nul
         "AUTH_NOT_CONFIGURED",
         "请先配置 XIANGYING_USERNAME 和 XIANGYING_PASSWORD",
       );
-    const attemptKey = loginClientKey(request, environment, clientAddress, payload.username);
+    const attemptKey = loginClientKey(request, environment, clientAddress, username);
     const addressKey = loginClientKey(request, environment, clientAddress);
-    const timestamp = now();
-    const attempt = getLoginAttempt(database, attemptKey, timestamp);
-    const addressAttempt = getLoginAttempt(database, addressKey, timestamp, "login_address");
-    const retryAfter = Math.max(attempt.blockedUntil, addressAttempt.blockedUntil) - timestamp;
-    if (retryAfter > 0)
-      return jsonError(429, "TOO_MANY_LOGIN_ATTEMPTS", "登录尝试过于频繁，请稍后再试", {
-        "Retry-After": String(retryAfter),
-      });
-    const user = await ensureEnvironmentUser(database, credentials, options.realtime);
-    const storedPassword = first<StoredPassword>(
-      database,
-      "SELECT id, username, password_hash, password_salt, password_iterations FROM users WHERE id = ?",
-      user.id,
-    );
-    const usernameMatches = constantTimeEqual(payload.username, credentials.username);
-    const passwordMatches = storedPassword
-      ? constantTimeEqual(
-          await derivePassword(
-            payload.password,
-            storedPassword.password_salt,
-            storedPassword.password_iterations,
-          ),
-          storedPassword.password_hash,
-        )
-      : false;
-    if (!usernameMatches || !passwordMatches) {
-      const userResult = recordFailedLogin(database, attemptKey, timestamp);
-      const addressResult = recordFailedLogin(database, addressKey, timestamp, "login_address");
-      if (!userResult.recorded || !addressResult.recorded) {
-        const capacityRetryAfter = Math.max(
-          userResult.recorded ? 0 : userResult.retryAfter,
-          addressResult.recorded ? 0 : addressResult.retryAfter,
-        );
+    return await withLoginAttemptLock(database, attemptKey, async () => {
+      const timestamp = now();
+      const attempt = getLoginAttempt(database, attemptKey, timestamp);
+      const addressAttempt = getLoginAttempt(database, addressKey, timestamp, "login_address");
+      const retryAfter = Math.max(attempt.blockedUntil, addressAttempt.blockedUntil) - timestamp;
+      if (retryAfter > 0)
         return jsonError(429, "TOO_MANY_LOGIN_ATTEMPTS", "登录尝试过于频繁，请稍后再试", {
-          "Retry-After": String(capacityRetryAfter),
+          "Retry-After": String(retryAfter),
         });
+      const user = await ensureEnvironmentUser(database, credentials, options.realtime);
+      const storedPassword = first<StoredPassword>(
+        database,
+        "SELECT id, username, password_hash, password_salt, password_iterations FROM users WHERE id = ?",
+        user.id,
+      );
+      const usernameMatches = constantTimeEqual(username, credentials.username);
+      const passwordMatches = storedPassword
+        ? constantTimeEqual(
+            await derivePassword(
+              password,
+              storedPassword.password_salt,
+              storedPassword.password_iterations,
+            ),
+            storedPassword.password_hash,
+          )
+        : false;
+      if (!usernameMatches || !passwordMatches) {
+        const userResult = recordFailedLogin(database, attemptKey, timestamp);
+        const addressResult = recordFailedLogin(database, addressKey, timestamp, "login_address");
+        if (!userResult.recorded || !addressResult.recorded) {
+          const capacityRetryAfter = Math.max(
+            userResult.recorded ? 0 : userResult.retryAfter,
+            addressResult.recorded ? 0 : addressResult.retryAfter,
+          );
+          return jsonError(429, "TOO_MANY_LOGIN_ATTEMPTS", "登录尝试过于频繁，请稍后再试", {
+            "Retry-After": String(capacityRetryAfter),
+          });
+        }
+        return jsonError(401, "INVALID_CREDENTIALS", "用户名或密码不正确");
       }
-      return jsonError(401, "INVALID_CREDENTIALS", "用户名或密码不正确");
-    }
-    resetLoginAttempt(database, attemptKey);
-    resetLoginAttempt(database, addressKey, "login_address");
+      resetLoginAttempt(database, attemptKey);
+      resetLoginAttempt(database, addressKey, "login_address");
 
-    const session = createOpaqueToken();
-    const createdAt = now();
-    database
-      .query(
-        "INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
-      )
-      .run(await digestHex(session), user.id, createdAt, createdAt + SESSION_TTL);
-    pruneUserSessions(database, user.id);
-    const headers = new Headers();
-    setSessionCookie(headers, request, session, environment, SESSION_COOKIE_TTL, clientAddress);
-    return json({ user }, 200, headers);
+      const session = createOpaqueToken();
+      const createdAt = now();
+      database
+        .query(
+          "INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
+        )
+        .run(await digestHex(session), user.id, createdAt, createdAt + SESSION_TTL);
+      pruneUserSessions(database, user.id);
+      const headers = new Headers();
+      setSessionCookie(headers, request, session, environment, SESSION_COOKIE_TTL, clientAddress);
+      return json({ user }, 200, headers);
+    });
   }
 
   if (method === "POST" && url.pathname === "/api/auth/logout") {

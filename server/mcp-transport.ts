@@ -18,6 +18,7 @@ export const MCP_PATH = "/mcp";
 export const MCP_POST_IDLE_TIMEOUT_SECONDS = 60;
 export const MCP_RATE_LIMIT_WINDOW_SECONDS = 60;
 export const MCP_RATE_LIMIT_MAX_REQUESTS = 240;
+export const MCP_AUTH_FAILURE_MAX_REQUESTS = 30;
 
 const MCP_CONTENT_FIELDS = new Map([
   ["save_note", "contentMarkdown"],
@@ -73,52 +74,62 @@ function pathToken(request: Request) {
 
 const nextMcpRateLimitCleanupAt = new WeakMap<SqliteDatabase, number>();
 
-function checkMcpRateLimit(database: SqliteDatabase, key: string) {
+function checkMcpRateLimit(
+  database: SqliteDatabase,
+  key: string,
+  action: "mcp" | "mcp_auth" = "mcp",
+  maxRequests = MCP_RATE_LIMIT_MAX_REQUESTS,
+) {
   const timestamp = now();
   const nextCleanupAt = nextMcpRateLimitCleanupAt.get(database) ?? 0;
   if (timestamp >= nextCleanupAt) {
     nextMcpRateLimitCleanupAt.set(database, timestamp + MCP_RATE_LIMIT_WINDOW_SECONDS);
     cleanupExpiredRateLimits(database, timestamp);
     database
-      .query("DELETE FROM rate_limits WHERE action = 'mcp' AND updated_at < ?")
+      .query("DELETE FROM rate_limits WHERE action IN ('mcp', 'mcp_auth') AND updated_at < ?")
       .run(timestamp - 3600);
   }
 
-  return database.transaction((): { retryAfter: number } | null => {
-    const row = database
-      .query("SELECT points, window_started_at FROM rate_limits WHERE action = 'mcp' AND key = ?")
-      .get(key) as { points: number; window_started_at: number } | null | undefined;
+  return database
+    .transaction((): { retryAfter: number } | null => {
+      const row = database
+        .query("SELECT points, window_started_at FROM rate_limits WHERE action = ? AND key = ?")
+        .get(action, key) as { points: number; window_started_at: number } | null | undefined;
 
-    if (!row || timestamp - row.window_started_at >= MCP_RATE_LIMIT_WINDOW_SECONDS) {
-      database
-        .query(
-          `
+      if (!row || timestamp - row.window_started_at >= MCP_RATE_LIMIT_WINDOW_SECONDS) {
+        database
+          .query(
+            `
         INSERT INTO rate_limits (action, key, points, window_started_at, blocked_until, updated_at)
-        VALUES ('mcp', ?, 1, ?, 0, ?)
+        VALUES (?, ?, 1, ?, 0, ?)
         ON CONFLICT(action, key) DO UPDATE SET
           points = 1,
           window_started_at = excluded.window_started_at,
           blocked_until = 0,
           updated_at = excluded.updated_at
       `,
+          )
+          .run(action, key, timestamp, timestamp);
+        return null;
+      }
+
+      if (row.points >= maxRequests) {
+        return {
+          retryAfter: Math.max(
+            1,
+            row.window_started_at + MCP_RATE_LIMIT_WINDOW_SECONDS - timestamp,
+          ),
+        };
+      }
+
+      database
+        .query(
+          "UPDATE rate_limits SET points = points + 1, updated_at = ? WHERE action = ? AND key = ?",
         )
-        .run(key, timestamp, timestamp);
+        .run(timestamp, action, key);
       return null;
-    }
-
-    if (row.points >= MCP_RATE_LIMIT_MAX_REQUESTS) {
-      return {
-        retryAfter: Math.max(1, row.window_started_at + MCP_RATE_LIMIT_WINDOW_SECONDS - timestamp),
-      };
-    }
-
-    database
-      .query(
-        "UPDATE rate_limits SET points = points + 1, updated_at = ? WHERE action = 'mcp' AND key = ?",
-      )
-      .run(timestamp, key);
-    return null;
-  })();
+    })
+    .immediate();
 }
 
 function validateOrigin(request: Request, environment: Record<string, string | undefined>) {
@@ -286,8 +297,11 @@ function normalizeMcpMessage(
     const contentField =
       typeof toolName === "string" ? MCP_CONTENT_FIELDS.get(toolName) : undefined;
     const contentValue =
-      argumentsValue && typeof argumentsValue === "object" && !Array.isArray(argumentsValue)
-        ? (argumentsValue as Record<string, unknown>)[contentField ?? ""]
+      contentField &&
+      argumentsValue &&
+      typeof argumentsValue === "object" &&
+      !Array.isArray(argumentsValue)
+        ? (argumentsValue as Record<string, unknown>)[contentField]
         : undefined;
     if (typeof contentValue === "string" && contentValue.length > NOTE_CONTENT_MAX_LENGTH) {
       const nextStep = "请缩短本次字段；替换或分段追加仍受单篇笔记正文总长度上限约束。";
@@ -365,15 +379,26 @@ export async function handleMcpRequest(request: Request, options: ServerOptions)
   if (!expectedToken)
     return jsonError(503, "MCP_AUTH_NOT_CONFIGURED", "请先配置 XIANGYING_MCP_TOKEN");
 
+  const clientIp = rateLimitClientAddress(request, environment, options.clientAddress);
   const suppliedToken = pathToken(request);
   if (!suppliedToken || !constantTimeEqual(suppliedToken, expectedToken)) {
+    const authLimit = checkMcpRateLimit(
+      options.database,
+      clientIp,
+      "mcp_auth",
+      MCP_AUTH_FAILURE_MAX_REQUESTS,
+    );
+    if (authLimit)
+      return jsonError(429, "TOO_MANY_MCP_REQUESTS", "MCP 请求过于频繁，请稍后再试", {
+        "Retry-After": String(authLimit.retryAfter),
+      });
     return jsonError(401, "INVALID_MCP_TOKEN", "MCP URL 令牌无效或缺失");
   }
 
   const originError = validateOrigin(request, environment);
   if (originError) return originError;
 
-  const rateLimitKey = `${rateLimitClientAddress(request, environment, options.clientAddress)}:${(await digestHex(suppliedToken)).slice(0, 32)}`;
+  const rateLimitKey = `${clientIp}:${(await digestHex(suppliedToken)).slice(0, 32)}`;
   const rateLimit = checkMcpRateLimit(options.database, rateLimitKey);
   if (rateLimit)
     return jsonError(429, "TOO_MANY_MCP_REQUESTS", "MCP 请求过于频繁，请稍后再试", {

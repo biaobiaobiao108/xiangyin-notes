@@ -134,4 +134,8 @@ describe("note tags", () => {
     expect(hasTag("正文 #Tagger", "tag")).toBe(false);
     expect(hasTag("正文 #Tagger #Tag", "tag")).toBe(true);
   });
+
+  test("does not treat a line-leading inline triple-backtick span as an unclosed fence", () => {
+    expect(extractTags("```inline`code```\n\n#important")).toEqual(["important"]);
+  });
 });

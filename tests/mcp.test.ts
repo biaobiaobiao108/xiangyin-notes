@@ -4,7 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { applyMigrations, openDatabase, type SqliteDatabase } from "../server/db";
 import { handleRequest, redactSensitivePath } from "../server/index";
-import { MCP_PATH, MCP_RATE_LIMIT_MAX_REQUESTS } from "../server/mcp-transport";
+import {
+  MCP_AUTH_FAILURE_MAX_REQUESTS,
+  MCP_PATH,
+  MCP_RATE_LIMIT_MAX_REQUESTS,
+} from "../server/mcp-transport";
 import { createNote } from "../server/routes/notes";
 import { NOTE_BODY_MAX_BYTES } from "../server/core";
 
@@ -3863,5 +3867,37 @@ describe("remote MCP endpoint", () => {
     );
     expect(success).toMatchObject({ updatedCount: 1, failedCount: 0 });
     expect(success.partial).toBe(false);
+  });
+
+  test("rate-limits repeated invalid MCP token attempts without blocking valid tokens", async () => {
+    const environment = { ...credentials, XIANGYING_MCP_TOKEN: token };
+    for (let attempt = 0; attempt < MCP_AUTH_FAILURE_MAX_REQUESTS; attempt += 1) {
+      const response = await handleRequest(
+        new Request("http://localhost/mcp/wrong-token", { method: "POST" }),
+        { database, environment, assetRoot, clientAddress: "198.51.100.10" },
+      );
+      expect(response.status).toBe(401);
+    }
+
+    const blocked = await handleRequest(
+      new Request("http://localhost/mcp/wrong-token", { method: "POST" }),
+      { database, environment, assetRoot, clientAddress: "198.51.100.10" },
+    );
+    expect(blocked.status).toBe(429);
+    expect(blocked.headers.get("Retry-After")).toBeTruthy();
+
+    const valid = await handleRequest(
+      new Request(`http://localhost/mcp/${token}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      }),
+      { database, environment, assetRoot, clientAddress: "198.51.100.10" },
+    );
+    expect(valid.status).not.toBe(429);
+    expect(valid.status).not.toBe(401);
   });
 });
