@@ -362,7 +362,7 @@ export function useWorkspaceRuntime({
       if (!alreadyInList) setTotalNotes((value) => value + 1);
       playListTransition();
       setSelectedNote(noteMetadataSnapshot(note));
-      setIsNoteLoading(true);
+      setIsNoteLoading(false);
       selectedRef.current = note;
       activeNoteIdRef.current = note.id;
       clearPendingForNote(note.id);

@@ -378,6 +378,7 @@ test("keeps missing draft metadata until it is saved or cleared", async () => {
     expect(first[0]).toMatchObject({
       id: draft.id,
       title: draft.title,
+      preview: "正文",
       notebookName: "本地草稿",
       notebookId: draft.notebookId,
       isFavorite: draft.isFavorite,

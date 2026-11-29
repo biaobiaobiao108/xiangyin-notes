@@ -104,11 +104,29 @@ function draftRecoveryNoteKey(userId: string, noteId: string) {
 
 type MissingDraftRecord = {
   title: string;
+  preview: string;
   notebookId: string;
   isFavorite: boolean;
   version: number;
   recoveredAt: number;
 };
+
+const MISSING_DRAFT_PREVIEW_LIMIT = 180;
+
+// 列表里的草稿行也需要一段可读的正文摘要；这里只做轻量清理，
+// 完整预览由服务端在笔记保存后重新生成。
+function missingDraftPreview(markdown: string) {
+  const text = markdown
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/^[ \t]{0,3}(?:#{1,6}|>|[-+*]|\d+[.)])[ \t]+/gm, "")
+    .replace(/[*_~`]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return text.slice(0, MISSING_DRAFT_PREVIEW_LIMIT);
+}
 
 function missingDraftIndexKey(userId: string) {
   return `${MISSING_DRAFT_INDEX_PREFIX}${userId}`;
@@ -129,6 +147,7 @@ function readMissingDraftIndex(userId: string): Record<string, MissingDraftRecor
         !isRecord(record) ||
         typeof record.title !== "string" ||
         record.title.length > 200 ||
+        (record.preview !== undefined && typeof record.preview !== "string") ||
         typeof record.notebookId !== "string" ||
         typeof record.isFavorite !== "boolean" ||
         !Number.isSafeInteger(record.version) ||
@@ -139,6 +158,10 @@ function readMissingDraftIndex(userId: string): Record<string, MissingDraftRecor
         continue;
       records[noteId] = {
         title: record.title,
+        preview:
+          typeof record.preview === "string"
+            ? record.preview.slice(0, MISSING_DRAFT_PREVIEW_LIMIT)
+            : "",
         notebookId: record.notebookId,
         isFavorite: record.isFavorite,
         version: record.version as number,
@@ -163,6 +186,7 @@ export function rememberMissingDraft(userId: string | null, draft: NoteDraft) {
   const previous = records[draft.id];
   records[draft.id] = {
     title: draft.title,
+    preview: missingDraftPreview(draft.contentMarkdown),
     notebookId: draft.notebookId,
     isFavorite: draft.isFavorite,
     version: draft.version,
@@ -194,7 +218,7 @@ export function listMissingDraftNotes(userId: string | null): Note[] {
     .map(([id, record]): Note => ({
       id,
       title: record.title,
-      preview: "",
+      preview: record.preview,
       tags: [],
       thumbnail: null,
       notebookId: record.notebookId,
@@ -623,7 +647,7 @@ export async function readMissingNoteDraft(
   const indexRecord = missingDraftRecord(userId, noteId);
   return {
     notebookName: "本地草稿",
-    preview: "",
+    preview: missingDraftPreview(recovered.contentMarkdown),
     tags: [],
     thumbnail: null,
     createdAt: indexRecord?.recoveredAt ?? 0,
