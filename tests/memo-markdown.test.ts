@@ -104,6 +104,15 @@ describe("memo Markdown rendering", () => {
     );
   });
 
+  test("clamps very long table delimiters", () => {
+    const delimiter = "-".repeat(10_000);
+    const html = renderMemoMarkdown(
+      `| 列一 | 列二 |\n| ${delimiter} | ${delimiter} |\n| 内容 | 示例 |`,
+    );
+    expect(html).toContain('<table style="width: 1920px">');
+    expect(html.match(/<col style="width: 960px">/gu)).toHaveLength(2);
+  });
+
   test("adds display breaks to long runs without changing their contents", () => {
     const hash = "0123456789abcdef".repeat(4);
     const html = renderMemoMarkdown(

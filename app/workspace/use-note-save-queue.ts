@@ -2,7 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api } from "../api";
 import type { Note, NoteSummary, Notebook, TaskSummary } from "../../shared/types";
 import { mergeTaskToggleIntoDraft } from "../../shared/tasks";
-import { clearDraftRecovery, noteMatchesDraft, writeDraftRecovery } from "./draft-recovery";
+import {
+  clearDraftRecovery,
+  listMissingDraftNotes,
+  noteMatchesDraft,
+  rememberMissingDraft,
+  writeDraftRecovery,
+} from "./draft-recovery";
 import { errorMessage, toNoteDraft, toNoteSummary, type NoteDraft } from "./helpers";
 
 const KEEPALIVE_BODY_MAX_BYTES = 48 * 1024;
@@ -84,6 +90,17 @@ export function useNoteSaveQueue(options: UseNoteSaveQueueOptions) {
   const unconfirmedSavesRef = useRef(new Map<string, SaveAttempt>());
   const noteMutationsRef = useRef(new Map<string, Promise<unknown>>());
   const failedSavesRef = useRef(new Map<string, unknown>());
+  const [missingDraftNotes, setMissingDraftNotes] = useState<Note[]>(() =>
+    listMissingDraftNotes(userId),
+  );
+
+  const refreshMissingDraftNotes = useCallback(() => {
+    setMissingDraftNotes(listMissingDraftNotes(userId));
+  }, [userId]);
+
+  useEffect(() => {
+    refreshMissingDraftNotes();
+  }, [refreshMissingDraftNotes]);
 
   const recordSaveFailure = useCallback(
     (noteId: string, reason: unknown) => {
@@ -94,7 +111,11 @@ export function useNoteSaveQueue(options: UseNoteSaveQueueOptions) {
       if (splitSelectedRef?.current?.id === noteId) setSplitSaveState?.(state);
       if (state === "missing") {
         const draft = pendingSavesRef.current.get(noteId);
-        if (draft) writeDraftRecovery(userId, draft);
+        if (draft) {
+          writeDraftRecovery(userId, draft);
+          rememberMissingDraft(userId, draft);
+          refreshMissingDraftNotes();
+        }
         if (isMissingNoteError(previous)) return;
       }
       if (!trashOperationsRef.current.has(noteId)) {
@@ -107,7 +128,15 @@ export function useNoteSaveQueue(options: UseNoteSaveQueueOptions) {
         );
       }
     },
-    [activeNoteIdRef, setSplitSaveState, setToast, splitSelectedRef, trashOperationsRef, userId],
+    [
+      activeNoteIdRef,
+      refreshMissingDraftNotes,
+      setSplitSaveState,
+      setToast,
+      splitSelectedRef,
+      trashOperationsRef,
+      userId,
+    ],
   );
 
   const markNoteMissing = useCallback(
@@ -211,7 +240,10 @@ export function useNoteSaveQueue(options: UseNoteSaveQueueOptions) {
             draftRecoveryTimersRef.current.delete(noteId);
 
             if (next) writeDraftRecovery(userId, next);
-            else clearDraftRecovery(userId, noteId, draft);
+            else {
+              clearDraftRecovery(userId, noteId, draft);
+              refreshMissingDraftNotes();
+            }
 
             failedSavesRef.current.delete(noteId);
             const nextSummary = next ? toNoteSummary(next) : undefined;
@@ -284,6 +316,7 @@ export function useNoteSaveQueue(options: UseNoteSaveQueueOptions) {
       setSplitSelectedNote,
       setSplitSaveState,
       onSearchableFieldsSaved,
+      refreshMissingDraftNotes,
       userId,
     ],
   );
@@ -296,6 +329,10 @@ export function useNoteSaveQueue(options: UseNoteSaveQueueOptions) {
       for (const field of changedFields ?? ALL_SAVE_FIELDS) fields.add(field);
       pendingFieldsRef.current.set(pendingDraft.id, fields);
       const missing = isMissingNoteError(failedSavesRef.current.get(pendingDraft.id));
+      if (missing && (!changedFields || changedFields.includes("title"))) {
+        rememberMissingDraft(userId, pendingDraft);
+        refreshMissingDraftNotes();
+      }
       if (!missing) {
         if (activeNoteIdRef.current === pendingDraft.id) setSaveState("saving");
         if (splitSelectedRef?.current?.id === pendingDraft.id) setSplitSaveState?.("saving");
@@ -324,7 +361,14 @@ export function useNoteSaveQueue(options: UseNoteSaveQueueOptions) {
       }, 800);
       saveTimersRef.current.set(pendingDraft.id, timer);
     },
-    [activeNoteIdRef, runSave, setSplitSaveState, splitSelectedRef, userId],
+    [
+      activeNoteIdRef,
+      refreshMissingDraftNotes,
+      runSave,
+      setSplitSaveState,
+      splitSelectedRef,
+      userId,
+    ],
   );
 
   const saveNoteNow = useCallback(
@@ -402,8 +446,9 @@ export function useNoteSaveQueue(options: UseNoteSaveQueueOptions) {
       unconfirmedSavesRef.current.delete(noteId);
       failedSavesRef.current.delete(noteId);
       clearDraftRecovery(userId, noteId, savedDraft);
+      refreshMissingDraftNotes();
     },
-    [userId],
+    [refreshMissingDraftNotes, userId],
   );
 
   const cancelSaveTimer = useCallback((noteId: string) => {
@@ -761,6 +806,7 @@ export function useNoteSaveQueue(options: UseNoteSaveQueueOptions) {
     setSaveState,
     pendingSavesRef,
     failedSavesRef,
+    missingDraftNotes,
     persist,
     runSave,
     saveImmediately,

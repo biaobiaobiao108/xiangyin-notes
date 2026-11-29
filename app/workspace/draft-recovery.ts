@@ -3,6 +3,8 @@ import type { Note } from "../../shared/types";
 import { createUuid } from "../uuid";
 
 export const DRAFT_RECOVERY_KEY_PREFIX = "xiangying_note_draft_recovery:";
+const MISSING_DRAFT_INDEX_PREFIX = "xiangying_missing_drafts:";
+const MISSING_DRAFT_INDEX_MAX_ENTRIES = 100;
 // 正文上限是 1,000,000 个 UTF-16 code units，按最坏情况转成 UTF-8 后仍要留出
 // JSON 转义余量，否则接近上限的长笔记会静默失去本地恢复副本。
 const MAX_DRAFT_RECOVERY_BYTES = 8 * 1024 * 1024;
@@ -98,6 +100,116 @@ function beginDraftOperation(key: string, serialized?: string) {
 
 function draftRecoveryNoteKey(userId: string, noteId: string) {
   return `${DRAFT_RECOVERY_KEY_PREFIX}${userId}:${noteId}`;
+}
+
+type MissingDraftRecord = {
+  title: string;
+  notebookId: string;
+  isFavorite: boolean;
+  version: number;
+  recoveredAt: number;
+};
+
+function missingDraftIndexKey(userId: string) {
+  return `${MISSING_DRAFT_INDEX_PREFIX}${userId}`;
+}
+
+function readMissingDraftIndex(userId: string): Record<string, MissingDraftRecord> {
+  if (typeof window === "undefined") return {};
+  try {
+    const serialized = window.localStorage.getItem(missingDraftIndexKey(userId));
+    if (!serialized) return {};
+    const value: unknown = JSON.parse(serialized);
+    if (!isRecord(value)) return {};
+    const records: Record<string, MissingDraftRecord> = {};
+    for (const [noteId, record] of Object.entries(value)) {
+      if (
+        !noteId ||
+        noteId.length > 64 ||
+        !isRecord(record) ||
+        typeof record.title !== "string" ||
+        record.title.length > 200 ||
+        typeof record.notebookId !== "string" ||
+        typeof record.isFavorite !== "boolean" ||
+        !Number.isSafeInteger(record.version) ||
+        (record.version as number) < 1 ||
+        !Number.isSafeInteger(record.recoveredAt) ||
+        (record.recoveredAt as number) < 0
+      )
+        continue;
+      records[noteId] = {
+        title: record.title,
+        notebookId: record.notebookId,
+        isFavorite: record.isFavorite,
+        version: record.version as number,
+        recoveredAt: record.recoveredAt as number,
+      };
+    }
+    return records;
+  } catch {
+    return {};
+  }
+}
+
+function writeMissingDraftIndex(userId: string, records: Record<string, MissingDraftRecord>) {
+  try {
+    window.localStorage.setItem(missingDraftIndexKey(userId), JSON.stringify(records));
+  } catch {}
+}
+
+export function rememberMissingDraft(userId: string | null, draft: NoteDraft) {
+  if (!userId || typeof window === "undefined") return;
+  const records = readMissingDraftIndex(userId);
+  const previous = records[draft.id];
+  records[draft.id] = {
+    title: draft.title,
+    notebookId: draft.notebookId,
+    isFavorite: draft.isFavorite,
+    version: draft.version,
+    recoveredAt: previous?.recoveredAt ?? Math.floor(Date.now() / 1000),
+  };
+  const pruned = Object.fromEntries(
+    Object.entries(records)
+      .sort(([, left], [, right]) => right.recoveredAt - left.recoveredAt)
+      .slice(0, MISSING_DRAFT_INDEX_MAX_ENTRIES),
+  );
+  writeMissingDraftIndex(userId, pruned);
+}
+
+export function clearMissingDraft(userId: string | null, noteId: string) {
+  if (!userId || typeof window === "undefined") return;
+  const records = readMissingDraftIndex(userId);
+  if (!(noteId in records)) return;
+  delete records[noteId];
+  writeMissingDraftIndex(userId, records);
+}
+
+function missingDraftRecord(userId: string, noteId: string) {
+  return readMissingDraftIndex(userId)[noteId];
+}
+
+export function listMissingDraftNotes(userId: string | null): Note[] {
+  if (!userId || typeof window === "undefined") return [];
+  return Object.entries(readMissingDraftIndex(userId))
+    .map(([id, record]): Note => ({
+      id,
+      title: record.title,
+      preview: "",
+      tags: [],
+      thumbnail: null,
+      notebookId: record.notebookId,
+      notebookName: "本地草稿",
+      isFavorite: record.isFavorite,
+      deletedAt: null,
+      version: record.version,
+      createdAt: record.recoveredAt,
+      updatedAt: record.recoveredAt,
+      contentMarkdown: "",
+    }))
+    .sort(
+      (left, right) =>
+        right.updatedAt - left.updatedAt || (left.id < right.id ? 1 : left.id > right.id ? -1 : 0),
+    );
 }
 
 export function draftRecoveryStorageKey(userId: string, noteId: string) {
@@ -503,14 +615,19 @@ export async function readMissingNoteDraft(
   snapshot?: Note | null,
 ): Promise<Note | null> {
   const recovered = draft ?? (await readDraftRecovery(userId, noteId));
-  if (!recovered) return null;
+  if (!recovered) {
+    clearMissingDraft(userId, noteId);
+    return null;
+  }
+  rememberMissingDraft(userId, recovered);
+  const indexRecord = missingDraftRecord(userId, noteId);
   return {
     notebookName: "本地草稿",
     preview: "",
     tags: [],
     thumbnail: null,
-    createdAt: 0,
-    updatedAt: 0,
+    createdAt: indexRecord?.recoveredAt ?? 0,
+    updatedAt: indexRecord?.recoveredAt ?? 0,
     ...(snapshot?.id === noteId ? snapshot : null),
     ...recovered,
     deletedAt: null,
@@ -519,6 +636,7 @@ export async function readMissingNoteDraft(
 
 export function clearDraftRecovery(userId: string | null, noteId: string, savedDraft?: NoteDraft) {
   if (!userId || typeof window === "undefined") return;
+  clearMissingDraft(userId, noteId);
   const noteKey = draftRecoveryNoteKey(userId, noteId);
   invalidateRecoveryReads(noteKey);
   const ownKey = draftRecoveryStorageKey(userId, noteId);
@@ -591,7 +709,8 @@ export function clearAllDraftRecoveries() {
     const keys: string[] = [];
     for (let index = 0; index < window.localStorage.length; index += 1) {
       const key = window.localStorage.key(index);
-      if (key?.startsWith(DRAFT_RECOVERY_KEY_PREFIX)) keys.push(key);
+      if (key?.startsWith(DRAFT_RECOVERY_KEY_PREFIX) || key?.startsWith(MISSING_DRAFT_INDEX_PREFIX))
+        keys.push(key);
     }
     for (const key of keys) window.localStorage.removeItem(key);
   } catch {}

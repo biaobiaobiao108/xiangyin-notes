@@ -347,3 +347,57 @@ test("older IndexedDB completions cannot remove, overwrite or restore a newer re
     else Reflect.deleteProperty(globalThis, "IDBKeyRange");
   }
 });
+
+test("keeps missing draft metadata until it is saved or cleared", async () => {
+  const {
+    listMissingDraftNotes,
+    rememberMissingDraft,
+    clearMissingDraft,
+    clearAllDraftRecoveries,
+  } = await import("../app/workspace/draft-recovery");
+  const windowDescriptor = Object.getOwnPropertyDescriptor(globalThis, "window");
+  const local = new Map<string, string>();
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: {
+      localStorage: {
+        getItem: (key: string) => local.get(key) ?? null,
+        setItem: (key: string, value: string) => local.set(key, value),
+        removeItem: (key: string) => local.delete(key),
+        get length() {
+          return local.size;
+        },
+        key: (index: number) => [...local.keys()][index] ?? null,
+      },
+    },
+  });
+  try {
+    rememberMissingDraft("owner", draft);
+    const first = listMissingDraftNotes("owner");
+    expect(first).toHaveLength(1);
+    expect(first[0]).toMatchObject({
+      id: draft.id,
+      title: draft.title,
+      notebookName: "本地草稿",
+      notebookId: draft.notebookId,
+      isFavorite: draft.isFavorite,
+      deletedAt: null,
+    });
+    expect(listMissingDraftNotes("other")).toEqual([]);
+
+    rememberMissingDraft("owner", { ...draft, title: "更新后的草稿" });
+    const updated = listMissingDraftNotes("owner");
+    expect(updated[0]?.title).toBe("更新后的草稿");
+    expect(updated[0]?.updatedAt).toBe(first[0]?.updatedAt);
+
+    clearMissingDraft("owner", draft.id);
+    expect(listMissingDraftNotes("owner")).toEqual([]);
+
+    rememberMissingDraft("owner", draft);
+    clearAllDraftRecoveries();
+    expect(listMissingDraftNotes("owner")).toEqual([]);
+  } finally {
+    if (windowDescriptor) Object.defineProperty(globalThis, "window", windowDescriptor);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
+});

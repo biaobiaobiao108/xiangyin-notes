@@ -39,7 +39,7 @@ export type UseWorkspaceCollectionActionsOptions = {
   setKanbanRefreshToken: Dispatch<SetStateAction<number>>;
   setTaskRefreshToken: Dispatch<SetStateAction<number>>;
   replaceList: (notes: NoteSummary[]) => void;
-  removeFromList: (noteId: string) => void;
+  removeFromList: (noteId: string, options?: { selectNext?: boolean }) => void;
   removeManyFromList: (noteIds: string[]) => void;
   clearNoteSelection: () => void;
   requestListTransition: () => void;
@@ -139,7 +139,7 @@ export function useWorkspaceCollectionActions({
           if (splitNoteIdRef.current === noteId) closeSplitRef.current();
           revealCreatedNote(saved, { view: "all", notebookId: saved.notebookId });
           clearPendingForNote(noteId, draft);
-          removeFromList(noteId);
+          if (saved.id !== noteId) removeFromList(noteId, { selectNext: false });
           void refreshNotebooks();
           notifyInfo("草稿已另存为新笔记");
         },

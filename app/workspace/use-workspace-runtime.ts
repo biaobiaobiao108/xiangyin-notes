@@ -168,6 +168,7 @@ export function useWorkspaceRuntime({
     setSaveState,
     pendingSavesRef,
     failedSavesRef,
+    missingDraftNotes,
     persist,
     flushPendingSaves,
     flushDraftRecoveries,
@@ -216,6 +217,7 @@ export function useWorkspaceRuntime({
     selectedRef,
     selectedIdRef,
     isMissingDraft,
+    missingDraftNotes,
     notesRef,
     setHasMoreNotes,
     setTotalNotes,
@@ -352,11 +354,12 @@ export function useWorkspaceRuntime({
       setView(target.view);
       setNotebookId(target.notebookId);
       setQuery("");
+      const alreadyInList = notesRef.current.some((currentNote) => currentNote.id === note.id);
       replaceList([
         toNoteSummary(note),
         ...notesRef.current.filter((currentNote) => currentNote.id !== note.id),
       ]);
-      setTotalNotes((value) => value + 1);
+      if (!alreadyInList) setTotalNotes((value) => value + 1);
       playListTransition();
       setSelectedNote(noteMetadataSnapshot(note));
       setIsNoteLoading(true);

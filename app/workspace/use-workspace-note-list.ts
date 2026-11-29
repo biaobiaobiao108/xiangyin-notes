@@ -35,6 +35,7 @@ type Options = {
   selectedRef: Ref<Note | null>;
   selectedIdRef: Ref<string | null>;
   isMissingDraft: (noteId: string) => boolean;
+  missingDraftNotes: Note[];
   notesRef: Ref<NoteSummary[]>;
   setHasMoreNotes: Dispatch<SetStateAction<boolean>>;
   setTotalNotes: Dispatch<SetStateAction<number>>;
@@ -86,6 +87,7 @@ export function useWorkspaceNoteList({
   selectedRef,
   selectedIdRef,
   isMissingDraft,
+  missingDraftNotes,
   notesRef,
   setHasMoreNotes,
   setTotalNotes,
@@ -168,13 +170,24 @@ export function useWorkspaceNoteList({
         return;
       const active = selectedRef.current;
       const latestNotes = preserveNewerNoteSummaries(result.notes, notesRef.current);
-      const notesToDisplay =
+      const injected = new Map<string, NoteSummary>();
+      for (const note of missingDraftNotes) {
+        if (shouldKeepActiveNoteInList(note, notebooks, view, deferredQuery, notebookId))
+          injected.set(note.id, toNoteSummary(note));
+      }
+      if (
         active &&
         !latestNotes.some((note) => note.id === active.id) &&
         (isMissingDraft(active.id) ||
           shouldKeepActiveNoteInList(active, notebooks, view, deferredQuery, notebookId))
-          ? [toNoteSummary(active), ...latestNotes]
-          : latestNotes;
+      )
+        injected.set(active.id, toNoteSummary(active));
+      const notesToDisplay = [
+        ...Array.from(injected.values()).filter(
+          (note) => !latestNotes.some((latest) => latest.id === note.id),
+        ),
+        ...latestNotes,
+      ];
       const orderedNotes = sortNotes(notesToDisplay);
       const total = Math.max(result.total ?? 0, orderedNotes.length);
       const hasMore = Boolean(result.hasMore);
@@ -221,6 +234,7 @@ export function useWorkspaceNoteList({
     listRequestRef,
     listScope,
     listScopeRef,
+    missingDraftNotes,
     navigate,
     nextNotesCursorRef,
     notifyError,

@@ -14,6 +14,7 @@ import type { CommandId } from "../command-menu";
 import { copyPlainText } from "../editor/code-block-copy";
 import { installPwa, type PwaState } from "../pwa";
 import type { ThemePreference } from "../theme";
+import { clearAllDraftRecoveries } from "./draft-recovery";
 import type { ViewLayout } from "./use-workspace-preferences";
 
 export type UseWorkspaceCommandsOptions = {
@@ -167,6 +168,7 @@ export function useWorkspaceCommands({
       notifyError("退出登录失败，请检查网络后重试");
       return;
     }
+    clearAllDraftRecoveries();
     navigate(`/login${window.location.search}`, { replace: true });
   }, [flushPendingSaves, hasUnsavedWork, navigate, notifyError, notifyWarning]);
 

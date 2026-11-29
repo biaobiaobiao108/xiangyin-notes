@@ -3,6 +3,7 @@ import type { CreateNoteCommand } from "../command-parser";
 import { ApiError, api } from "../api";
 import type { Note, NoteView, Notebook } from "../../shared/types";
 import { errorMessage, type NoteDraft } from "./helpers";
+import { createUuid } from "../uuid";
 
 type CreationTarget = { view: NoteView; notebookId?: string };
 
@@ -92,31 +93,55 @@ export function useWorkspaceNoteCreation({
 
   const createRecoveredNote = useCallback(
     async (draft: NoteDraft) => {
-      // Reuse the deleted note's ID so retries after a lost response or reload stay idempotent.
-      const id = draft.id;
       const notebookId = notebooks.find((notebook) => notebook.id === draft.notebookId)?.id;
-      const payload = { id, title: draft.title, contentMarkdown: draft.contentMarkdown };
-      const create = async () => {
+      const payload = { title: draft.title, contentMarkdown: draft.contentMarkdown };
+      const create = async (id: string) => {
+        const createWithNotebook = async (includeNotebook: boolean) => {
+          try {
+            return await api.createNote({
+              ...payload,
+              id,
+              ...(includeNotebook ? { notebookId } : {}),
+            });
+          } catch (error) {
+            if (includeNotebook && error instanceof ApiError && error.code === "NOTEBOOK_NOT_FOUND")
+              return api.createNote({ ...payload, id });
+            throw error;
+          }
+        };
+        return (await createWithNotebook(Boolean(notebookId))).note;
+      };
+      const matchingExistingNote = async () => {
         try {
-          return await api.createNote({ ...payload, notebookId });
+          const { note } = await api.getNote(draft.id);
+          return note.deletedAt === null &&
+            note.title === (draft.title.trim() ? draft.title : "") &&
+            note.contentMarkdown === draft.contentMarkdown
+            ? note
+            : null;
         } catch (error) {
-          if (notebookId && error instanceof ApiError && error.code === "NOTEBOOK_NOT_FOUND")
-            return api.createNote(payload);
+          if (error instanceof ApiError && error.status === 404) return null;
           throw error;
         }
       };
       try {
-        const { note } = await create();
-        return note;
+        // Reuse the deleted note's ID so retries after a lost response or reload stay idempotent.
+        return await create(draft.id);
       } catch (error) {
         if (error instanceof ApiError && error.code === "NOTE_EXISTS") {
-          const { note } = await api.getNote(id);
-          if (
-            note.deletedAt === null &&
-            note.title === (draft.title.trim() ? draft.title : "") &&
-            note.contentMarkdown === draft.contentMarkdown
-          )
-            return note;
+          const existing = await matchingExistingNote();
+          if (existing) return existing;
+          // The ID belongs to a different or deleted note. Keep the recovery
+          // idempotent for the common path, but let this draft save under a new ID.
+          try {
+            return await create(createUuid());
+          } catch (fallbackError) {
+            if (fallbackError instanceof ApiError && fallbackError.code === "INVALID_ASSET")
+              throw new Error(
+                "草稿中的图片附件已不可用。请移除相关引用后另存，或先复制 Markdown。",
+              );
+            throw fallbackError;
+          }
         }
         if (error instanceof ApiError && error.code === "INVALID_ASSET")
           throw new Error("草稿中的图片附件已不可用。请移除相关引用后另存，或先复制 Markdown。");

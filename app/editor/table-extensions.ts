@@ -10,6 +10,7 @@ import type { JSONContent, MarkdownRendererHelpers, MarkdownToken } from "@tipta
 const WIDTH_DASH_OFFSET = 5;
 const MIN_WIDTH_DASHES = 13;
 const MIN_COLUMN_WIDTH = 96;
+const MAX_COLUMN_WIDTH = 960;
 const PIXELS_PER_WIDTH_DASH = 12;
 
 // GFM accepts any delimiter length. Long runs preserve editable column widths
@@ -26,7 +27,10 @@ export function readColumnWidthsFromDelimiter(markdown: string) {
   if (dashCounts.length === 0 || dashCounts.some((count) => count < MIN_WIDTH_DASHES)) return null;
 
   return dashCounts.map((count) =>
-    Math.max(MIN_COLUMN_WIDTH, (count - WIDTH_DASH_OFFSET) * PIXELS_PER_WIDTH_DASH),
+    Math.min(
+      MAX_COLUMN_WIDTH,
+      Math.max(MIN_COLUMN_WIDTH, (count - WIDTH_DASH_OFFSET) * PIXELS_PER_WIDTH_DASH),
+    ),
   );
 }
 
@@ -55,7 +59,10 @@ function renderTableMarkdownWithWidths(node: JSONContent, helpers: MarkdownRende
     const hasLeadingAlignment = /^\s*:/u.test(source);
     const hasTrailingAlignment = /:\s*$/u.test(source);
     const sourceWidth = (source.match(/-/gu) ?? []).length * PIXELS_PER_WIDTH_DASH;
-    const effectiveWidth = width ?? Math.max(MIN_COLUMN_WIDTH, sourceWidth);
+    const effectiveWidth = Math.min(
+      MAX_COLUMN_WIDTH,
+      width ?? Math.max(MIN_COLUMN_WIDTH, sourceWidth),
+    );
     const dashCount = Math.max(
       MIN_WIDTH_DASHES,
       Math.round(effectiveWidth / PIXELS_PER_WIDTH_DASH) + WIDTH_DASH_OFFSET,

@@ -61,7 +61,7 @@ export function useWorkspaceListChanges({
   clearNoteSelection: () => void;
 }) {
   const removeFromList = useCallback(
-    (noteId: string) => {
+    (noteId: string, options?: { selectNext?: boolean }) => {
       const restoreFocus =
         document.activeElement instanceof Element &&
         Boolean(document.activeElement.closest(".note-list-panel"));
@@ -70,7 +70,7 @@ export function useWorkspaceListChanges({
       if (index === -1) return;
       replaceList(notesRef.current.filter((note) => note.id !== noteId));
       setTotalNotes((value) => Math.max(0, value - 1));
-      if (activeNoteIdRef.current === noteId) {
+      if (options?.selectNext !== false && activeNoteIdRef.current === noteId) {
         const nextId = ordered[index + 1]?.id ?? ordered[index - 1]?.id ?? null;
         selectNote(nextId);
         setCardEditingNoteId((current) => (current === noteId ? nextId : current));

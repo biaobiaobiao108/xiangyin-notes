@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from "react";
 import type { Note } from "../../shared/types";
 import { ApiError, api } from "../api";
-import { readOwnedNoteDraft, readMissingNoteDraft } from "./draft-recovery";
+import { clearMissingDraft, readOwnedNoteDraft, readMissingNoteDraft } from "./draft-recovery";
 import { noteMetadataSnapshot, toNoteDraft, type NoteDraft } from "./helpers";
 import { latestSelectedNoteSnapshot } from "./selected-note-sync";
 import { isMissingNoteError, noteSaveFailureState, type SaveState } from "./use-note-save-queue";
@@ -101,6 +101,7 @@ export function useSelectedNoteLoader({
       try {
         const result = await api.getNote(id, { signal: controller.signal });
         if (requestId !== noteLoadRequestRef.current || activeNoteIdRef.current !== id) return;
+        clearMissingDraft(userId, id);
         let loadedNote = latestSelectedNoteSnapshot(result.note, selectedRef.current);
         // The load can outlive a queued save; do not recover the same draft after
         // that save has already succeeded and started clearing its recovery copy.

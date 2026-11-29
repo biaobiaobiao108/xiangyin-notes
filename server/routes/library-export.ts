@@ -88,6 +88,33 @@ function textEntry(name: string, content: string): ZipStreamEntry {
   };
 }
 
+function zipOverheadBytes(names: Iterable<string>, encoder: TextEncoder) {
+  let total = 22;
+  for (const name of names) {
+    const nameBytes = encoder.encode(name.replaceAll("\\", "/")).length;
+    total += 30 + nameBytes + 16 + 46 + nameBytes;
+  }
+  return total;
+}
+
+function memoEntryBytes(
+  month: string,
+  items: Array<{ id: string; time: string; content: string }>,
+  memoBody: { get(id: string): { content_markdown: string } | null | undefined } | null,
+  assetNames: Map<string, string>,
+  encoder: TextEncoder,
+) {
+  let total = encoder.encode(`# ${month} 随记\n\n`).length;
+  for (let index = 0; index < items.length; index += 1) {
+    const item = items[index]!;
+    const body = memoBody ? memoBody.get(item.id)!.content_markdown : item.content;
+    total += encoder.encode(
+      `${index ? "\n---\n\n" : ""}## ${item.time}\n\n${portableMarkdown(body, assetNames, "../附件")}\n`,
+    ).length;
+  }
+  return total;
+}
+
 export async function handleLibraryExport(ctx: RouteContext, user: UserRow): Promise<Response> {
   const timeZone = ctx.url.searchParams.get("timeZone") || "UTC";
   let formatter: Intl.DateTimeFormat;
@@ -282,7 +309,18 @@ export async function handleLibraryExport(ctx: RouteContext, user: UserRow): Pro
       : "";
     const encoder = new TextEncoder();
     const entriesCount = folders.size + noteEntries.length + memoMonths.size + files.length + 2;
-    // Allow for longer local image paths, monthly headings, ZIP headers and the central directory.
+    const noteBody = stageContent
+      ? database.query<{ content_markdown: string }, [string]>(
+          "SELECT content_markdown FROM temp.export_notes WHERE id = ?",
+        )
+      : null;
+    const memoBody = stageContent
+      ? database.query<{ content_markdown: string }, [string]>(
+          "SELECT content_markdown FROM temp.export_memos WHERE id = ?",
+        )
+      : null;
+    // HEAD cannot inspect deferred bodies; use the conservative estimate there.
+    // GET below measures the rewritten text and ZIP framing exactly.
     const estimatedSize =
       files.reduce((sum, file) => sum + file.size + 1024, 0) +
       Math.ceil(snapshot.textBytes.total * 1.15) +
@@ -297,23 +335,40 @@ export async function handleLibraryExport(ctx: RouteContext, user: UserRow): Pro
       encoder.encode(readme).length +
       encoder.encode(missingAssetNotice).length +
       4096;
-    if (entriesCount >= 0xffff || estimatedSize >= 0xffffffff)
+    let exportSize = estimatedSize;
+    if (ctx.method !== "HEAD") {
+      let textBytes = encoder.encode(readme + missingAssetNotice).length;
+      textBytes += encoder.encode(metadata).length;
+      for (const folder of folders.values()) textBytes += encoder.encode(`${folder}/`).length;
+      for (let index = 0; index < noteEntries.length; index += 1) {
+        const note = notes[index]!;
+        const body = noteBody ? noteBody.get(note.id)!.content_markdown : note.content_markdown;
+        textBytes += encoder.encode(portableMarkdown(body, assetNames, "../../附件")).length;
+      }
+      for (const [month, items] of memoMonths)
+        textBytes += memoEntryBytes(month, items, memoBody, assetNames, encoder);
+      textBytes += files.reduce((sum, file) => sum + file.size, 0);
+      exportSize =
+        textBytes +
+        zipOverheadBytes(
+          [
+            "说明.txt",
+            "metadata.json",
+            ...Array.from(folders.values(), (folder) => `${folder}/`),
+            ...noteEntries.map((note) => note.file),
+            ...Array.from(memoMonths.keys(), (month) => `随记/${month}.md`),
+            ...files.map((file) => `附件/${file.name}`),
+          ],
+          encoder,
+        );
+    }
+    if (entriesCount >= 0xffff || exportSize >= 0xffffffff)
       return jsonError(413, "EXPORT_TOO_LARGE", "整库内容超过 ZIP 导出大小限制，请使用数据库备份");
     const headers = {
       "Cache-Control": "no-store",
       "X-Xiangyin-Missing-Assets": String(missingAssets.length),
     };
     if (ctx.method === "HEAD") return new Response(null, { status: 200, headers });
-    const noteBody = stageContent
-      ? database.query<{ content_markdown: string }, [string]>(
-          "SELECT content_markdown FROM temp.export_notes WHERE id = ?",
-        )
-      : null;
-    const memoBody = stageContent
-      ? database.query<{ content_markdown: string }, [string]>(
-          "SELECT content_markdown FROM temp.export_memos WHERE id = ?",
-        )
-      : null;
     async function* entries(): AsyncGenerator<ZipStreamEntry> {
       yield textEntry("说明.txt", readme + missingAssetNotice);
       yield textEntry("metadata.json", metadata);
