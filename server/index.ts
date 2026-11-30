@@ -36,18 +36,6 @@ import {
   type RealtimeSocketData,
 } from "./realtime";
 
-// Re-exports for backward compatibility and test runners
-export {
-  buildFtsQuery,
-  constantTimeEqual,
-  createOpaqueToken,
-  derivePassword,
-  formatPreview,
-  hashPassword,
-  parseSearchTerms,
-  type ServerOptions,
-} from "./core";
-
 const DEFAULT_CLIENT_ROOT = "./dist/client";
 const CLIENT_ROUTES = new Set(["/", "/app", "/login", "/setup"]);
 const API_RESOURCES = new Set([

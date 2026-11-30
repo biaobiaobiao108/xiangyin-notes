@@ -1,6 +1,6 @@
-import type { MutableRefObject, RefObject } from "react";
+import type { MutableRefObject } from "react";
 import type { NavigateFunction } from "react-router";
-import type { Note, NoteSummary, NoteView } from "../../shared/types";
+import type { Note, NoteView } from "../../shared/types";
 import type { useContextMenu } from "../context-menu";
 import type { ThemePreference } from "../theme";
 import type { RealtimeRefreshPlan } from "./realtime-refresh";
@@ -730,6 +730,3 @@ export function useWorkspaceActions({
     uiActions,
   };
 }
-
-// Keep unused type imports referenced for strict TS checks if needed
-export type { NoteSummary, RefObject };

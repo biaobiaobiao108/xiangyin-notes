@@ -527,6 +527,3 @@ export function BacklinksDialog({
     </dialog>
   );
 }
-
-// 兼容导出
-export const NoteBacklinksPanel = BacklinksDialog;
