@@ -6,6 +6,7 @@ import { queryKeys } from "../core/query-keys";
 import {
   NoteSaveEngine,
   type NoteSaveDraftStorage,
+  type NoteSaveQueuePort,
   type SaveState,
 } from "../services/note-save-engine";
 import type { Note, NoteSummary } from "../../shared/types";
@@ -162,5 +163,5 @@ export function useNoteSaveQueue(options: UseNoteSaveQueueOptions) {
     hasUnsavedWork: engine.hasUnsavedWork,
     markNoteMissing: engine.markNoteMissing,
     clearPendingForNote: engine.clearPendingForNote,
-  };
+  } satisfies NoteSaveQueuePort;
 }

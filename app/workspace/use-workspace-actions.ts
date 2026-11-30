@@ -5,7 +5,7 @@ import type { useContextMenu } from "../context-menu";
 import type { ThemePreference } from "../theme";
 import type { RealtimeRefreshPlan } from "./realtime-refresh";
 import type { useMobileNavigation } from "./use-mobile-navigation";
-import type { useNoteSaveQueue } from "./use-note-save-queue";
+import type { NoteSaveQueuePort } from "../services/note-save-engine";
 import type { useNotices } from "./use-notices";
 import { useTrashActions } from "./use-trash-actions";
 import { useWorkspaceCollectionActions } from "./use-workspace-collection-actions";
@@ -55,7 +55,7 @@ export type UseWorkspaceActionsOptions = {
   notebookData: ReturnType<typeof useWorkspaceNotebookData>;
   notices: ReturnType<typeof useNotices>;
   lifecycle: ReturnType<typeof useWorkspaceLifecycle>;
-  saveQueue: ReturnType<typeof useNoteSaveQueue>;
+  saveQueue: NoteSaveQueuePort;
   exportState: ReturnType<typeof useWorkspaceExport>;
   noteCreation: ReturnType<typeof useWorkspaceNoteCreation> & {
     revealCreatedNote: (note: Note, target: { view: NoteView; notebookId?: string }) => void;
@@ -74,7 +74,7 @@ export type UseWorkspaceActionsOptions = {
   kanbanReturnRef: MutableRefObject<boolean>;
   realtimeRefreshTimerRef: MutableRefObject<ReturnType<typeof setTimeout> | null>;
   pendingRealtimeRefreshRef: MutableRefObject<RealtimeRefreshPlan>;
-  persistRef: MutableRefObject<ReturnType<typeof useNoteSaveQueue>["persist"]>;
+  persistRef: MutableRefObject<NoteSaveQueuePort["persist"]>;
   mobile: ReturnType<typeof useMobileNavigation>;
 };
 

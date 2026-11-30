@@ -7,11 +7,10 @@ import {
 } from "react";
 import type { Note, NoteSummary, NoteView, Notebook } from "../../shared/types";
 import { ApiError } from "../api";
-import { isMissingNoteError } from "../services/note-save-engine";
+import { isMissingNoteError, type NoteSaveQueuePort } from "../services/note-save-engine";
 import type { ConfirmRequest } from "./dialogs";
 import { errorMessage, noteMetadataSnapshot, toNoteSummary, type NoteDraft } from "./helpers";
 import { moveSelectedNotes } from "./move-selected-notes";
-import type { useNoteSaveQueue } from "./use-note-save-queue";
 
 export type UseWorkspaceCollectionActionsOptions = {
   view: NoteView;
@@ -59,7 +58,7 @@ export type UseWorkspaceCollectionActionsOptions = {
   ) => Promise<number | undefined>;
   saveFavorite: (noteId: string, isFavorite: boolean) => Promise<void>;
   moveNoteToNotebook: (id: string, notebookId: string) => Promise<boolean>;
-  deleteNotebookAndMoveNotes: ReturnType<typeof useNoteSaveQueue>["deleteNotebookAndMoveNotes"];
+  deleteNotebookAndMoveNotes: NoteSaveQueuePort["deleteNotebookAndMoveNotes"];
   clearPendingForNote: (noteId: string, savedDraft?: NoteDraft) => void;
   createRecoveredNote: (draft: NoteDraft) => Promise<Note>;
   revealCreatedNote: (note: Note, target: { view: NoteView; notebookId?: string }) => void;

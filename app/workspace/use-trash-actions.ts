@@ -7,9 +7,9 @@ import { ApiError, api } from "../api";
 import type { ConfirmRequest } from "./dialogs";
 import type { NoteSelectionState } from "./note-list-selection";
 import type { NoteSwipeAction } from "../ui/swipe-actions";
-import type { useNoteSaveQueue } from "./use-note-save-queue";
+import type { NoteSaveQueuePort } from "../services/note-save-engine";
 
-type SaveQueue = ReturnType<typeof useNoteSaveQueue>;
+type SaveQueue = NoteSaveQueuePort;
 
 type UseTrashActionsOptions = {
   state: {

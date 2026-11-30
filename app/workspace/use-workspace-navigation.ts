@@ -1,13 +1,13 @@
 import { useCallback, type Dispatch, type SetStateAction } from "react";
 import type { NoteView } from "../../shared/types";
+import type { NoteSaveQueuePort } from "../services/note-save-engine";
 import type { useMobileNavigation } from "./use-mobile-navigation";
-import type { useNoteSaveQueue } from "./use-note-save-queue";
 import type { ViewLayout } from "./use-workspace-preferences";
 
 type Ref<T> = { current: T };
 type Setter<T> = Dispatch<SetStateAction<T>>;
 type Mobile = ReturnType<typeof useMobileNavigation>;
-type Queue = ReturnType<typeof useNoteSaveQueue>;
+type Queue = NoteSaveQueuePort;
 export function useWorkspaceNavigation({
   view,
   notebookId,

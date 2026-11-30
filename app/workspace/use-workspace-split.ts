@@ -4,13 +4,16 @@ import { ApiError, api } from "../api";
 import { noteMetadataSnapshot } from "./helpers";
 import { loadNoteSession } from "./note-session";
 import type { ConfirmRequest } from "./dialogs";
-import { noteSaveFailureState, type SaveState } from "../services/note-save-engine";
-import type { useNoteSaveQueue } from "./use-note-save-queue";
+import {
+  noteSaveFailureState,
+  type NoteSaveQueuePort,
+  type SaveState,
+} from "../services/note-save-engine";
 import type { ViewLayout } from "./use-workspace-preferences";
 
 type Ref<T> = { current: T };
 type Setter<T> = Dispatch<SetStateAction<T>>;
-type Queue = ReturnType<typeof useNoteSaveQueue>;
+type Queue = NoteSaveQueuePort;
 type SearchResult = { id: string; query: string; token: number } | null;
 
 type Options = {

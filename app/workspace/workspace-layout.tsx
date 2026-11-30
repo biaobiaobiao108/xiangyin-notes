@@ -3,12 +3,12 @@ import type { NoteSummary } from "../../shared/types";
 import { dispatchKeyboardContextMenu } from "../context-menu";
 import { MemoWorkspaceProvider } from "../memos/memo-workspace";
 import type { ThemePreference } from "../theme";
+import type { NoteSaveQueuePort } from "../services/note-save-engine";
 import { viewLabel } from "./helpers";
 import { MobileBottomBar } from "./mobile-panels";
 import { NoteCardGridPanel } from "./note-card-grid";
 import { NoteListPanel } from "./panels";
 import { Sidebar } from "./sidebar";
-import { useNoteSaveQueue } from "./use-note-save-queue";
 import { useNotices } from "./use-notices";
 import { useTrashActions } from "./use-trash-actions";
 import { useWorkspaceCollectionActions } from "./use-workspace-collection-actions";
@@ -105,7 +105,7 @@ export type WorkspaceLayoutInput = {
     "selectTask" | "handleToggleTask" | "handleTaskNavigationMissing"
   >;
   uiActions: ReturnType<typeof useWorkspaceUiActions>;
-  saveQueue: ReturnType<typeof useNoteSaveQueue>;
+  saveQueue: Pick<NoteSaveQueuePort, "saveState" | "saveNoteNow">;
   exportState: ReturnType<typeof useWorkspaceExport>;
   dialogs: ReturnType<typeof useWorkspaceDialogs>;
   workspaceMenu: ReactNode;

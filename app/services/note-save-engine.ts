@@ -72,6 +72,38 @@ export type NoteSaveSnapshot = {
   missingDraftNotes: Note[];
 };
 
+/** Cross-module contract for the workspace save controller. */
+export type NoteSaveQueuePort = {
+  saveState: SaveState;
+  setSaveState: (value: SaveState | ((current: SaveState) => SaveState)) => void;
+  pendingSavesRef: { current: Map<string, NoteDraft> };
+  failedSavesRef: { current: Map<string, unknown> };
+  missingDraftNotes: Note[];
+  persist: (draft: Note | NoteDraft, changedFields?: SaveField[]) => void;
+  runSave: (noteId: string, keepalive?: boolean) => Promise<number | undefined>;
+  saveImmediately: (
+    draft: Note | NoteDraft,
+    keepalive?: boolean,
+    changedFields?: SaveField[],
+  ) => Promise<number | undefined>;
+  saveFavorite: (noteId: string, isFavorite: boolean) => Promise<void>;
+  moveNoteToNotebook: (id: string, notebookId: string) => Promise<boolean>;
+  toggleNoteTask: (task: TaskSummary) => Promise<number>;
+  deleteNotebookAndMoveNotes: (
+    notebookId: string,
+    expectedNoteCount: number | undefined,
+    inbox: Notebook,
+  ) => Promise<void>;
+  saveNoteNow: (noteId?: string) => void;
+  cancelSaveTimer: (noteId: string) => void;
+  flushPendingSaves: (mode: "now" | "keepalive", noteId?: string) => Promise<void>;
+  flushDraftRecoveries: () => void;
+  retryFailedSaves: () => Promise<number>;
+  hasUnsavedWork: (noteId?: string) => boolean;
+  markNoteMissing: (noteId: string, reason: ApiError) => void;
+  clearPendingForNote: (noteId: string, savedDraft?: NoteDraft) => void;
+};
+
 class OfflineSaveError extends Error {
   constructor() {
     super("网络已断开，修改已保存在本地草稿");

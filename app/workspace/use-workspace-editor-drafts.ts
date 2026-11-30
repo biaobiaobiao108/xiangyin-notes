@@ -1,8 +1,8 @@
 import { useCallback, useRef, type MutableRefObject } from "react";
 import type { Note } from "../../shared/types";
-import type { useNoteSaveQueue } from "./use-note-save-queue";
+import type { NoteSaveQueuePort } from "../services/note-save-engine";
 
-type PersistFn = ReturnType<typeof useNoteSaveQueue>["persist"];
+type PersistFn = NoteSaveQueuePort["persist"];
 
 type UseWorkspaceEditorDraftsOptions = {
   flushEditorDraftRef: MutableRefObject<() => void>;

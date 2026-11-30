@@ -4,14 +4,14 @@ import { resolveTaskOrdinal } from "../../shared/tasks";
 import { ApiError } from "../api";
 import { errorMessage } from "./helpers";
 import type { useWorkspaceTaskData } from "./use-workspace-task-data";
-import type { useNoteSaveQueue } from "./use-note-save-queue";
+import type { NoteSaveQueuePort } from "../services/note-save-engine";
 import type { useMobileNavigation } from "./use-mobile-navigation";
 import type { ViewLayout } from "./use-workspace-preferences";
 
 type Ref<T> = { current: T };
 type Setter<T> = Dispatch<SetStateAction<T>>;
 type Tasks = ReturnType<typeof useWorkspaceTaskData>;
-type Queue = ReturnType<typeof useNoteSaveQueue>;
+type Queue = NoteSaveQueuePort;
 
 export function useWorkspaceTaskActions({
   flushEditorDraftRef,

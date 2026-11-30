@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, type MutableRefObject } from "react";
-import { isMissingNoteError } from "../services/note-save-engine";
+import { isMissingNoteError, type NoteSaveQueuePort } from "../services/note-save-engine";
 import { useNoteSaveQueue } from "./use-note-save-queue";
 import type { useWorkspaceCollectionState } from "./use-workspace-collection-state";
 import { useWorkspaceEditorDrafts } from "./use-workspace-editor-drafts";
@@ -59,7 +59,7 @@ export function useWorkspacePersistence({
   notifyError,
   setTaskRefreshToken,
 }: UseWorkspacePersistenceOptions) {
-  const persistRef = useRef<ReturnType<typeof useNoteSaveQueue>["persist"]>(() => undefined);
+  const persistRef = useRef<NoteSaveQueuePort["persist"]>(() => undefined);
   const editorDrafts = useWorkspaceEditorDrafts({
     flushEditorDraftRef,
     selectedRef,

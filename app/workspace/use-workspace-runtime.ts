@@ -1,24 +1,18 @@
 import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import type { NavigateFunction } from "react-router";
-import type { Note, NoteSummary, NoteView } from "../../shared/types";
+import type { NoteView } from "../../shared/types";
 import type { useContextMenu } from "../context-menu";
 import type { ThemePreference } from "../theme";
-import { noteMetadataSnapshot, toNoteSummary } from "./helpers";
 import type { RealtimeRefreshPlan } from "./realtime-refresh";
 import type { MobileListContext, MobilePage, useMobileNavigation } from "./use-mobile-navigation";
 import type { useNotices } from "./use-notices";
-import { useSelectedNoteLoader } from "./use-selected-note-loader";
 import { useWorkspaceActions } from "./use-workspace-actions";
 import type { useWorkspaceCollectionState } from "./use-workspace-collection-state";
 import type { useWorkspaceDialogs } from "./use-workspace-dialogs";
 import type { useWorkspaceEditorState } from "./use-workspace-editor-state";
 import { useWorkspaceExport } from "./use-workspace-export";
 import { useWorkspaceLifecycle } from "./use-workspace-lifecycle";
-import { useWorkspaceListChanges } from "./use-workspace-list-changes";
-import { useWorkspaceNoteChange } from "./use-workspace-note-change";
-import { useWorkspaceNoteCreation } from "./use-workspace-note-creation";
-import { useWorkspaceNoteList } from "./use-workspace-note-list";
-import { useWorkspaceNoteSync } from "./use-workspace-note-sync";
+import { useWorkspaceNoteRuntime } from "./use-workspace-note-runtime";
 import type { useWorkspaceNotebookData } from "./use-workspace-notebook-data";
 import { useWorkspaceNotebookEditor } from "./use-workspace-notebook-editor";
 import type { useWorkspacePanels } from "./use-workspace-panels";
@@ -27,8 +21,6 @@ import type { useWorkspacePreferences } from "./use-workspace-preferences";
 import type { useWorkspaceSearchState } from "./use-workspace-search-state";
 import type { useWorkspaceSplitState } from "./use-workspace-split-state";
 import type { useWorkspaceTaskData } from "./use-workspace-task-data";
-
-const EMPTY_NOTE_LIST: NoteSummary[] = [];
 
 type UseWorkspaceRuntimeOptions = {
   userId: string | null;
@@ -94,84 +86,28 @@ export function useWorkspaceRuntime({
   realtimeRefreshTimerRef,
   pendingRealtimeRefreshRef,
 }: UseWorkspaceRuntimeOptions) {
-  const { editingNotebook, setEditingNotebook, requestConfirm } = dialogs;
+  const { editingNotebook, setEditingNotebook } = dialogs;
   const { setTasksOpen, setKanbanOpen, setMemosOpen, setCardEditingNoteId } = panels;
   const { focusMode } = preferences;
-  const {
-    view,
-    setView,
-    notebookId,
-    setNotebookId,
-    query,
-    setQuery,
-    deferredQuery,
-    notes,
-    notesRef,
-    replaceList,
-    totalNotes,
-    setTotalNotes,
-    hasMoreNotes,
-    setHasMoreNotes,
-    notesReloadToken,
-    listTransitionToken,
-    playListTransition,
-    playPendingListTransition,
-    nextNotesCursorRef,
-    trashOperationsRef,
-    listScope,
-    listScopeRef,
-    clearNoteSelection,
-    pruneNoteSelectionTo,
-  } = collection;
+  const { setView, setNotebookId, setQuery } = collection;
   const {
     selectedId,
-    setSelectedId,
-    selectedIdRef,
     setSelectedNote,
     selectedRef,
-    activeNoteIdRef,
     noteLoadRequestRef,
     noteAbortRef,
-    noteOpeningRef,
     isNoteLoading,
-    setIsNoteLoading,
-    setNoteReloadToken,
     setOutlineOpen,
     resetOutline,
-    setEditorFocusNoteId,
     selectNote,
   } = editorState;
-  const { isMobileViewport, mobilePage, openMobileList, openMobileNote } = mobile;
+  const { isMobileViewport, mobilePage, openMobileList } = mobile;
   const { notifyError, notifyWarning, notifyInfo } = notices;
-  const { notebooks, setNotebooks, refreshNotebooks, invalidateNotebookRequests } = notebookData;
-  const {
-    splitNoteIdRef,
-    autoReadingMode,
-    setAutoReadingMode,
-    closeSplitRef,
-    setSplitSelectedNote,
-    splitSelectedRef,
-    splitNoteOpeningRef,
-    setSplitSaveState,
-    setSplitNoteReloadToken,
-    splitLoadRequestRef,
-    splitAbortRef,
-    splitMarkdownDirtyNoteRef,
-  } = splitState;
-  const { editorDrafts, saveQueue, persistRef, isMissingDraft } = persistence;
-  const { editorMarkdownDirtyNoteRef, flushActiveEditorDraft } = editorDrafts;
-  const {
-    setSaveState,
-    pendingSavesRef,
-    failedSavesRef,
-    missingDraftNotes,
-    persist,
-    flushPendingSaves,
-    flushDraftRecoveries,
-    hasUnsavedWork,
-    markNoteMissing,
-    clearPendingForNote,
-  } = saveQueue;
+  const { setNotebooks, refreshNotebooks, invalidateNotebookRequests } = notebookData;
+  const { autoReadingMode, setAutoReadingMode } = splitState;
+  const { saveQueue, persistRef } = persistence;
+  const { editorDrafts } = persistence;
+  const { flushPendingSaves, flushDraftRecoveries, hasUnsavedWork } = saveQueue;
 
   const exportState = useWorkspaceExport({
     selectedRef,
@@ -187,53 +123,26 @@ export function useWorkspaceRuntime({
     invalidateNotebookRequests();
   }, [invalidateNotebookRequests]);
 
-  const {
-    loadMoreNotes,
-    loadMoreError,
-    isLoadingMore,
-    reloadNotes,
-    invalidateInactiveNoteLists,
-    invalidateAllNoteLists,
-    updatedPageBoundaryRef,
-    loadedScope,
-    failedScope,
-  } = useWorkspaceNoteList({
+  const noteRuntime = useWorkspaceNoteRuntime({
     userId,
-    view,
-    notebookId,
-    deferredQuery,
-    listScope,
-    notebooks,
-    notesReloadToken,
-    pendingTrashCount: collection.pendingTrashCount,
-    emptyingTrash: collection.emptyingTrash,
+    ready,
+    initialLinkedNoteId,
     pendingLinkedNoteRef,
-    nextNotesCursorRef,
-    trashOperationsRef,
-    selectedRef,
-    selectedIdRef,
-    isMissingDraft,
-    missingDraftNotes,
-    notesRef,
-    setHasMoreNotes,
-    setTotalNotes,
-    setSelectedId,
-    replaceList,
-    pruneNoteSelectionTo,
-    playPendingListTransition,
-    notifyError,
     navigate,
+    collection,
+    editorState,
+    splitState,
+    notebookData,
+    notices,
+    mobile,
+    persistence,
+    dialogs,
+    setMemosOpen,
+    setCardEditingNoteId,
+    flushEditorDraftRef,
+    searchOriginRef,
   });
-
-  const listStatus =
-    deferredQuery !== query
-      ? "loading"
-      : loadedScope === listScope
-        ? "ready"
-        : failedScope === listScope
-          ? "error"
-          : "loading";
-  const visibleNotes = listStatus === "ready" ? notes : EMPTY_NOTE_LIST;
+  const { noteList } = noteRuntime;
 
   const lifecycle = useWorkspaceLifecycle({
     ready,
@@ -244,7 +153,7 @@ export function useWorkspaceRuntime({
     isNoteLoading,
     selectedId,
     refreshNotebooks,
-    reloadNotes,
+    reloadNotes: noteList.reload,
     flushDraftRecoveries,
     hasUnsavedWork,
     notifyWarning,
@@ -268,140 +177,6 @@ export function useWorkspaceRuntime({
     realtimeRefreshTimerRef,
   });
 
-  const noteList = {
-    visibleNotes,
-    status: listStatus,
-    total: totalNotes,
-    hasMore: hasMoreNotes,
-    loadMore: loadMoreNotes,
-    loadMoreError,
-    isLoadingMore,
-    reload: reloadNotes,
-    invalidateInactiveNoteLists,
-    invalidateAllNoteLists,
-    scope: listScope,
-    transitionToken: listTransitionToken,
-  } as const;
-
-  const listChanges = useWorkspaceListChanges({
-    notesRef,
-    replaceList,
-    setTotalNotes,
-    activeNoteIdRef,
-    selectNote,
-    setCardEditingNoteId,
-    splitNoteIdRef,
-    closeSplitRef,
-    listScopeRef,
-    listScope,
-    nextNotesCursorRef,
-    updatedPageBoundaryRef,
-    notebooks,
-    view,
-    deferredQuery,
-    notebookId,
-    clearNoteSelection,
-  });
-  const { removeFromList } = listChanges;
-
-  useSelectedNoteLoader({
-    userId,
-    ready,
-    selectedId,
-    selectedRef,
-    activeNoteIdRef,
-    noteLoadRequestRef,
-    noteAbortRef,
-    noteOpeningRef,
-    pendingSavesRef,
-    failedSavesRef,
-    markNoteMissing,
-    trashOperationsRef,
-    persistRef,
-    flushEditorDraftRef,
-    setEditorFocusNoteId,
-    setIsNoteLoading,
-    setSaveState,
-    setSelectedNote,
-    setSelectedId,
-    setCardEditingNoteId,
-    notifyWarning,
-    notifyError,
-    navigate,
-  });
-
-  const onNoteChange = useWorkspaceNoteChange({
-    selectedRef,
-    notesRef,
-    trashOperationsRef,
-    replaceList,
-    setSelectedNote,
-    persist,
-  });
-
-  const revealCreatedNote = useCallback(
-    (note: Note, target: { view: NoteView; notebookId?: string }) => {
-      flushEditorDraftRef.current();
-      setMemosOpen(false);
-      invalidateCollections();
-      invalidateAllNoteLists();
-      searchOriginRef.current = null;
-      setView(target.view);
-      setNotebookId(target.notebookId);
-      setQuery("");
-      const alreadyInList = notesRef.current.some((currentNote) => currentNote.id === note.id);
-      replaceList([
-        toNoteSummary(note),
-        ...notesRef.current.filter((currentNote) => currentNote.id !== note.id),
-      ]);
-      if (!alreadyInList) setTotalNotes((value) => value + 1);
-      playListTransition();
-      setSelectedNote(noteMetadataSnapshot(note));
-      setIsNoteLoading(false);
-      selectedRef.current = note;
-      activeNoteIdRef.current = note.id;
-      clearPendingForNote(note.id);
-      setEditorFocusNoteId(note.id);
-      setSelectedId(note.id);
-      setCardEditingNoteId(note.id);
-      openMobileNote({ ...target, query: "", noteId: note.id, searchOrigin: null });
-    },
-    [
-      clearPendingForNote,
-      activeNoteIdRef,
-      flushEditorDraftRef,
-      invalidateCollections,
-      invalidateAllNoteLists,
-      notesRef,
-      openMobileNote,
-      playListTransition,
-      replaceList,
-      searchOriginRef,
-      setCardEditingNoteId,
-      setEditorFocusNoteId,
-      setIsNoteLoading,
-      setMemosOpen,
-      setNotebookId,
-      setQuery,
-      setSelectedId,
-      setSelectedNote,
-      setTotalNotes,
-      setView,
-      selectedRef,
-    ],
-  );
-
-  const noteCreation = useWorkspaceNoteCreation({
-    view,
-    notebookId,
-    notebooks,
-    revealCreatedNote,
-    flushEditorDraft: flushActiveEditorDraft,
-    refreshNotebooks,
-    notifyError,
-    navigate,
-  });
-
   const notebookEditor = useWorkspaceNotebookEditor({
     editingNotebook,
     setEditingNotebook,
@@ -411,52 +186,6 @@ export function useWorkspaceRuntime({
     setNotebookId,
     setView,
     openMobileList,
-  });
-
-  const noteSync = useWorkspaceNoteSync({
-    userId,
-    ready,
-    initialLinkedNoteId,
-    pendingLinkedNoteRef,
-    selectedRef,
-    activeNoteIdRef,
-    noteAbortRef,
-    noteOpeningRef,
-    noteLoadRequestRef,
-    splitSelectedRef,
-    splitNoteIdRef,
-    splitAbortRef,
-    splitNoteOpeningRef,
-    splitLoadRequestRef,
-    pendingSavesRef,
-    failedSavesRef,
-    editorMarkdownDirtyNoteRef,
-    splitMarkdownDirtyNoteRef,
-    notesRef,
-    replaceList,
-    setSelectedNote,
-    setSplitSelectedNote,
-    setNoteReloadToken,
-    setSplitNoteReloadToken,
-    setSaveState,
-    setSplitSaveState,
-    setIsNoteLoading,
-    setView,
-    setNotebookId,
-    setQuery,
-    setCardEditingNoteId,
-    selectNote,
-    openMobileNote,
-    closeSplitRef,
-    markNoteMissing,
-    clearPendingForNote,
-    removeFromList,
-    invalidateCollections,
-    reloadNotes,
-    requestConfirm,
-    notifyWarning,
-    notifyError,
-    navigate,
   });
 
   const actions = useWorkspaceActions({
@@ -480,13 +209,13 @@ export function useWorkspaceRuntime({
     lifecycle,
     saveQueue,
     exportState,
-    noteCreation: { ...noteCreation, revealCreatedNote },
+    noteCreation: noteRuntime.noteCreation,
     notebookEditor,
-    noteSync,
-    listChanges,
+    noteSync: noteRuntime.noteSync,
+    listChanges: noteRuntime.listChanges,
     toggleViewLayout,
     invalidateCollections,
-    reloadNotes,
+    reloadNotes: noteList.reload,
     invalidateInactiveNoteLists: noteList.invalidateInactiveNoteLists,
     navigationIntentRef,
     searchOriginRef,
@@ -503,10 +232,10 @@ export function useWorkspaceRuntime({
     exportState,
     lifecycle,
     noteList,
-    onNoteChange,
-    noteCreation,
+    onNoteChange: noteRuntime.onNoteChange,
+    noteCreation: noteRuntime.noteCreation,
     notebookEditor,
-    noteSync,
+    noteSync: noteRuntime.noteSync,
     ...actions,
   };
 }
