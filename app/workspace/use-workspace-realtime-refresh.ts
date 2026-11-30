@@ -14,13 +14,12 @@ export function useWorkspaceRealtimeRefresh({
   realtimeRefreshTimerRef,
   deferredQuery,
   memosOpen,
-  tasksOpen,
-  kanbanOpen,
   setMemoRefreshToken,
   setTaskRefreshToken,
   setKanbanRefreshToken,
   refreshNotebooks,
   reloadNotes,
+  invalidateInactiveNoteLists,
   activeNoteIdRef,
   splitNoteIdRef,
   refreshSelectedNoteFromRemote,
@@ -32,13 +31,12 @@ export function useWorkspaceRealtimeRefresh({
   realtimeRefreshTimerRef: Ref<ReturnType<typeof setTimeout> | null>;
   deferredQuery: string;
   memosOpen: boolean;
-  tasksOpen: boolean;
-  kanbanOpen: boolean;
   setMemoRefreshToken: Setter<number>;
   setTaskRefreshToken: Setter<number>;
   setKanbanRefreshToken: Setter<number>;
   refreshNotebooks: () => Promise<void>;
   reloadNotes: () => void;
+  invalidateInactiveNoteLists: () => void;
   activeNoteIdRef: Ref<string | null>;
   splitNoteIdRef: Ref<string | null>;
   refreshSelectedNoteFromRemote: (id: string) => Promise<void>;
@@ -58,10 +56,8 @@ export function useWorkspaceRealtimeRefresh({
         const next = pendingRealtimeRefreshRef.current;
         pendingRealtimeRefreshRef.current = emptyRealtimeRefreshPlan();
         if (next.memos && memosOpen) setMemoRefreshToken((value) => value + 1);
-        if (next.notes || next.noteIds.size || next.notebooks) {
-          if (tasksOpen) setTaskRefreshToken((value) => value + 1);
-          if (kanbanOpen) setKanbanRefreshToken((value) => value + 1);
-        }
+        if (next.tasks) setTaskRefreshToken((value) => value + 1);
+        if (next.kanban) setKanbanRefreshToken((value) => value + 1);
         if (next.notebooks) void refreshNotebooks();
         const activeId = activeNoteIdRef.current;
         const activeRefresh =
@@ -74,6 +70,7 @@ export function useWorkspaceRealtimeRefresh({
           if (activeRefresh) void activeRefresh.finally(reloadNotes);
           else reloadNotes();
         }
+        if (next.noteIds.size) invalidateInactiveNoteLists();
         const currentSplitId = splitNoteIdRef.current;
         if (currentSplitId && (next.selected || next.noteIds.has(currentSplitId))) {
           void refreshSplitNoteFromRemote(currentSplitId);
@@ -87,8 +84,6 @@ export function useWorkspaceRealtimeRefresh({
     [
       deferredQuery,
       memosOpen,
-      tasksOpen,
-      kanbanOpen,
       activeNoteIdRef,
       pendingRealtimeRefreshRef,
       realtimeRefreshTimerRef,
@@ -97,6 +92,7 @@ export function useWorkspaceRealtimeRefresh({
       refreshSelectedNoteFromRemote,
       refreshSplitNoteFromRemote,
       reloadNotes,
+      invalidateInactiveNoteLists,
       setKanbanRefreshToken,
       setMemoRefreshToken,
       setTaskRefreshToken,

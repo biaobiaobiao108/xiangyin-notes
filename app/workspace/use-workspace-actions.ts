@@ -66,6 +66,7 @@ export type UseWorkspaceActionsOptions = {
   toggleViewLayout: () => void;
   invalidateCollections: () => void;
   reloadNotes: () => void;
+  invalidateInactiveNoteLists: () => void;
   navigationIntentRef: MutableRefObject<number>;
   searchOriginRef: MutableRefObject<{ view: NoteView; notebookId?: string } | null>;
   flushEditorDraftRef: MutableRefObject<() => void>;
@@ -105,6 +106,7 @@ export function useWorkspaceActions({
   toggleViewLayout,
   invalidateCollections,
   reloadNotes,
+  invalidateInactiveNoteLists,
   navigationIntentRef,
   searchOriginRef,
   flushEditorDraftRef,
@@ -117,7 +119,6 @@ export function useWorkspaceActions({
 }: UseWorkspaceActionsOptions) {
   const { setEditingNotebook, confirmRequest, setConfirmRequest, requestConfirm } = dialogs;
   const {
-    tasksOpen,
     setTasksOpen,
     kanbanOpen,
     setKanbanOpen,
@@ -316,8 +317,6 @@ export function useWorkspaceActions({
     view,
     notebookId,
     notebooks,
-    kanbanOpen,
-    tasksOpen,
     selectedRef,
     activeNoteIdRef,
     splitNoteIdRef,
@@ -561,13 +560,12 @@ export function useWorkspaceActions({
     realtimeRefreshTimerRef,
     deferredQuery,
     memosOpen,
-    tasksOpen,
-    kanbanOpen,
     setMemoRefreshToken,
     setTaskRefreshToken,
     setKanbanRefreshToken,
     refreshNotebooks,
     reloadNotes,
+    invalidateInactiveNoteLists,
     activeNoteIdRef,
     splitNoteIdRef,
     refreshSelectedNoteFromRemote,

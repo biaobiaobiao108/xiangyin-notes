@@ -10,7 +10,7 @@ export type SelectedNoteSyncOptions = {
   noteOpeningRef: Ref<Promise<void> | null>;
   noteLoadRequestRef: Ref<number>;
   hasPendingWork: (noteId: string) => boolean;
-  onUpdated: (note: Note, reloadEditor?: boolean) => void;
+  onUpdated: (note: Note, reloadEditor?: boolean, serverNote?: Note) => void;
   onConflict: () => void;
   onMissingWithDraft: (noteId: string, reason: ApiError) => void;
   onUnauthorized: () => void;
@@ -69,7 +69,7 @@ export async function refreshSelectedNote(noteId: string, options: SelectedNoteS
           ? { ...current, notebookName: result.note.notebookName }
           : result.note;
         selectedRef.current = updated;
-        options.onUpdated(updated, false);
+        options.onUpdated(updated, false, result.note);
       }
       return;
     }

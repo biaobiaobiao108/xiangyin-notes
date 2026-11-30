@@ -17,8 +17,6 @@ export type UseWorkspaceCollectionActionsOptions = {
   view: NoteView;
   notebookId: string | undefined;
   notebooks: Notebook[];
-  kanbanOpen: boolean;
-  tasksOpen: boolean;
   selectedRef: MutableRefObject<Note | null>;
   splitSelectedRef: MutableRefObject<Note | null>;
   activeNoteIdRef: MutableRefObject<string | null>;
@@ -75,8 +73,6 @@ export function useWorkspaceCollectionActions({
   view,
   notebookId,
   notebooks,
-  kanbanOpen,
-  tasksOpen,
   selectedRef,
   splitSelectedRef,
   activeNoteIdRef,
@@ -271,8 +267,10 @@ export function useWorkspaceCollectionActions({
           invalidateCollections();
           void refreshNotebooks();
           reloadNotes();
-          if (movedIds.length && kanbanOpen) setKanbanRefreshToken((value) => value + 1);
-          if (movedIds.length && tasksOpen) setTaskRefreshToken((value) => value + 1);
+          if (movedIds.length) {
+            setKanbanRefreshToken((value) => value + 1);
+            setTaskRefreshToken((value) => value + 1);
+          }
         }
         if (scope === listScopeRef.current && movedIds.length) {
           const current = selectedRef.current;
@@ -317,7 +315,6 @@ export function useWorkspaceCollectionActions({
       clearNoteSelection,
       flushEditorDraftRef,
       invalidateCollections,
-      kanbanOpen,
       listScopeRef,
       moveNoteToNotebook,
       notebookId,
@@ -338,7 +335,6 @@ export function useWorkspaceCollectionActions({
       setTaskRefreshToken,
       setTotalNotes,
       setView,
-      tasksOpen,
       trashOperationsRef,
       view,
     ],

@@ -31,6 +31,7 @@ import { useScrollEdges } from "../ui/use-scroll-edges";
 import { MobileCollectionHeader } from "./mobile-collection-header";
 import { type NoteSwipeAction, useSwipeActionGroup } from "../ui/swipe-actions";
 import { NoteOutlinePanel } from "../ui/note-outline-panel";
+import { canAutoLoadMore } from "./load-more";
 
 type NoteListPanelProps = {
   notes: NoteSummary[];
@@ -63,6 +64,7 @@ type NoteListPanelProps = {
   onCloseOutline: () => void;
   onLoadMore?: () => void;
   isLoadingMore?: boolean;
+  loadMoreError?: string | null;
   virtualizationScope: string;
   onFocusEditor?: () => void;
 
@@ -103,6 +105,7 @@ export const NoteListPanel = memo(function NoteListPanel({
   onCloseOutline,
   onLoadMore,
   isLoadingMore = false,
+  loadMoreError = null,
   virtualizationScope,
   onFocusEditor,
   inert = false,
@@ -223,9 +226,8 @@ export const NoteListPanel = memo(function NoteListPanel({
     if (
       !sentinel ||
       !container ||
-      !hasMore ||
       !onLoadMore ||
-      isLoadingMore ||
+      !canAutoLoadMore({ hasMore, isLoadingMore, loadMoreError }) ||
       typeof IntersectionObserver === "undefined"
     )
       return;
@@ -238,7 +240,7 @@ export const NoteListPanel = memo(function NoteListPanel({
     );
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [loadMoreSentinel, hasMore, isLoadingMore, onLoadMore, sortedNotes.length]);
+  }, [loadMoreSentinel, hasMore, isLoadingMore, loadMoreError, onLoadMore, sortedNotes.length]);
 
   useEffect(() => {
     const focus = focusRestoreRef.current;
@@ -549,7 +551,11 @@ export const NoteListPanel = memo(function NoteListPanel({
                         onClick={onLoadMore}
                         disabled={isLoadingMore}
                       >
-                        {isLoadingMore ? "正在加载……" : noteLoadMoreLabel(notes.length, total)}
+                        {isLoadingMore
+                          ? "正在加载……"
+                          : loadMoreError
+                            ? "加载失败，点击重试"
+                            : noteLoadMoreLabel(notes.length, total)}
                       </button>
                     </div>
                   )}
@@ -588,7 +594,11 @@ export const NoteListPanel = memo(function NoteListPanel({
                           onClick={onLoadMore}
                           disabled={isLoadingMore}
                         >
-                          {isLoadingMore ? "正在加载……" : noteLoadMoreLabel(notes.length, total)}
+                          {isLoadingMore
+                            ? "正在加载……"
+                            : loadMoreError
+                              ? "加载失败，点击重试"
+                              : noteLoadMoreLabel(notes.length, total)}
                         </button>
                       </li>
                     )}

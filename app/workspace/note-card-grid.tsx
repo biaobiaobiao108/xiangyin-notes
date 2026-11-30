@@ -21,6 +21,7 @@ import { NOTE_DRAG_MIME_TYPE, setNoteDragImage } from "../ui/note-drag-drop";
 import { NoteTags } from "./note-tags";
 import { useVirtualCardMasonry } from "./use-virtual-card-masonry";
 import { useScrollEdges } from "../ui/use-scroll-edges";
+import { canAutoLoadMore } from "./load-more";
 
 export type NoteCardGridPanelProps = {
   notes: NoteSummary[];
@@ -47,6 +48,7 @@ export type NoteCardGridPanelProps = {
   onOpenSidebar?: () => void;
   onLoadMore?: () => void;
   isLoadingMore?: boolean;
+  loadMoreError?: string | null;
   scrollScope: string;
   initialScrollTop: number;
   onScrollPositionChange: (scope: string, scrollTop: number) => void;
@@ -75,6 +77,7 @@ export const NoteCardGridPanel = memo(function NoteCardGridPanel({
   onOpenSidebar,
   onLoadMore,
   isLoadingMore = false,
+  loadMoreError = null,
   scrollScope,
   initialScrollTop,
   onScrollPositionChange,
@@ -202,7 +205,14 @@ export const NoteCardGridPanel = memo(function NoteCardGridPanel({
   useEffect(() => {
     const sentinel = loadMoreSentinelRef.current;
     const container = gridScrollRef.current;
-    if (inert || !sentinel || !container || !hasMore || !onLoadMore || isLoadingMore) return;
+    if (
+      inert ||
+      !sentinel ||
+      !container ||
+      !onLoadMore ||
+      !canAutoLoadMore({ hasMore, isLoadingMore, loadMoreError })
+    )
+      return;
     if (typeof IntersectionObserver === "undefined") return;
 
     const observer = new IntersectionObserver(
@@ -220,7 +230,7 @@ export const NoteCardGridPanel = memo(function NoteCardGridPanel({
 
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [hasMore, inert, onLoadMore, isLoadingMore]);
+  }, [hasMore, inert, loadMoreError, onLoadMore, isLoadingMore]);
 
   return (
     <section
@@ -333,7 +343,9 @@ export const NoteCardGridPanel = memo(function NoteCardGridPanel({
               >
                 {isLoadingMore
                   ? "正在加载……"
-                  : `加载更多（已显示 ${notes.length}${total > notes.length ? ` / ${total}` : ""}）`}
+                  : loadMoreError
+                    ? "加载失败，点击重试"
+                    : `加载更多（已显示 ${notes.length}${total > notes.length ? ` / ${total}` : ""}）`}
               </button>
             </div>
           )}

@@ -9,7 +9,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import type { Note, NoteSummary, NoteView } from "../../shared/types";
 import { ApiError, api } from "../api";
-import { queryKeys } from "../core/query-keys";
+import { cacheServerNote } from "../core/query-cache";
 import { isMissingNoteError, type SaveState } from "../services/note-save-engine";
 import type { ConfirmRequest } from "./dialogs";
 import { readMissingNoteDraft } from "./draft-recovery";
@@ -152,12 +152,14 @@ export function useWorkspaceNoteSync({
         if (!note || controller.signal.aborted) throw error;
         pendingSavesRef.current.set(note.id, toNoteDraft(note));
         deepLinkActionsRef.current.markNoteMissing(note.id, error);
-        return { note };
+        return { note, localDraft: true as const };
       })
-      .then(({ note }) => {
+      .then((result) => {
+        const { note } = result;
+        const localDraft = "localDraft" in result;
         if (controller.signal.aborted) return;
         deepLinkActionsRef.current.invalidateCollections();
-        if (userId) queryClient.setQueryData(queryKeys.notes.detail(userId, note.id), note);
+        if (userId && !localDraft) cacheServerNote(queryClient, userId, note);
         selectedRef.current = note;
         setSelectedNote(noteMetadataSnapshot(note));
         setView(note.deletedAt !== null ? "trash" : "all");
@@ -222,8 +224,8 @@ export function useWorkspaceNoteSync({
           notifyWarning("当前笔记已在其他设备更新，请先保存或重新载入");
         },
         onMissingWithDraft: markNoteMissing,
-        onUpdated: (note, reloadEditor = true) => {
-          if (userId) queryClient.setQueryData(queryKeys.notes.detail(userId, noteId), note);
+        onUpdated: (note, reloadEditor = true, serverNote = note) => {
+          if (userId) cacheServerNote(queryClient, userId, serverNote);
           setSelectedNote(noteMetadataSnapshot(note));
           replaceList(
             notesRef.current.map((n) => (n.id === noteId ? { ...n, ...toNoteSummary(note) } : n)),
@@ -282,8 +284,8 @@ export function useWorkspaceNoteSync({
           notifyWarning("分栏中的笔记已在其他设备更新，请先保存或重新载入");
         },
         onMissingWithDraft: markNoteMissing,
-        onUpdated: (note, reloadEditor = true) => {
-          if (userId) queryClient.setQueryData(queryKeys.notes.detail(userId, noteId), note);
+        onUpdated: (note, reloadEditor = true, serverNote = note) => {
+          if (userId) cacheServerNote(queryClient, userId, serverNote);
           setSplitSelectedNote(noteMetadataSnapshot(note));
           replaceList(
             notesRef.current.map((n) => (n.id === noteId ? { ...n, ...toNoteSummary(note) } : n)),
@@ -335,7 +337,7 @@ export function useWorkspaceNoteSync({
       const result = await api.getNote(current.id, { signal: controller.signal });
       if (requestId !== noteLoadRequestRef.current || selectedRef.current?.id !== result.note.id)
         return;
-      if (userId) queryClient.setQueryData(queryKeys.notes.detail(userId, current.id), result.note);
+      if (userId) cacheServerNote(queryClient, userId, result.note);
       clearPendingForNote(current.id);
       selectedRef.current = result.note;
       setSelectedNote(noteMetadataSnapshot(result.note));

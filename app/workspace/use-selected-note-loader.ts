@@ -2,6 +2,7 @@ import { useCallback, useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { Note } from "../../shared/types";
 import { ApiError, api } from "../api";
+import { cacheServerNote, readCachedServerNote } from "../core/query-cache";
 import { queryKeys } from "../core/query-keys";
 import {
   isMissingNoteError,
@@ -11,6 +12,7 @@ import {
 import { clearMissingDraft, readOwnedNoteDraft, readMissingNoteDraft } from "./draft-recovery";
 import { noteMetadataSnapshot, toNoteDraft, type NoteDraft } from "./helpers";
 import { latestSelectedNoteSnapshot } from "./selected-note-sync";
+import { applyNoteDraft } from "../services/note-save-model";
 
 export function useSelectedNoteLoader({
   userId,
@@ -77,12 +79,8 @@ export function useSelectedNoteLoader({
       const detailKey = queryKeys.notes.detail(userId, id);
       const pendingNote = pendingSavesRef.current.get(id);
       const failedSave = failedSavesRef.current.get(id);
-      const cachedNote = queryClient.getQueryData<Note>(detailKey);
-      const initialNote = cachedNote
-        ? pendingNote
-          ? { ...cachedNote, ...pendingNote }
-          : cachedNote
-        : null;
+      const cachedNote = readCachedServerNote(queryClient, userId, id);
+      const initialNote = cachedNote ? applyNoteDraft(cachedNote, pendingNote) : null;
       activeNoteIdRef.current = id;
       if (initialNote) {
         selectedRef.current = initialNote;
@@ -101,6 +99,7 @@ export function useSelectedNoteLoader({
         });
         if (requestId !== noteLoadRequestRef.current || activeNoteIdRef.current !== id) return;
         clearMissingDraft(userId, id);
+        cacheServerNote(queryClient, userId, serverNote);
         let loadedNote = latestSelectedNoteSnapshot(serverNote, selectedRef.current);
         // The load can outlive a queued save; do not recover the same draft after
         // that save has already succeeded and started clearing its recovery copy.
@@ -130,7 +129,6 @@ export function useSelectedNoteLoader({
         loadedNote = latestSelectedNoteSnapshot(loadedNote, selectedRef.current);
         const nextNote = latestPendingNote ? { ...loadedNote, ...latestPendingNote } : loadedNote;
         if (selectedRef.current?.id !== id) flushEditorDraftRef.current();
-        queryClient.setQueryData(detailKey, nextNote);
         selectedRef.current = nextNote;
         setSelectedNote(noteMetadataSnapshot(nextNote));
         setIsNoteLoading(false);

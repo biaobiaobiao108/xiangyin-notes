@@ -71,7 +71,7 @@ export function useWorkspaceKanbanData({
   const setKanbanRefreshToken = useCallback<Dispatch<SetStateAction<number>>>(
     (value) => {
       setKanbanRefreshTokenState((current) => resolveSetStateAction(value, current));
-      if (userId) void queryClient.invalidateQueries({ queryKey: ["kanban", userId] });
+      if (userId) void queryClient.invalidateQueries({ queryKey: queryKeys.kanbanPrefix(userId) });
     },
     [queryClient, userId],
   );
@@ -150,8 +150,9 @@ export function useWorkspaceKanbanData({
         .flatMap((column) => column.cards)
         .find((candidate) => candidate.noteId === noteId);
       if (!card) return;
-      queryClient.setQueriesData<KanbanPages>({ queryKey: ["kanban", userId ?? ""] }, (current) =>
-        current ? removeCardFromKanbanPages(current, noteId) : current,
+      queryClient.setQueriesData<KanbanPages>(
+        { queryKey: queryKeys.kanbanPrefix(userId ?? "") },
+        (current) => (current ? removeCardFromKanbanPages(current, noteId) : current),
       );
       try {
         await api.deleteKanbanCard(noteId, card.updatedAt);
@@ -170,8 +171,9 @@ export function useWorkspaceKanbanData({
         .flatMap((column) => column.cards)
         .find((candidate) => candidate.noteId === noteId);
       if (!card) return;
-      queryClient.setQueriesData<KanbanPages>({ queryKey: ["kanban", userId ?? ""] }, (current) =>
-        current ? removeCardFromKanbanPages(current, noteId) : current,
+      queryClient.setQueriesData<KanbanPages>(
+        { queryKey: queryKeys.kanbanPrefix(userId ?? "") },
+        (current) => (current ? removeCardFromKanbanPages(current, noteId) : current),
       );
       try {
         await onTrashCard(card.note);

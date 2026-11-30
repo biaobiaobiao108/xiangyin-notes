@@ -3,13 +3,23 @@ import type { WorkspaceChangeMessage } from "../../shared/realtime";
 export type RealtimeRefreshPlan = {
   notebooks: boolean;
   notes: boolean;
+  tasks: boolean;
+  kanban: boolean;
   memos: boolean;
   selected: boolean;
   noteIds: Set<string>;
 };
 
 export function emptyRealtimeRefreshPlan(): RealtimeRefreshPlan {
-  return { notebooks: false, notes: false, memos: false, selected: false, noteIds: new Set() };
+  return {
+    notebooks: false,
+    notes: false,
+    tasks: false,
+    kanban: false,
+    memos: false,
+    selected: false,
+    noteIds: new Set(),
+  };
 }
 
 /**
@@ -27,6 +37,8 @@ export function accumulateRealtimeRefresh(
   if (!message) {
     plan.notebooks = true;
     plan.notes = true;
+    plan.tasks = true;
+    plan.kanban = true;
     plan.memos = true;
     plan.selected = true;
     return plan;
@@ -38,9 +50,13 @@ export function accumulateRealtimeRefresh(
   if (message.resource === "notebooks") {
     plan.notebooks = true;
     plan.notes = true;
+    plan.tasks = true;
+    plan.kanban = true;
     plan.selected = true;
     return plan;
   }
+  plan.tasks = true;
+  plan.kanban = true;
   if (message.noteId) {
     plan.noteIds.add(message.noteId);
     // 摘要无法判断正文是否仍匹配搜索；新增匹配也可能不在当前列表。

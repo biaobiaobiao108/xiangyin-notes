@@ -62,8 +62,9 @@ export function useWorkspaceTaskData(tasksOpen: boolean, userId: string | null) 
   const tasksLoading = tasksOpen && query.isLoading;
   const tasksError = query.isError ? errorMessage(query.error, "加载任务失败，请重试") : null;
   const tasksMoreLoading = query.isFetchingNextPage;
-  const { fetchNextPage, hasNextPage, isFetchingNextPage } = query;
-  const [tasksMoreError, setTasksMoreError] = useState<string | null>(null);
+  const { fetchNextPage, hasNextPage, isFetchNextPageError, isFetchingNextPage } = query;
+  const [tasksMoreErrorState, setTasksMoreErrorState] = useState<string | null>(null);
+  const tasksMoreError = isFetchNextPageError ? "加载更多任务失败，请重试" : tasksMoreErrorState;
   const [taskRefreshToken, setTaskRefreshTokenState] = useState(0);
   const [taskNavigation, setTaskNavigation] = useState<WorkspaceTaskNavigation | null>(null);
   const taskNavigationTokenRef = useRef(0);
@@ -71,13 +72,13 @@ export function useWorkspaceTaskData(tasksOpen: boolean, userId: string | null) 
   const taskMutationsInFlightRef = useRef(new Map<string, number>());
 
   useEffect(() => {
-    setTasksMoreError(null);
+    setTasksMoreErrorState(null);
   }, [taskNotebookId, taskRefreshToken, taskStatus]);
 
   const setTaskRefreshToken = useCallback<Dispatch<SetStateAction<number>>>(
     (value) => {
       setTaskRefreshTokenState((current) => resolveSetStateAction(value, current));
-      if (userId) void queryClient.invalidateQueries({ queryKey: ["tasks", userId] });
+      if (userId) void queryClient.invalidateQueries({ queryKey: queryKeys.tasksPrefix(userId) });
     },
     [queryClient, userId],
   );
@@ -91,8 +92,9 @@ export function useWorkspaceTaskData(tasksOpen: boolean, userId: string | null) 
 
   const applyTaskToggle = useCallback(
     (task: TaskSummary, version: number) => {
-      queryClient.setQueriesData<TaskPages>({ queryKey: ["tasks", userId ?? ""] }, (current) =>
-        current ? applyTaskToggleToPages(current, task, version) : current,
+      queryClient.setQueriesData<TaskPages>(
+        { queryKey: queryKeys.tasksPrefix(userId ?? "") },
+        (current) => (current ? applyTaskToggleToPages(current, task, version) : current),
       );
       setTaskRefreshToken((value) => value + 1);
     },
@@ -101,9 +103,9 @@ export function useWorkspaceTaskData(tasksOpen: boolean, userId: string | null) 
 
   const loadMoreTasks = useCallback(() => {
     if (!tasksOpen || !hasNextPage || isFetchingNextPage) return;
-    setTasksMoreError(null);
+    setTasksMoreErrorState(null);
     void fetchNextPage().catch(() => {
-      setTasksMoreError("加载更多任务失败，请重试");
+      setTasksMoreErrorState("加载更多任务失败，请重试");
     });
   }, [fetchNextPage, hasNextPage, isFetchingNextPage, tasksOpen]);
 

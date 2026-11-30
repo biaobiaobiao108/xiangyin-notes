@@ -46,6 +46,7 @@ type NoteListState = {
   total: number;
   hasMore: boolean;
   loadMore: () => void;
+  loadMoreError: string | null;
   isLoadingMore: boolean;
   reload: () => void;
   scope: string;
@@ -385,6 +386,7 @@ export function WorkspaceLayout({
             onCloseOutline={editorState.closeOutline}
             onLoadMore={noteList.loadMore}
             isLoadingMore={noteList.isLoadingMore}
+            loadMoreError={noteList.loadMoreError}
             virtualizationScope={listScope}
             onFocusEditor={uiActions.handleFocusSelectedEditor}
             inert={isMobileViewport && mobilePage !== "list"}
@@ -413,6 +415,7 @@ export function WorkspaceLayout({
             onOpenSidebar={uiActions.handleOpenSidebar}
             onLoadMore={noteList.loadMore}
             isLoadingMore={noteList.isLoadingMore}
+            loadMoreError={noteList.loadMoreError}
             scrollScope={listScope}
             initialScrollTop={cardGridScrollPositionRef.current.get(listScope) ?? 0}
             onScrollPositionChange={uiActions.handleCardGridScrollPositionChange}

@@ -162,7 +162,6 @@ function WorkspaceContentBody({ ready, user, handleUnauthorized }: WorkspaceCont
     setSplitNoteReloadToken: splitState.setSplitNoteReloadToken,
     handleSearchableFieldsSaved: collection.handleSearchableFieldsSaved,
     notifyError: notices.notifyError,
-    tasksOpen: panels.tasksOpen,
     setTaskRefreshToken: taskData.setTaskRefreshToken,
   });
 

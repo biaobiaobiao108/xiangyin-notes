@@ -54,6 +54,7 @@ export type NoteSaveHost = {
   onSearchableFieldsSaved?: () => void;
   onRewrittenContent?: (noteId: string) => void;
   cacheNote?: (note: Note) => void;
+  patchCachedNote?: (noteId: string, patch: Partial<Note>) => void;
   removeCachedNote?: (noteId: string) => void;
 };
 
@@ -293,7 +294,7 @@ export class NoteSaveEngine {
           }
 
           this.failedSaves.delete(noteId);
-          this.host.cacheNote?.(next ?? savedNote);
+          this.host.cacheNote?.(savedNote);
           const nextSummary = next ? toNoteSummary(next) : undefined;
           this.host.replaceList(
             this.host
@@ -549,12 +550,12 @@ export class NoteSaveEngine {
         const selected = this.host.getSelectedNote();
         if (selected?.id === id && this.host.getActiveNoteId() === id) {
           this.host.setSelectedNote(applySummary(selected));
-          this.host.cacheNote?.(this.host.getSelectedNote()!);
+          this.host.patchCachedNote?.(id, summary);
         }
         const split = this.host.getSplitSelectedNote?.();
         if (split?.id === id && this.host.getSplitNoteId?.() === id) {
           this.host.setSplitSelectedNote?.(applySummary(split));
-          this.host.cacheNote?.(this.host.getSplitSelectedNote?.()!);
+          this.host.patchCachedNote?.(id, summary);
         }
         this.host.replaceList(this.host.getNotes().map(applySummary));
       });
@@ -609,7 +610,7 @@ export class NoteSaveEngine {
         next = { ...note, ...rebased };
       }
       const summary = toNoteSummary(next);
-      this.host.cacheNote?.(next);
+      this.host.cacheNote?.(note);
       this.host.replaceList(
         this.host
           .getNotes()
@@ -696,7 +697,7 @@ export class NoteSaveEngine {
         const primary = this.host.getSelectedNote();
         if (primary && this.host.getActiveNoteId() === move.id && matchesMove(primary)) {
           this.host.setSelectedNote({ ...primary, ...patch });
-          this.host.cacheNote?.(this.host.getSelectedNote()!);
+          this.host.patchCachedNote?.(move.id, patch);
         }
         const secondary = this.host.getSplitSelectedNote?.();
         if (
@@ -706,7 +707,7 @@ export class NoteSaveEngine {
           matchesMove(secondary)
         ) {
           this.host.setSplitSelectedNote({ ...secondary, ...patch });
-          this.host.cacheNote?.(this.host.getSplitSelectedNote?.()!);
+          this.host.patchCachedNote?.(move.id, patch);
         }
       }
     })();

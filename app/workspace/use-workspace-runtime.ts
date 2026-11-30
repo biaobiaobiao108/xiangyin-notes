@@ -189,8 +189,11 @@ export function useWorkspaceRuntime({
 
   const {
     loadMoreNotes,
+    loadMoreError,
     isLoadingMore,
     reloadNotes,
+    invalidateInactiveNoteLists,
+    invalidateAllNoteLists,
     updatedPageBoundaryRef,
     loadedScope,
     failedScope,
@@ -271,8 +274,11 @@ export function useWorkspaceRuntime({
     total: totalNotes,
     hasMore: hasMoreNotes,
     loadMore: loadMoreNotes,
+    loadMoreError,
     isLoadingMore,
     reload: reloadNotes,
+    invalidateInactiveNoteLists,
+    invalidateAllNoteLists,
     scope: listScope,
     transitionToken: listTransitionToken,
   } as const;
@@ -338,6 +344,7 @@ export function useWorkspaceRuntime({
       flushEditorDraftRef.current();
       setMemosOpen(false);
       invalidateCollections();
+      invalidateAllNoteLists();
       searchOriginRef.current = null;
       setView(target.view);
       setNotebookId(target.notebookId);
@@ -364,6 +371,7 @@ export function useWorkspaceRuntime({
       activeNoteIdRef,
       flushEditorDraftRef,
       invalidateCollections,
+      invalidateAllNoteLists,
       notesRef,
       openMobileNote,
       playListTransition,
@@ -479,6 +487,7 @@ export function useWorkspaceRuntime({
     toggleViewLayout,
     invalidateCollections,
     reloadNotes,
+    invalidateInactiveNoteLists: noteList.invalidateInactiveNoteLists,
     navigationIntentRef,
     searchOriginRef,
     flushEditorDraftRef,

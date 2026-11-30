@@ -2,12 +2,17 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
+  useState,
   type Dispatch,
   type SetStateAction,
 } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import type { Note, NoteSummary, Notebook, NoteView } from "../../shared/types";
 import { ApiError } from "../api";
+import { invalidateInactiveNoteLists, invalidateNoteLists } from "../core/query-cache";
+import { queryKeys } from "../core/query-keys";
 import {
   errorMessage,
   preserveNewerNoteSummaries,
@@ -74,6 +79,11 @@ export function useWorkspaceNoteList({
   notifyError,
   navigate,
 }: Options) {
+  const queryClient = useQueryClient();
+  const listKey = useMemo(
+    () => queryKeys.notes.list(userId ?? "", { view, notebookId, query: deferredQuery }),
+    [deferredQuery, notebookId, userId, view],
+  );
   const query = useNotesListQuery({
     userId,
     view,
@@ -81,8 +91,24 @@ export function useWorkspaceNoteList({
     query: deferredQuery,
     enabled: !pendingLinkedNoteRef.current,
   });
-  const { data, error, fetchNextPage, hasNextPage, isError, isFetchingNextPage, refetch } = query;
+  const {
+    data,
+    error,
+    fetchNextPage,
+    hasNextPage,
+    isError,
+    isFetchNextPageError,
+    isFetchingNextPage,
+    refetch,
+  } = query;
   const updatedPageBoundaryRef = useRef<NoteUpdatedPosition | null>(null);
+  const handledReloadTokenRef = useRef(0);
+  const [loadMoreErrorState, setLoadMoreErrorState] = useState<string | null>(null);
+  const loadMoreError = isFetchNextPageError ? "加载更多笔记失败，请重试" : loadMoreErrorState;
+
+  useEffect(() => {
+    setLoadMoreErrorState(null);
+  }, [listKey]);
 
   useLayoutEffect(() => {
     if (pendingLinkedNoteRef.current || emptyingTrash) return;
@@ -157,9 +183,11 @@ export function useWorkspaceNoteList({
   ]);
 
   useEffect(() => {
-    if (!notesReloadToken) return;
+    if (notesReloadToken === handledReloadTokenRef.current) return;
+    handledReloadTokenRef.current = notesReloadToken;
+    void invalidateInactiveNoteLists(queryClient, userId, listKey);
     void refetch();
-  }, [notesReloadToken, refetch]);
+  }, [listKey, notesReloadToken, queryClient, refetch, userId]);
 
   useEffect(() => {
     if (!isError) return;
@@ -172,21 +200,35 @@ export function useWorkspaceNoteList({
 
   const loadMoreNotes = useCallback(async () => {
     if (!hasNextPage || isFetchingNextPage) return;
+    setLoadMoreErrorState(null);
     try {
       await fetchNextPage();
     } catch {
+      setLoadMoreErrorState("加载更多笔记失败，请重试");
       notifyError("加载更多笔记失败，请重试");
     }
   }, [fetchNextPage, hasNextPage, isFetchingNextPage, notifyError]);
 
+  const invalidateInactiveLists = useCallback(() => {
+    void invalidateInactiveNoteLists(queryClient, userId, listKey);
+  }, [listKey, queryClient, userId]);
+
+  const invalidateAllLists = useCallback(() => {
+    void invalidateNoteLists(queryClient, userId);
+  }, [queryClient, userId]);
+
   const reloadNotes = useCallback(() => {
+    invalidateInactiveLists();
     void refetch();
-  }, [refetch]);
+  }, [invalidateInactiveLists, refetch]);
 
   return {
     loadMoreNotes,
+    loadMoreError,
     isLoadingMore: isFetchingNextPage,
     reloadNotes,
+    invalidateInactiveNoteLists: invalidateInactiveLists,
+    invalidateAllNoteLists: invalidateAllLists,
     updatedPageBoundaryRef,
     loadedScope: data ? listScope : null,
     failedScope: isError ? listScope : null,

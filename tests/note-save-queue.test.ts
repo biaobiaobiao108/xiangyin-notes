@@ -32,6 +32,7 @@ let notesRef: { current: NoteSummary[] };
 let splitSelectedRef: { current: Note | null };
 let splitNoteIdRef: { current: string | null };
 let stored: Note;
+let cachedNotes: Note[];
 let update: ReturnType<typeof spyOn<typeof api, "updateNote">>;
 let get: ReturnType<typeof spyOn<typeof api, "getNote">>;
 let queryClient: QueryClient;
@@ -46,6 +47,7 @@ function deferred<T>() {
 
 beforeEach(() => {
   queryClient = new QueryClient();
+  cachedNotes = [];
   stored = { ...original };
   selectedRef = { current: { ...original } };
   notesRef = { current: [toNoteSummary(original)] };
@@ -88,6 +90,9 @@ beforeEach(() => {
       },
       getSplitNoteId: () => splitNoteIdRef.current,
       getSplitNoteOpening: () => null,
+      cacheNote: (note) => {
+        cachedNotes.push(note);
+      },
     },
   });
 });
@@ -279,6 +284,31 @@ describe("favorite operations and the save queue", () => {
     expect(stored.isFavorite).toBe(true);
     expect(update.mock.calls.map((call) => call[1].version)).toEqual([1, 2]);
     expect(queue.hasUnsavedWork()).toBe(false);
+  });
+
+  test("caches only the server snapshot while newer edits remain pending", async () => {
+    const second = deferred<{ note: NoteSummary }>();
+    update.mockImplementationOnce(async (_id, payload) => {
+      stored = { ...stored, ...payload, version: stored.version + 1 };
+      return { note: toNoteSummary(stored) };
+    });
+    update.mockImplementationOnce(() => second.promise);
+
+    const first = { ...original, contentMarkdown: "第一次编辑" };
+    queue.persist(first, ["contentMarkdown"]);
+    const saving = queue.runSave(original.id);
+    queue.persist({ ...first, contentMarkdown: "第二次编辑" }, ["contentMarkdown"]);
+    for (let index = 0; index < 8 && update.mock.calls.length < 2; index += 1)
+      await Promise.resolve();
+
+    expect(cachedNotes).toHaveLength(1);
+    expect(cachedNotes[0]?.contentMarkdown).toBe("第一次编辑");
+    expect(queue.pendingSaves.get(original.id)?.contentMarkdown).toBe("第二次编辑");
+
+    stored = { ...stored, contentMarkdown: "第二次编辑", version: stored.version + 1 };
+    second.resolve({ note: toNoteSummary(stored) });
+    await saving;
+    expect(cachedNotes.at(-1)?.contentMarkdown).toBe("第二次编辑");
   });
 
   test("uses a draft that arrives while an inactive card note is loading", async () => {

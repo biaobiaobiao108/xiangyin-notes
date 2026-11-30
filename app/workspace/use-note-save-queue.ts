@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../api";
+import { cacheServerNote, invalidateNoteLists, patchCachedServerNote } from "../core/query-cache";
 import { queryKeys } from "../core/query-keys";
 import {
   NoteSaveEngine,
@@ -83,11 +84,20 @@ export function useNoteSaveQueue(options: UseNoteSaveQueueOptions) {
             : undefined,
           getSplitNoteOpening: () => optionsRef.current.splitNoteOpeningRef?.current ?? null,
           setSplitSaveState: (state) => optionsRef.current.setSplitSaveState?.(state),
-          onSearchableFieldsSaved: () => optionsRef.current.onSearchableFieldsSaved?.(),
+          onSearchableFieldsSaved: () => {
+            void invalidateNoteLists(queryClient, options.userId);
+            if (options.userId)
+              void queryClient.invalidateQueries({
+                queryKey: queryKeys.kanbanPrefix(options.userId),
+              });
+            optionsRef.current.onSearchableFieldsSaved?.();
+          },
           onRewrittenContent: (noteId) => optionsRef.current.onRewrittenContent?.(noteId),
           cacheNote: (note) => {
-            if (options.userId)
-              queryClient.setQueryData(queryKeys.notes.detail(options.userId, note.id), note);
+            if (options.userId) cacheServerNote(queryClient, options.userId, note);
+          },
+          patchCachedNote: (noteId, patch) => {
+            if (options.userId) patchCachedServerNote(queryClient, options.userId, noteId, patch);
           },
           removeCachedNote: (noteId) => {
             if (options.userId)

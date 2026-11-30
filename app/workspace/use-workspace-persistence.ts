@@ -33,7 +33,6 @@ type UseWorkspacePersistenceOptions = {
   setSplitNoteReloadToken: SplitState["setSplitNoteReloadToken"];
   handleSearchableFieldsSaved: CollectionState["handleSearchableFieldsSaved"];
   notifyError: (message: string) => void;
-  tasksOpen: boolean;
   setTaskRefreshToken: TaskData["setTaskRefreshToken"];
 };
 
@@ -58,7 +57,6 @@ export function useWorkspacePersistence({
   setSplitNoteReloadToken,
   handleSearchableFieldsSaved,
   notifyError,
-  tasksOpen,
   setTaskRefreshToken,
 }: UseWorkspacePersistenceOptions) {
   const persistRef = useRef<ReturnType<typeof useNoteSaveQueue>["persist"]>(() => undefined);
@@ -108,8 +106,8 @@ export function useWorkspacePersistence({
       (saveQueue.saveState === "saved" && previous.saveState !== "saved") ||
       (splitSaveState === "saved" && previous.splitSaveState !== "saved");
     taskSaveStateRef.current = { saveState: saveQueue.saveState, splitSaveState };
-    if (tasksOpen && didSave) setTaskRefreshToken((value) => value + 1);
-  }, [saveQueue.saveState, setTaskRefreshToken, splitSaveState, tasksOpen]);
+    if (didSave) setTaskRefreshToken((value) => value + 1);
+  }, [saveQueue.saveState, setTaskRefreshToken, splitSaveState]);
 
   const isMissingDraft = useCallback(
     (noteId: string) => isMissingNoteError(saveQueue.failedSavesRef.current.get(noteId)),

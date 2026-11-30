@@ -21,3 +21,8 @@ export function toNoteSummary(note: Note): NoteSummary {
   const { contentMarkdown: _contentMarkdown, ...summary } = note;
   return summary;
 }
+
+/** Server metadata stays authoritative; only fields owned by the local draft are overlaid. */
+export function applyNoteDraft(note: Note, draft: NoteDraft | null | undefined): Note {
+  return draft ? { ...note, ...draft } : note;
+}
