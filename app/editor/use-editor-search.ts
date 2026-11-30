@@ -8,6 +8,7 @@ import {
   replaceEditorSearchMatches,
   searchHighlightPluginKey,
 } from "../editor-search";
+import { scrollElementWithinContainer } from "./document-navigation";
 
 type SearchNavigation = {
   activeIndex: number;
@@ -88,10 +89,12 @@ export function useEditorSearch({
     const behavior: ScrollBehavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches
       ? "auto"
       : "smooth";
-    editor.view.dom
-      .querySelector<HTMLElement>(".editor-search-match--active")
-      ?.scrollIntoView({ behavior, block: "center", inline: "nearest" });
-  }, [editor]);
+    scrollElementWithinContainer(
+      editorScrollRef.current,
+      editor.view.dom.querySelector<HTMLElement>(".editor-search-match--active"),
+      behavior,
+    );
+  }, [editor, editorScrollRef]);
 
   const moveSearchMatch = useCallback(
     (direction: -1 | 1) => {
@@ -225,9 +228,11 @@ export function useEditorSearch({
         return;
       }
       if (!hasBodyMatches) return;
-      editor.view.dom
-        .querySelector<HTMLElement>(".editor-search-match--active")
-        ?.scrollIntoView({ behavior, block: "center", inline: "nearest" });
+      scrollElementWithinContainer(
+        editorScrollRef.current,
+        editor.view.dom.querySelector<HTMLElement>(".editor-search-match--active"),
+        behavior,
+      );
     });
     return () => cancelAnimationFrame(frame);
   }, [

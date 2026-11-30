@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { scrollNoteNavigation } from "../app/editor/document-navigation";
+import {
+  scrollElementWithinContainer,
+  scrollNoteNavigation,
+} from "../app/editor/document-navigation";
 
 function keyEvent(key: string, overrides: Partial<KeyboardEvent> = {}) {
   let prevented = false;
@@ -23,6 +26,36 @@ function keyEvent(key: string, overrides: Partial<KeyboardEvent> = {}) {
 }
 
 describe("note document navigation", () => {
+  test("centers targets in the editor scroller and clamps to its bounds", () => {
+    const scrolls: Array<{ top: number; behavior: ScrollBehavior }> = [];
+    const target = {
+      getBoundingClientRect: () => ({ top: 600, height: 40 }),
+    } as HTMLElement;
+    const container = {
+      contains: (element: HTMLElement) => element === target,
+      getBoundingClientRect: () => ({ top: 100 }),
+      clientTop: 2,
+      clientHeight: 500,
+      scrollHeight: 2000,
+      scrollTop: 1000,
+      scrollTo(options: { top: number; behavior: ScrollBehavior }) {
+        scrolls.push(options);
+      },
+    } as unknown as HTMLElement;
+
+    expect(scrollElementWithinContainer(container, target, "auto")).toBe(true);
+    const bottomContainer = { ...container, scrollTop: 1900 };
+    expect(scrollElementWithinContainer(bottomContainer, target)).toBe(true);
+    expect(scrolls).toEqual([
+      { top: 1268, behavior: "auto" },
+      { top: 1500, behavior: "smooth" },
+    ]);
+    expect(scrollElementWithinContainer(container, null)).toBe(false);
+    expect(scrollElementWithinContainer({ ...container, contains: () => false }, target)).toBe(
+      false,
+    );
+  });
+
   test("Home and End scroll the full note rather than the window or current line", () => {
     const scrolls: Array<{ top: number; behavior: ScrollBehavior }> = [];
     const target = {

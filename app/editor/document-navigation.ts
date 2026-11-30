@@ -15,6 +15,29 @@ type DocumentScrollTarget = Pick<HTMLElement, "scrollHeight" | "clientHeight" | 
   scrollTo(options: { top: number; behavior: ScrollBehavior }): void;
 };
 
+export function scrollElementWithinContainer(
+  container: HTMLElement | null,
+  element: HTMLElement | null,
+  behavior: ScrollBehavior = "smooth",
+) {
+  if (!container || !element || !container.contains(element)) return false;
+
+  const containerRect = container.getBoundingClientRect();
+  const elementRect = element.getBoundingClientRect();
+  const targetTop =
+    container.scrollTop +
+    elementRect.top -
+    containerRect.top -
+    container.clientTop -
+    (container.clientHeight - elementRect.height) / 2;
+  const maxScrollTop = Math.max(0, container.scrollHeight - container.clientHeight);
+  container.scrollTo({
+    top: Math.min(Math.max(0, targetTop), maxScrollTop),
+    behavior,
+  });
+  return true;
+}
+
 // 这些按键浏览整篇笔记；带修饰键的光标移动与选择交给输入控件。
 export function scrollNoteNavigation(
   event: BoundaryKey,

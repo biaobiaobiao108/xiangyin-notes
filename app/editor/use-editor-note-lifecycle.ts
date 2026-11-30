@@ -14,6 +14,7 @@ import type { Note } from "../../shared/types";
 import { api } from "../api";
 import { playEntranceAnimation } from "../animation";
 import { countEditorText, type EditorStats, type OutlineItem } from "../editor-metrics";
+import { scrollElementWithinContainer } from "./document-navigation";
 import { replaceEditorMarkdown } from "./document-content";
 import { prepareMarkdownForEditor } from "./prepare-markdown";
 import { findTaskPosition, taskNavigationPluginKey } from "./task-navigation";
@@ -404,7 +405,7 @@ export function useEditorNoteLifecycle({
       const behavior: ScrollBehavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches
         ? "auto"
         : "smooth";
-      node.scrollIntoView({ behavior, block: "center", inline: "nearest" });
+      scrollElementWithinContainer(editorScrollRef.current, node, behavior);
     });
     const clearHighlight = () => {
       if (!editor.isDestroyed)
@@ -421,7 +422,7 @@ export function useEditorNoteLifecycle({
       window.clearTimeout(clearTimer);
       clearHighlight();
     };
-  }, [editor, isLoading, note.id, onTaskNavigationMissing, taskNavigation]);
+  }, [editor, editorScrollRef, isLoading, note.id, onTaskNavigationMissing, taskNavigation]);
 
   useEffect(() => {
     if (isLoading) onCloseOutline();
