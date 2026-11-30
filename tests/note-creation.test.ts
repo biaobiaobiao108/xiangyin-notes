@@ -2,7 +2,7 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import { ApiError, api } from "../app/api";
-import { useWorkspaceNoteCreation } from "../app/workspace/use-workspace-note-creation";
+import { useWorkspaceNoteCreation } from "../app/workspace/notes/use-workspace-note-creation";
 import type { NoteDraft } from "../app/workspace/helpers";
 import type { Note } from "../shared/types";
 

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   initialWorkspaceDestinationState,
   workspaceDestinationReducer,
-} from "../app/workspace/workspace-destinations";
+} from "../app/workspace/commands/workspace-destinations";
 
 describe("workspace destinations", () => {
   test("opens one collection at a time and exits card editing", () => {

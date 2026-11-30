@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { MobileCollectionHeader } from "../app/workspace/mobile-collection-header";
+import { MobileCollectionHeader } from "../app/workspace/panels/mobile-collection-header";
 
 test("shows the search result total in the collection header", () => {
   const html = renderToStaticMarkup(

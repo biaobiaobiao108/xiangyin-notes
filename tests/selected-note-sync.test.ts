@@ -3,7 +3,7 @@ import { ApiError, api } from "../app/api";
 import {
   refreshSelectedNote,
   type SelectedNoteSyncOptions,
-} from "../app/workspace/selected-note-sync";
+} from "../app/workspace/notes/selected-note-sync";
 import type { Note } from "../shared/types";
 
 const original: Note = {

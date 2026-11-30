@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { stickyGroupOffset } from "../app/workspace/group-layout";
+import { stickyGroupOffset } from "../app/workspace/panels/group-layout";
 
 describe("virtual sticky group transition", () => {
   test("pushes the current header out as the next group reaches it", () => {

@@ -7,7 +7,7 @@ import {
   MIN_SPLIT_RATIO,
   MAX_SPLIT_RATIO,
   SplitResizer,
-} from "../app/workspace/split-resizer";
+} from "../app/workspace/split/split-resizer";
 
 describe("split resizer logic", () => {
   test("clamps split ratio within allowed bounds", () => {

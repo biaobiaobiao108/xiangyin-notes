@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { MobileNotebookHome } from "../app/workspace/mobile-panels";
-import { NoteListPanel } from "../app/workspace/panels";
+import { MobileNotebookHome } from "../app/workspace/panels/mobile-panels";
+import { NoteListPanel } from "../app/workspace/panels/note-list-panel";
 import {
   shouldKeepSwipeActionsOpenAfterCancel,
   shouldOpenSwipeActions,

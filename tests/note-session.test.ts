@@ -4,7 +4,7 @@ import {
   loadNoteSession,
   latestSelectedNoteSnapshot,
   needsEditorReloadAfterLoad,
-} from "../app/workspace/note-session";
+} from "../app/workspace/notes/note-session";
 import type { Note } from "../shared/types";
 import type { NoteDraft } from "../app/workspace/helpers";
 

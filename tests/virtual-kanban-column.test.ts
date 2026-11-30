@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import type { KanbanCard } from "../shared/types";
-import { kanbanCardOffsets, kanbanTotalHeight } from "../app/workspace/use-virtual-kanban-column";
+import {
+  kanbanCardOffsets,
+  kanbanTotalHeight,
+} from "../app/workspace/panels/use-virtual-kanban-column";
 
 function card(id: string): KanbanCard {
   return {

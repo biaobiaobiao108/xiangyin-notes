@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { handleKanbanCardKeyDown } from "../app/workspace/kanban-card-keyboard";
+import { handleKanbanCardKeyDown } from "../app/workspace/panels/kanban-card-keyboard";
 
 function keyboardEvent(key: string, target: EventTarget, currentTarget: HTMLElement) {
   const calls = { prevented: false, stopped: false };

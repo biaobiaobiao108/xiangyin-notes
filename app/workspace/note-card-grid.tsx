@@ -15,7 +15,7 @@ import type { NoteSummary, NoteView, Notebook } from "../../shared/types";
 import { playEntranceAnimation } from "../animation";
 import { FloatingScrollbar } from "../floating-scrollbar";
 import { resolveNoteClickAction, type NoteSelectionClick } from "./note-list-selection";
-import { EmptyTrashButton } from "./empty-trash-button";
+import { EmptyTrashButton } from "./panels/empty-trash-button";
 import { getNoteTags, relativeDate, sortNotes } from "./helpers";
 import { NOTE_DRAG_MIME_TYPE, setNoteDragImage } from "../ui/note-drag-drop";
 import { NoteTags } from "./note-tags";

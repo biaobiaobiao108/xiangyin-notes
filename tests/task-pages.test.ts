@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { reloadTaskPages } from "../app/workspace/task-pages";
+import { reloadTaskPages } from "../app/workspace/panels/task-pages";
 import type { TaskSummary } from "../shared/types";
 
 const task = (ordinal: number): TaskSummary => ({

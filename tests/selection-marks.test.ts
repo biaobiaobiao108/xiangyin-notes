@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NoteCardGridPanel } from "../app/workspace/note-card-grid";
-import { NoteListPanel } from "../app/workspace/panels";
+import { NoteListPanel } from "../app/workspace/panels/note-list-panel";
 import type { NoteSummary } from "../shared/types";
 
 function noteSummary(): NoteSummary {

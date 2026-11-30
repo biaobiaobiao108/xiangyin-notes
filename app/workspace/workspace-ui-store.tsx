@@ -8,9 +8,9 @@ import {
   type WorkspaceCollectionDestination,
   type WorkspaceDestination,
   type WorkspaceDestinationAction,
-} from "./workspace-destinations";
+} from "./commands/workspace-destinations";
 import type { ViewLayout } from "./use-workspace-preferences";
-import type { WorkspaceResultSearch } from "./use-workspace-search-state";
+import type { WorkspaceResultSearch } from "./commands/use-workspace-search-state";
 
 type ReplaceRequest = { noteId: string; token: number; query: string };
 

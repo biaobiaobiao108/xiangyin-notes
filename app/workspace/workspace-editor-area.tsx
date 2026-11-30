@@ -6,7 +6,7 @@ import type { OutlineItem } from "../editor-metrics";
 import { EditorErrorFallback, ErrorBoundary } from "../error-boundary";
 import { toNoteSummary } from "./helpers";
 import { EmptyEditor, NoteLoadingState } from "./note-empty-states";
-import { SplitResizer } from "./split-resizer";
+import { SplitResizer } from "./split/split-resizer";
 import type { SaveState } from "../services/note-save-engine";
 
 const LazyNoteEditor = lazy(() =>

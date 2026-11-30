@@ -6,12 +6,12 @@ import {
   DEFAULT_SPLIT_RATIO,
   MIN_SPLIT_RATIO,
   MAX_SPLIT_RATIO,
-} from "../app/workspace/split-resizer";
+} from "../app/workspace/split/split-resizer";
 import {
   filterSplitCandidates,
   MAX_RECENT_SPLIT_NOTES,
   SplitNoteDialog,
-} from "../app/workspace/split-note-dialog";
+} from "../app/workspace/split/split-note-dialog";
 import type { NoteSummary } from "../shared/types";
 
 describe("split view layout and interaction logic", () => {

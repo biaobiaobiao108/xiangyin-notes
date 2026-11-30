@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToString } from "react-dom/server";
-import { useWorkspaceListChanges } from "../app/workspace/use-workspace-list-changes";
+import { useWorkspaceListChanges } from "../app/workspace/notes/use-workspace-list-changes";
 import type { NoteSummary } from "../shared/types";
 
 function note(id: string, updatedAt: number): NoteSummary {

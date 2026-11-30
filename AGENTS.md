@@ -6,7 +6,7 @@
 
 ## 代码地图
 
-- `app/`：React 前端；`app/editor/` 放编辑器功能，`app/workspace/` 放工作区与笔记列表，`app/ui/` 放跨业务共享的浏览器 UI 与交互工具，`app/core/` 放查询基础设施，`app/services/` 放不依赖界面模块的业务逻辑。
+- `app/`：React 前端；`app/editor/` 放编辑器功能，`app/workspace/` 放工作区与笔记列表，其下按 `actions/`、`commands/`、`drafts/`、`notes/`、`split/`、`panels/` 分域，根目录保留工作区布局、通用列表 UI 与跨域状态；`app/ui/` 放跨业务共享的浏览器 UI 与交互工具，`app/core/` 放查询基础设施，`app/services/` 放不依赖界面模块的业务逻辑。
 - `server/`：Bun 服务端；`server/routes/` 放 API 路由，`server/db.ts` 管理数据库访问。
 - `shared/`：前后端共用的类型与逻辑。
 - `database/schema.sql`：schema 基线；`server/migrate.ts` 实现迁移，`scripts/migrate.ts` 提供迁移命令。
@@ -45,6 +45,7 @@
 - Markdown 是笔记内容的持久化来源；仅供展示的大纲、统计和标题 ID 不写入数据库。
 - 优先语义化 HTML 和 ARIA；图标按钮提供 `aria-label`。全站不绘制 `outline`，不使用 HTML `title` 或悬停提示；局部滚动使用 `FloatingScrollbar`。
 - 遵循现有组件和 Hook 的职责边界；不要为了拆文件而拆分。动效尊重 `prefers-reduced-motion`。
+- `use-*` 文件只放 React hook；单个文件超过 250 行时，要么按职责拆分，要么登记到 `tests/workspace-module-budget.test.ts` 的存量清单，新增超限直接失败。
 - Tiptap 内部维护编辑中的正文，避免每次输入都把整篇 Markdown 复制到多个 React state；处理长正文时限制中间数据并及时清理资源。
 - Escape 按局部到全局退出：弹窗/子浮层 → 沉浸模式 → 大纲 → 卡片单篇编辑 → 多选。ProseMirror 的 `defaultPrevented` 不得阻断退出；输入法组合态（`isComposing` 或 `keyCode === 229`）不得触发全局退出。
 

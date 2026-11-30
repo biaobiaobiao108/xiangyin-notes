@@ -3,7 +3,7 @@ import {
   noteMatchesDraft,
   parseDraftRecovery,
   serializeDraftRecovery,
-} from "../app/workspace/draft-recovery";
+} from "../app/workspace/drafts/draft-recovery";
 import type { NoteDraft } from "../app/workspace/helpers";
 import type { Note } from "../shared/types";
 
@@ -74,7 +74,7 @@ test("older IndexedDB completions cannot remove, overwrite or restore a newer re
     clearDraftRecovery,
     clearAllDraftRecoveries,
     draftRecoveryStorageKey,
-  } = await import("../app/workspace/draft-recovery");
+  } = await import("../app/workspace/drafts/draft-recovery");
   const windowDescriptor = Object.getOwnPropertyDescriptor(globalThis, "window");
   const indexedDbDescriptor = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
   const keyRangeDescriptor = Object.getOwnPropertyDescriptor(globalThis, "IDBKeyRange");
@@ -354,7 +354,7 @@ test("keeps missing draft metadata until it is saved or cleared", async () => {
     rememberMissingDraft,
     clearMissingDraft,
     clearAllDraftRecoveries,
-  } = await import("../app/workspace/draft-recovery");
+  } = await import("../app/workspace/drafts/draft-recovery");
   const windowDescriptor = Object.getOwnPropertyDescriptor(globalThis, "window");
   const local = new Map<string, string>();
   Object.defineProperty(globalThis, "window", {

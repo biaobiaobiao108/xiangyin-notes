@@ -4,7 +4,7 @@ import {
   isApplePlatform,
   matchesCommandMenuShortcut,
 } from "../app/platform";
-import { handleWorkspaceKeyDown } from "../app/workspace/use-workspace-shortcuts";
+import { handleWorkspaceKeyDown } from "../app/workspace/actions/use-workspace-shortcuts";
 
 describe("workspace shortcuts Escape handling", () => {
   test("exits auto-reading mode before focus mode, outline, and card editing on Escape", () => {

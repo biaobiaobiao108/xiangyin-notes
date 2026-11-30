@@ -11,7 +11,7 @@ import {
 } from "react";
 import type { NoteSummary } from "../../shared/types";
 import type { NoteGroup } from "./helpers";
-import { stickyGroupOffset } from "./group-layout";
+import { stickyGroupOffset } from "./panels/group-layout";
 
 const VIRTUALIZE_AFTER = 140;
 const ESTIMATED_ROW_HEIGHT = 120;

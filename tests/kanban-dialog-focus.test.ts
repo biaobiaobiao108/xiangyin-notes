@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { getDialogTabTarget } from "../app/workspace/kanban-panel";
+import { getDialogTabTarget } from "../app/workspace/panels/kanban-panel";
 
 describe("kanban dialog keyboard focus", () => {
   const first = {} as HTMLElement;

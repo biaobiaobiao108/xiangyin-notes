@@ -2,8 +2,8 @@ import { useCallback, useRef, useState, type Dispatch, type SetStateAction } fro
 import type { Note } from "../../shared/types";
 import { noteMetadataSnapshot } from "./helpers";
 import { useOutlineState } from "./use-outline-state";
-import type { WorkspaceResultSearch } from "./use-workspace-search-state";
-import type { WorkspaceTaskNavigation } from "./use-workspace-task-data";
+import type { WorkspaceResultSearch } from "./commands/use-workspace-search-state";
+import type { WorkspaceTaskNavigation } from "./panels/use-workspace-task-data";
 
 type Ref<T> = { current: T };
 type Setter<T> = Dispatch<SetStateAction<T>>;

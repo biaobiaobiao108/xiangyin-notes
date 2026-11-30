@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { EmptyTrashButton } from "../app/workspace/empty-trash-button";
+import { EmptyTrashButton } from "../app/workspace/panels/empty-trash-button";
 
 const render = (props: Partial<React.ComponentProps<typeof EmptyTrashButton>> = {}) =>
   renderToStaticMarkup(React.createElement(EmptyTrashButton, { onClick: () => {}, ...props }));

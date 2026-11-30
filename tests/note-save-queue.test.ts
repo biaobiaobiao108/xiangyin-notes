@@ -4,10 +4,10 @@ import { renderToString } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ApiError, api } from "../app/api";
 import { NoteSaveEngine } from "../app/services/note-save-engine";
-import { useNoteSaveQueue } from "../app/workspace/use-note-save-queue";
-import { latestSelectedNoteSnapshot } from "../app/workspace/note-session";
+import { useNoteSaveQueue } from "../app/workspace/drafts/use-note-save-queue";
+import { latestSelectedNoteSnapshot } from "../app/workspace/notes/note-session";
 import { toNoteSummary } from "../app/workspace/helpers";
-import { noteMatchesDraft } from "../app/workspace/draft-recovery";
+import { noteMatchesDraft } from "../app/workspace/drafts/draft-recovery";
 import type { Note, NoteSummary, TaskSummary } from "../shared/types";
 
 const original: Note = {

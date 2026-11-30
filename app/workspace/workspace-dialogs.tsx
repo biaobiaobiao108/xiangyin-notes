@@ -20,7 +20,7 @@ const LazyNotebookDialog = lazy(() =>
   import("./dialogs").then(({ NotebookDialog }) => ({ default: NotebookDialog })),
 );
 const LazySplitNoteDialog = lazy(() =>
-  import("./split-note-dialog").then(({ SplitNoteDialog }) => ({ default: SplitNoteDialog })),
+  import("./split/split-note-dialog").then(({ SplitNoteDialog }) => ({ default: SplitNoteDialog })),
 );
 const LazyImageExportDialog = lazy(() =>
   import("../image-export/dialog").then(({ ImageExportDialog }) => ({

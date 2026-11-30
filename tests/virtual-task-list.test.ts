@@ -5,7 +5,7 @@ import {
   taskGroupRowId,
   taskGroupRowIds,
   taskRowId,
-} from "../app/workspace/use-virtual-task-list";
+} from "../app/workspace/panels/use-virtual-task-list";
 
 function task(noteId: string, ordinal: number): TaskSummary {
   return {

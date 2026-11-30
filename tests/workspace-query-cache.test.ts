@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import type { KanbanCard, TaskSummary } from "../shared/types";
-import { applyTaskToggleToPages, type TaskPage, type TaskPages } from "../app/workspace/task-cache";
-import { removeCardFromKanbanPages, type KanbanPages } from "../app/workspace/kanban-cache";
+import {
+  applyTaskToggleToPages,
+  type TaskPage,
+  type TaskPages,
+} from "../app/workspace/panels/task-cache";
+import { removeCardFromKanbanPages, type KanbanPages } from "../app/workspace/panels/kanban-cache";
 
 function task(overrides: Partial<TaskSummary> = {}): TaskSummary {
   return {
