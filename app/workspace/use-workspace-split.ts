@@ -264,8 +264,15 @@ export function useWorkspaceSplit({
       setSplitSaveState("idle");
       return;
     }
+    // 移动端不渲染分屏：暂不请求，切回桌面后 effect 会重新加载。
+    if (isMobileViewport) {
+      splitAbortRef.current?.abort();
+      setSplitIsNoteLoading(false);
+      return;
+    }
     void loadSplitNote(splitNoteId);
   }, [
+    isMobileViewport,
     loadSplitNote,
     ready,
     setSplitIsNoteLoading,
