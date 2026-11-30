@@ -49,11 +49,12 @@ function MemoCardEditor({
   const [conflict, setConflict] = useState<Memo | null>(null);
   const [copyNotice, setCopyNotice] = useState("");
   const composerRef = useRef<MemoComposerHandle>(null);
+  const draftWarningRef = useRef(false);
   const editDraft = draftSession.initial;
   const editVersion = editDraft?.version ?? editingVersion ?? memo.version;
   const conflictMemo = conflict ?? (editDraft?.conflict ? memo : null);
   const writeEditDraft = (markdown: string) => {
-    draftSession.write(
+    const written = draftSession.write(
       markdown || conflictMemo
         ? {
             markdown,
@@ -62,6 +63,17 @@ function MemoCardEditor({
           }
         : null,
     );
+    if (written) {
+      draftWarningRef.current = false;
+      return;
+    }
+    if (draftWarningRef.current) return;
+    draftWarningRef.current = true;
+    console.warn("[memos] 无法将随记编辑草稿写入本地存储");
+    onSaveNotice({
+      message: "本地存储不可用，编辑草稿可能无法恢复；请保持页面打开并尽快保存。",
+      error: true,
+    });
   };
 
   const discardRecoveredDraft = () => {

@@ -341,7 +341,7 @@
 }
 
 .editor-outline-item button:hover {
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 
 .editor-outline-item button[aria-current="true"] {

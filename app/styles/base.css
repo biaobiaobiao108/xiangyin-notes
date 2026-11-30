@@ -58,7 +58,7 @@
   --accent-border-soft: light-dark(rgba(54, 94, 78, 0.25), rgba(78, 138, 110, 0.32));
   --accent-border-strong: light-dark(rgba(39, 71, 58, 0.54), rgba(78, 138, 110, 0.65));
   --danger: light-dark(#b9412c, #e87860);
-  --danger-text: #b91c1c;
+  --danger-text: light-dark(#b91c1c, #e87860);
   --vermilion: #d96245;
   --danger-hover: light-dark(#9c3622, #ec7c64);
   --danger-primary-hover: light-dark(#a63c28, #ec7c64);
@@ -213,6 +213,10 @@ button:disabled {
 :focus,
 :focus-visible {
   outline: none !important;
+}
+:where(input[type="checkbox"]):focus-visible {
+  border-radius: 4px;
+  box-shadow: 0 0 0 2px var(--focus-ring);
 }
 
 @media (pointer: coarse) {

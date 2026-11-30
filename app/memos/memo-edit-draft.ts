@@ -68,9 +68,11 @@ export function beginMemoDraftSession(memoId: string) {
       try {
         if (draft) localStorage.setItem(key, JSON.stringify({ ...draft, updatedAt: Date.now() }));
         else localStorage.removeItem(key);
+        return true;
       } catch {
         if (draft?.conflict)
           throw new Error("本地存储不可用，无法保留冲突草稿；请先复制草稿内容再继续");
+        return false;
       }
     },
     clear({ includeInitial = false } = {}) {

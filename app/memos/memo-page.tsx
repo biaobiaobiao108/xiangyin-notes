@@ -49,6 +49,10 @@ export function MemoPage({
     const timer = window.setTimeout(() => setNotice(null), notice.error ? 8000 : 2200);
     return () => window.clearTimeout(timer);
   }, [notice]);
+  useEffect(() => {
+    if (!memo.draftStorageError) return;
+    setNotice({ message: memo.draftStorageError, error: true });
+  }, [memo.draftStorageError]);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filterButtonRef = useRef<HTMLButtonElement>(null);
   const [narrow, setNarrow] = useState(() => window.matchMedia("(max-width: 1320px)").matches);

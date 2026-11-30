@@ -7,6 +7,29 @@ import { replaceEditorMarkdown } from "../app/editor/document-content";
 import { createCommonEditorExtensions } from "../app/editor/common-extensions";
 
 describe("loading editor documents", () => {
+  test("localizes task checkbox labels for assistive technology", () => {
+    const taskItem = createCommonEditorExtensions().find(
+      (extension) => extension.name === "taskItem",
+    );
+    const options = (
+      taskItem as
+        | {
+            options?: {
+              a11y?: {
+                checkboxLabel?: (node: { textContent: string }, checked: boolean) => string;
+              };
+            };
+          }
+        | undefined
+    )?.options;
+    expect(options?.a11y?.checkboxLabel?.({ textContent: "待办" }, false)).toBe(
+      "标记为已完成：待办",
+    );
+    expect(options?.a11y?.checkboxLabel?.({ textContent: "已完成" }, true)).toBe(
+      "标记为未完成：已完成",
+    );
+  });
+
   test("isolates Markdown tokenizers even when editors reuse their extensions", () => {
     const extensions = createCommonEditorExtensions();
     const content = [

@@ -42,6 +42,7 @@ type MemoWorkspaceValue = {
   loadingMore: boolean;
   moreError: string | null;
   draft: string;
+  draftStorageError: string | null;
   setDraft: (markdown: string) => void;
   refresh: () => void;
   loadMore: () => Promise<void>;
@@ -190,6 +191,7 @@ export function MemoWorkspaceProvider({
   const [facetRefreshToken, setFacetRefreshToken] = useState(0);
   const draftKey = `xiangying:memo-draft:${userKey || "default"}`;
   const [draft, setDraftState] = useState(() => readDraft(draftKey).markdown);
+  const [draftStorageError, setDraftStorageError] = useState<string | null>(null);
   const draftRevisionRef = useRef(0);
   const submissionRef = useRef<MemoSubmission | undefined>(undefined);
   const listRequestRef = useRef(0);
@@ -232,7 +234,11 @@ export function MemoWorkspaceProvider({
       try {
         if (markdown) localStorage.setItem(draftKey, markdown);
         else localStorage.removeItem(draftKey);
-      } catch {}
+        setDraftStorageError(null);
+      } catch (error) {
+        console.warn("[memos] 无法将随记草稿写入本地存储", error);
+        setDraftStorageError("本地存储不可用，随记草稿可能无法恢复；请保持页面打开并尽快提交。");
+      }
     },
     [draftKey],
   );
@@ -599,6 +605,7 @@ export function MemoWorkspaceProvider({
     loadingMore,
     moreError,
     draft,
+    draftStorageError,
     setDraft,
     refresh,
     loadMore,

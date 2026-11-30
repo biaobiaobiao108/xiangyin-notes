@@ -324,7 +324,7 @@
   outline: none;
   box-shadow: none;
   background: var(--accent-soft);
-  color: var(--accent-dark);
+  color: var(--accent-ink);
   text-decoration: underline;
   text-decoration-color: var(--accent);
   text-decoration-thickness: 1px;

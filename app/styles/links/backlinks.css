@@ -237,7 +237,7 @@
 }
 
 .backlink-card:hover .backlink-card-title {
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 
 .backlink-card-notebook {

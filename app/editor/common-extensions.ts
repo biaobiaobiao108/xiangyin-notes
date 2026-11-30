@@ -56,7 +56,13 @@ export function createCommonEditorExtensions({
         : {}),
     }),
     MarkdownTaskList,
-    TaskItem.configure({ nested: true }),
+    TaskItem.configure({
+      nested: true,
+      a11y: {
+        checkboxLabel: (node, checked) =>
+          `${checked ? "标记为未完成" : "标记为已完成"}：${node.textContent.trim() || "空任务"}`,
+      },
+    }),
     ...(placeholder ? [Placeholder.configure({ placeholder })] : []),
     createMarkdownExtension(),
     ImeMarkdownSafeExtension,
