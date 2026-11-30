@@ -2,7 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { QueryClient } from "@tanstack/react-query";
 import {
   cacheServerNote,
+  fetchServerNoteSnapshot,
   invalidateInactiveNoteLists,
+  keepNewestServerNote,
   patchCachedServerNote,
   readCachedServerNote,
 } from "../app/core/query-cache";
@@ -75,6 +77,49 @@ describe("post-refactor query cache ownership", () => {
       notebookName: "新名称",
       isFavorite: true,
     });
+  });
+
+  test("does not let an older saved snapshot replace a newer detail cache entry", () => {
+    const client = new QueryClient();
+    cacheServerNote(client, "user-1", note);
+    cacheServerNote(client, "user-1", {
+      ...note,
+      version: note.version - 1,
+      contentMarkdown: "较早的服务器正文",
+    });
+    patchCachedServerNote(client, "user-1", note.id, {
+      version: note.version - 1,
+      contentMarkdown: "较早的补丁正文",
+    });
+
+    expect(readCachedServerNote(client, "user-1", note.id)).toEqual(note);
+    expect(keepNewestServerNote(note, { ...note, version: 1 })).toBe(note);
+  });
+
+  test("keeps a newer detail snapshot when a slower fetch settles after a save", async () => {
+    const client = new QueryClient();
+    const older = {
+      ...note,
+      version: note.version - 1,
+      contentMarkdown: "较早的服务器正文",
+    };
+    let resolveFetch!: (value: Note) => void;
+    const pending = fetchServerNoteSnapshot(
+      client,
+      "user-1",
+      note.id,
+      () =>
+        new Promise<Note>((resolve) => {
+          resolveFetch = resolve;
+        }),
+    );
+
+    await Promise.resolve();
+    cacheServerNote(client, "user-1", note);
+    resolveFetch(older);
+
+    expect(await pending).toEqual(note);
+    expect(readCachedServerNote(client, "user-1", note.id)).toEqual(note);
   });
 
   test("marks task and kanban caches for realtime note changes even when panels are closed", () => {

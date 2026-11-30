@@ -262,4 +262,36 @@ describe("shared note session loading", () => {
     ).toBe(true);
     expect(needsEditorReloadAfterLoad({ kind: "stale" })).toBe(false);
   });
+
+  test("reloads a mounted editor when a network refresh replaces cached body content", () => {
+    const cached = { ...serverNote, version: 2, contentMarkdown: "缓存中的旧正文" };
+    const loaded = {
+      kind: "loaded" as const,
+      serverNote,
+      display: serverNote,
+      recovery: null,
+      retryDraft: null,
+    };
+    expect(needsEditorReloadAfterLoad(loaded, cached)).toBe(true);
+    expect(needsEditorReloadAfterLoad(loaded, serverNote)).toBe(false);
+    expect(
+      needsEditorReloadAfterLoad(loaded, {
+        ...serverNote,
+        version: serverNote.version - 1,
+        contentMarkdown: serverNote.contentMarkdown,
+      }),
+    ).toBe(false);
+  });
+
+  test("uses the same reload decision when discarding a recovery copy", () => {
+    const loaded = {
+      kind: "loaded" as const,
+      serverNote,
+      display: serverNote,
+      recovery: null,
+      retryDraft: null,
+    };
+    expect(needsEditorReloadAfterLoad(loaded, serverNote, true)).toBe(true);
+    expect(needsEditorReloadAfterLoad(loaded, serverNote, false)).toBe(false);
+  });
 });

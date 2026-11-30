@@ -196,6 +196,7 @@ export function useWorkspaceNoteRuntime({
     noteOpeningRef,
     pendingSavesRef,
     failedSavesRef,
+    editorMarkdownDirtyNoteRef,
     markNoteMissing,
     trashOperationsRef,
     persistRef,
@@ -304,7 +305,6 @@ export function useWorkspaceNoteRuntime({
     notifyError,
     navigate,
   });
-
   return {
     noteList: {
       visibleNotes,

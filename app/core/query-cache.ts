@@ -34,9 +34,43 @@ export function invalidateNoteLists(queryClient: QueryClient, userId: string | n
   });
 }
 
+/** Keep the detail cache on the newest server snapshot even if a stale request settles late. */
+export function keepNewestServerNote(current: Note | undefined, incoming: Note): Note {
+  return current && current.id === incoming.id && current.version > incoming.version
+    ? current
+    : incoming;
+}
+
 /** The detail cache owns the server snapshot; local drafts are layered separately. */
 export function cacheServerNote(queryClient: QueryClient, userId: string, note: Note) {
-  queryClient.setQueryData(queryKeys.notes.detail(userId, note.id), note);
+  queryClient.setQueryData<Note>(queryKeys.notes.detail(userId, note.id), (current) =>
+    keepNewestServerNote(current, note),
+  );
+}
+
+/**
+ * Read the note detail through the query cache without letting a slower
+ * response replace a newer snapshot written by a completed save.
+ */
+export function fetchServerNoteSnapshot(
+  queryClient: QueryClient,
+  userId: string,
+  noteId: string,
+  fetchNote: (signal?: AbortSignal) => Promise<Note>,
+  signal?: AbortSignal,
+) {
+  return queryClient
+    .fetchQuery({
+      queryKey: queryKeys.notes.detail(userId, noteId),
+      queryFn: () => fetchNote(signal),
+      staleTime: 0,
+      gcTime: 60_000,
+      structuralSharing: (current, incoming) =>
+        keepNewestServerNote(current as Note | undefined, incoming as Note),
+    })
+    .then((fetched) =>
+      keepNewestServerNote(readCachedServerNote(queryClient, userId, noteId), fetched),
+    );
 }
 
 export function readCachedServerNote(
@@ -54,5 +88,9 @@ export function patchCachedServerNote(
   patch: Partial<Note>,
 ) {
   const key = queryKeys.notes.detail(userId, noteId);
-  queryClient.setQueryData<Note>(key, (current) => (current ? { ...current, ...patch } : current));
+  queryClient.setQueryData<Note>(key, (current) => {
+    if (!current) return current;
+    if (typeof patch.version === "number" && patch.version < current.version) return current;
+    return { ...current, ...patch };
+  });
 }

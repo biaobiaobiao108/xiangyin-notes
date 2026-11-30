@@ -2,7 +2,7 @@ import { useCallback, useEffect, type Dispatch, type SetStateAction } from "reac
 import type { Note, NoteSummary, Notebook } from "../../../shared/types";
 import { ApiError, api } from "../../api";
 import { noteMetadataSnapshot } from "../helpers";
-import { loadNoteSession } from "../notes/note-session";
+import { loadNoteSession, needsEditorReloadAfterLoad } from "../notes/note-session";
 import type { ConfirmRequest } from "../dialogs";
 import {
   noteSaveFailureState,
@@ -147,6 +147,7 @@ export function useWorkspaceSplit({
           setSplitSelectedNote(noteMetadataSnapshot(result.note));
           markNoteMissing(id, result.reason);
           setSplitIsNoteLoading(false);
+          if (needsEditorReloadAfterLoad(result)) setSplitNoteReloadToken((value) => value + 1);
           return;
         }
         if (result.recovery) {
@@ -166,10 +167,9 @@ export function useWorkspaceSplit({
         splitSelectedRef.current = result.display;
         setSplitSelectedNote(noteMetadataSnapshot(result.display));
         setSplitIsNoteLoading(false);
-        if (discardRecovery) {
-          setSplitSaveState("idle");
+        if (discardRecovery) setSplitSaveState("idle");
+        if (needsEditorReloadAfterLoad(result, null, discardRecovery))
           setSplitNoteReloadToken((value) => value + 1);
-        }
         if (result.retryDraft) persistRef.current(result.retryDraft);
       } catch (reason) {
         if (requestId !== splitLoadRequestRef.current) return;

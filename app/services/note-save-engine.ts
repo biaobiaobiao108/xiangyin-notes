@@ -25,7 +25,7 @@ export type NoteSaveTimers = {
 
 export type NoteSaveDraftStorage = {
   listMissing: (userId: string | null) => Note[];
-  write: (userId: string | null, draft: NoteDraft) => void;
+  write: (userId: string | null, draft: NoteDraft) => void | boolean | Promise<boolean>;
   clear: (userId: string | null, noteId: string, savedDraft?: NoteDraft) => void;
   rememberMissing: (userId: string | null, draft: NoteDraft) => void;
   matchesDraft: (note: Note, draft: NoteDraft) => boolean;
@@ -142,6 +142,7 @@ export class NoteSaveEngine {
   private readonly noteMutations = new Map<string, Promise<unknown>>();
   private readonly listeners = new Set<() => void>();
   private saveState: SaveState = "idle";
+  private draftRecoveryWarningShown = false;
   private missingDraftNotes: Note[];
   private snapshot: NoteSaveSnapshot;
 
@@ -200,6 +201,21 @@ export class NoteSaveEngine {
     this.emit();
   }
 
+  private writeRecovery(draft: NoteDraft) {
+    const result = this.storage.write(this.userId, draft);
+    if (!this.userId) return;
+    const reportFailure = () => {
+      if (this.draftRecoveryWarningShown) return;
+      this.draftRecoveryWarningShown = true;
+      this.host.setToast("本地草稿恢复副本写入失败，请保持页面打开并尽快保存当前笔记");
+    };
+    if (result === false) reportFailure();
+    else if (result instanceof Promise)
+      void result.then((written) => {
+        if (!written) reportFailure();
+      }, reportFailure);
+  }
+
   private recordSaveFailure(noteId: string, reason: unknown) {
     const previous = this.failedSaves.get(noteId);
     this.failedSaves.set(noteId, reason);
@@ -210,7 +226,7 @@ export class NoteSaveEngine {
       this.host.removeCachedNote?.(noteId);
       const draft = this.pendingSaves.get(noteId);
       if (draft) {
-        this.storage.write(this.userId, draft);
+        this.writeRecovery(draft);
         this.storage.rememberMissing(this.userId, draft);
         this.refreshMissingDraftNotes();
       }
@@ -319,7 +335,7 @@ export class NoteSaveEngine {
           if (recoveryTimer) this.timers.clearTimeout(recoveryTimer);
           this.draftRecoveryTimers.delete(noteId);
 
-          if (next) this.storage.write(this.userId, next);
+          if (next) this.writeRecovery(next);
           else {
             this.storage.clear(this.userId, noteId, draft);
             this.refreshMissingDraftNotes();
@@ -353,7 +369,7 @@ export class NoteSaveEngine {
           const recoveryTimer = this.draftRecoveryTimers.get(noteId);
           if (recoveryTimer) this.timers.clearTimeout(recoveryTimer);
           this.draftRecoveryTimers.delete(noteId);
-          this.storage.write(this.userId, latestPending);
+          this.writeRecovery(latestPending);
         }
         const failure = this.failedSaves.get(noteId);
         const latestFailure = isMissingNoteError(failure) ? failure : reason;
@@ -407,7 +423,7 @@ export class NoteSaveEngine {
     const recoveryTimer = this.timers.setTimeout(() => {
       this.draftRecoveryTimers.delete(pendingDraft.id);
       const latestDraft = this.pendingSaves.get(pendingDraft.id);
-      if (latestDraft) this.storage.write(this.userId, latestDraft);
+      if (latestDraft) this.writeRecovery(latestDraft);
     }, 1200);
     this.draftRecoveryTimers.set(pendingDraft.id, recoveryTimer);
 
@@ -442,7 +458,7 @@ export class NoteSaveEngine {
   flushPendingSaves = async (mode: "now" | "keepalive", noteId?: string) => {
     this.host.flushEditorDraft();
     if (mode === "keepalive") {
-      for (const draft of this.pendingSaves.values()) this.storage.write(this.userId, draft);
+      for (const draft of this.pendingSaves.values()) this.writeRecovery(draft);
     }
     const ids = noteId ? [noteId] : [...this.pendingSaves.keys()];
     if (!ids.length) return;
@@ -465,7 +481,7 @@ export class NoteSaveEngine {
       const recoveryTimer = this.draftRecoveryTimers.get(noteId);
       if (recoveryTimer) this.timers.clearTimeout(recoveryTimer);
       this.draftRecoveryTimers.delete(noteId);
-      this.storage.write(this.userId, draft);
+      this.writeRecovery(draft);
     }
   };
 
@@ -628,7 +644,7 @@ export class NoteSaveEngine {
               ? mergeTaskToggleIntoDraft(note.contentMarkdown, draft.contentMarkdown, task.ordinal)
               : note.contentMarkdown;
         if (contentMarkdown === null) {
-          this.storage.write(this.userId, draft);
+          this.writeRecovery(draft);
           this.recordSaveFailure(
             id,
             new ApiError(409, "VERSION_CONFLICT", "任务已更新，本地编辑与服务器版本冲突"),
@@ -638,7 +654,7 @@ export class NoteSaveEngine {
         const rebased = { ...draft, version: note.version, contentMarkdown };
         this.unconfirmedSaves.delete(id);
         this.pendingSaves.set(id, rebased);
-        this.storage.write(this.userId, rebased);
+        this.writeRecovery(rebased);
         next = { ...note, ...rebased };
       }
       const summary = toNoteSummary(next);
@@ -724,7 +740,7 @@ export class NoteSaveEngine {
         if (draft && matchesMove(draft)) {
           const rebased = { ...draft, notebookId: inbox.id, version: move.version };
           this.pendingSaves.set(move.id, rebased);
-          this.storage.write(this.userId, rebased);
+          this.writeRecovery(rebased);
         }
         const primary = this.host.getSelectedNote();
         if (primary && this.host.getActiveNoteId() === move.id && matchesMove(primary)) {
@@ -754,7 +770,7 @@ export class NoteSaveEngine {
   };
 
   dispose = () => {
-    for (const draft of this.pendingSaves.values()) this.storage.write(this.userId, draft);
+    for (const draft of this.pendingSaves.values()) this.writeRecovery(draft);
     void this.flushPendingSaves("keepalive");
     for (const timer of this.saveTimers.values()) this.timers.clearTimeout(timer);
     this.saveTimers.clear();

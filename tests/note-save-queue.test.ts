@@ -33,6 +33,8 @@ let splitSelectedRef: { current: Note | null };
 let splitNoteIdRef: { current: string | null };
 let stored: Note;
 let cachedNotes: Note[];
+let toasts: string[];
+let recoveryWrite: boolean | Promise<boolean> | void;
 let update: ReturnType<typeof spyOn<typeof api, "updateNote">>;
 let get: ReturnType<typeof spyOn<typeof api, "getNote">>;
 let queryClient: QueryClient;
@@ -48,6 +50,8 @@ function deferred<T>() {
 beforeEach(() => {
   queryClient = new QueryClient();
   cachedNotes = [];
+  toasts = [];
+  recoveryWrite = undefined;
   stored = { ...original };
   selectedRef = { current: { ...original } };
   notesRef = { current: [toNoteSummary(original)] };
@@ -65,7 +69,7 @@ beforeEach(() => {
     api,
     storage: {
       listMissing: () => [],
-      write: () => undefined,
+      write: () => recoveryWrite,
       clear: () => undefined,
       rememberMissing: () => undefined,
       matchesDraft: noteMatchesDraft,
@@ -83,7 +87,9 @@ beforeEach(() => {
       },
       getTrashOperations: () => new Set(),
       flushEditorDraft: () => undefined,
-      setToast: () => undefined,
+      setToast: (message) => {
+        toasts.push(message);
+      },
       getSplitSelectedNote: () => splitSelectedRef.current,
       setSplitSelectedNote: (note) => {
         splitSelectedRef.current = note;
@@ -649,5 +655,27 @@ describe("offline draft protection and recovery retry", () => {
     expect(update).toHaveBeenCalledTimes(1);
     expect(await queue.retryFailedSaves()).toBe(0);
     expect(update).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("local recovery copy failures", () => {
+  test("warns once when the recovery copy cannot be written", () => {
+    recoveryWrite = false;
+    queue.persist({ ...original, contentMarkdown: "无法写入恢复副本的正文" }, ["contentMarkdown"]);
+    queue.flushDraftRecoveries();
+    queue.flushDraftRecoveries();
+
+    expect(toasts.filter((message) => message.includes("草稿恢复副本"))).toHaveLength(1);
+  });
+
+  test("warns when the asynchronous recovery write reports a failure", async () => {
+    recoveryWrite = Promise.resolve(false);
+    queue.persist({ ...original, contentMarkdown: "IndexedDB 写入失败的正文" }, [
+      "contentMarkdown",
+    ]);
+    queue.flushDraftRecoveries();
+    await Promise.resolve();
+
+    expect(toasts.filter((message) => message.includes("草稿恢复副本"))).toHaveLength(1);
   });
 });

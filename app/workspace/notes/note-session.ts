@@ -49,8 +49,25 @@ export function latestSelectedNoteSnapshot(remote: Note, current: Note | null): 
   return current?.id === remote.id && current.version >= remote.version ? current : remote;
 }
 
-export function needsEditorReloadAfterLoad(result: NoteSessionLoadResult) {
-  return result.kind === "missing" || (result.kind === "loaded" && result.recovery !== null);
+/**
+ * Decide whether an already mounted editor must replace its body after a load.
+ * Cached opening shows a snapshot before the network answer, and draft recovery
+ * or an explicit discard can both replace that visible body.
+ */
+export function needsEditorReloadAfterLoad(
+  result: NoteSessionLoadResult,
+  displayed: Note | null = null,
+  discardRecovery = false,
+) {
+  if (result.kind === "stale") return false;
+  if (discardRecovery || result.kind === "missing") return true;
+  if (result.kind !== "loaded") return false;
+  if (result.recovery !== null) return true;
+  return Boolean(
+    displayed &&
+    displayed.id === result.display.id &&
+    displayed.contentMarkdown !== result.display.contentMarkdown,
+  );
 }
 
 /**

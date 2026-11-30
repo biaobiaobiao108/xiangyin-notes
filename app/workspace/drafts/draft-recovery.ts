@@ -191,7 +191,7 @@ export function writeDraftRecovery(userId: string | null, draft: NoteDraft) {
   if (byteSize > LOCAL_STORAGE_DRAFT_MAX_BYTES) {
     return writeIndexedDraft(key, serialized, operation.isCurrent)
       .then((written) => {
-        if (!operation.isCurrent()) return false;
+        if (!operation.isCurrent()) return true;
         if (written) {
           rememberRecovery(key, "indexed", serialized);
           removeLocalDraftIfUnchanged(key, localBefore);
@@ -219,7 +219,8 @@ export function writeDraftRecovery(userId: string | null, draft: NoteDraft) {
   }
   return writeIndexedDraft(key, serialized, operation.isCurrent)
     .then((written) => {
-      if (!written || !operation.isCurrent()) return false;
+      if (!operation.isCurrent()) return true;
+      if (!written) return false;
       rememberRecovery(key, "indexed", serialized);
       removeLocalDraftIfUnchanged(key, localBefore);
       return true;

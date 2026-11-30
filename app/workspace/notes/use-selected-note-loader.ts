@@ -2,7 +2,11 @@ import { useCallback, useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { Note } from "../../../shared/types";
 import { ApiError, api } from "../../api";
-import { cacheServerNote, readCachedServerNote } from "../../core/query-cache";
+import {
+  cacheServerNote,
+  fetchServerNoteSnapshot,
+  readCachedServerNote,
+} from "../../core/query-cache";
 import { queryKeys } from "../../core/query-keys";
 import {
   isMissingNoteError,
@@ -25,6 +29,7 @@ export function useSelectedNoteLoader({
   noteOpeningRef,
   pendingSavesRef,
   failedSavesRef,
+  editorMarkdownDirtyNoteRef,
   markNoteMissing,
   trashOperationsRef,
   persistRef,
@@ -50,6 +55,7 @@ export function useSelectedNoteLoader({
   noteOpeningRef: React.MutableRefObject<Promise<void> | null>;
   pendingSavesRef: React.MutableRefObject<Map<string, NoteDraft>>;
   failedSavesRef: React.MutableRefObject<Map<string, unknown>>;
+  editorMarkdownDirtyNoteRef: React.MutableRefObject<string | null>;
   markNoteMissing: (noteId: string, reason: ApiError) => void;
   trashOperationsRef: React.MutableRefObject<Set<string>>;
   persistRef: React.MutableRefObject<(note: Note | NoteDraft) => void>;
@@ -98,13 +104,10 @@ export function useSelectedNoteLoader({
           noteId: id,
           getCurrent: () => selectedRef.current,
           pendingAtStart: pendingNote,
-          fetchServerNote: (signal) =>
-            queryClient.fetchQuery({
-              queryKey: detailKey,
-              queryFn: () => api.getNote(id, { signal }).then((response) => response.note),
-              staleTime: 0,
-              gcTime: 60_000,
-            }),
+          fetchServerNote: () =>
+            fetchServerNoteSnapshot(queryClient, userId, id, (requestSignal) =>
+              api.getNote(id, { signal: requestSignal }).then((response) => response.note),
+            ),
           pendingSaves: pendingSavesRef.current,
           failedSaves: failedSavesRef.current,
           trashOperations: trashOperationsRef.current,
@@ -118,7 +121,11 @@ export function useSelectedNoteLoader({
           setSelectedNote(noteMetadataSnapshot(result.note));
           markNoteMissing(id, result.reason);
           setIsNoteLoading(false);
-          if (needsEditorReloadAfterLoad(result)) setNoteReloadToken((value) => value + 1);
+          if (
+            editorMarkdownDirtyNoteRef.current !== id &&
+            needsEditorReloadAfterLoad(result, initialNote)
+          )
+            setNoteReloadToken((value) => value + 1);
           return;
         }
         clearMissingDraft(userId, id);
@@ -140,7 +147,11 @@ export function useSelectedNoteLoader({
         selectedRef.current = result.display;
         setSelectedNote(noteMetadataSnapshot(result.display));
         setIsNoteLoading(false);
-        if (needsEditorReloadAfterLoad(result)) setNoteReloadToken((value) => value + 1);
+        if (
+          editorMarkdownDirtyNoteRef.current !== id &&
+          needsEditorReloadAfterLoad(result, initialNote)
+        )
+          setNoteReloadToken((value) => value + 1);
         if (result.retryDraft) persistRef.current(result.retryDraft);
       } catch (reason) {
         if (requestId !== noteLoadRequestRef.current || activeNoteIdRef.current !== id) return;
@@ -185,6 +196,7 @@ export function useSelectedNoteLoader({
       userId,
       queryClient,
       activeNoteIdRef,
+      editorMarkdownDirtyNoteRef,
       failedSavesRef,
       flushEditorDraftRef,
       markNoteMissing,
@@ -234,6 +246,5 @@ export function useSelectedNoteLoader({
     setIsNoteLoading,
     setSelectedNote,
   ]);
-
   return loadSelectedNote;
 }
