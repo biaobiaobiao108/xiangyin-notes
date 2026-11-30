@@ -14,7 +14,7 @@ import {
 import { type EditorTextBlockStatsCache, type EditorTextStatsSnapshot } from "./editor-text-stats";
 import { EditorHeader } from "./editor/editor-header";
 import { EditorSwitchOverlay, EditorUploadNotice } from "./editor/editor-overlays";
-import type { SaveState } from "./workspace/use-note-save-queue";
+import type { SaveState } from "./services/note-save-engine";
 import { scrollNoteNavigation } from "./editor/document-navigation";
 import { FloatingScrollbar } from "./floating-scrollbar";
 import { EditorFloatingTools } from "./editor/editor-panels";
@@ -32,7 +32,7 @@ import { prepareMarkdownForEditor } from "./editor/prepare-markdown";
 import { BlockDragHandle } from "./editor/block-drag-handle";
 import { useEditorContextMenu } from "./editor/use-editor-context-menu";
 import { useEditorAnnotations } from "./editor/annotation-overlay";
-import { useScrollEdges } from "./workspace/use-scroll-edges";
+import { useScrollEdges } from "./ui/use-scroll-edges";
 import { AutoReadingHUD } from "./editor/auto-reading-hud";
 import { useEditorSearch } from "./editor/use-editor-search";
 import { useEditorImageUpload } from "./editor/use-editor-image-upload";

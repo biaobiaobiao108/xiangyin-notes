@@ -6,7 +6,7 @@ import { errorMessage, sortNotes, toNoteDraft } from "./helpers";
 import { ApiError, api } from "../api";
 import type { ConfirmRequest } from "./dialogs";
 import type { NoteSelectionState } from "./note-list-selection";
-import type { NoteSwipeAction } from "./swipe-actions";
+import type { NoteSwipeAction } from "../ui/swipe-actions";
 import type { useNoteSaveQueue } from "./use-note-save-queue";
 
 type SaveQueue = ReturnType<typeof useNoteSaveQueue>;

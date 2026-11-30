@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type MutableRefObject, type RefObject } from "react";
 import type { Memo } from "../../shared/types";
 import { FloatingScrollbar } from "../floating-scrollbar";
-import { useSwipeActionGroup } from "../workspace/swipe-actions";
-import { useScrollEdges } from "../workspace/use-scroll-edges";
+import { useSwipeActionGroup } from "../ui/swipe-actions";
+import { useScrollEdges } from "../ui/use-scroll-edges";
 import { MiniCalendar } from "./memo-calendar";
 import { MemoCard, type MemoNotice } from "./memo-card";
 import { dayHeading, groupedByLocalDate, timelineDateLabel } from "./memo-date";

@@ -4,8 +4,6 @@ import { api } from "../api";
 import { queryKeys } from "../core/query-keys";
 import {
   NoteSaveEngine,
-  isMissingNoteError,
-  noteSaveFailureState,
   type NoteSaveDraftStorage,
   type SaveState,
 } from "../services/note-save-engine";
@@ -17,9 +15,6 @@ import {
   rememberMissingDraft,
   writeDraftRecovery,
 } from "./draft-recovery";
-
-export { isMissingNoteError, noteSaveFailureState };
-export type { SaveState };
 
 export type UseNoteSaveQueueOptions = {
   userId: string | null;

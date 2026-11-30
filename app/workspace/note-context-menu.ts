@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import type { ContextMenuItem } from "../context-menu";
 import type { KanbanStatus, NoteSummary, NoteView } from "../../shared/types";
-import type { NoteSwipeAction } from "./swipe-actions";
+import type { NoteSwipeAction } from "../ui/swipe-actions";
 
 export type NoteContextMenuActions = {
   clearSelection: () => void;

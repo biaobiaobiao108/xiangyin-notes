@@ -21,7 +21,7 @@ import {
 import { textFieldMenuItems, useContextMenu, type ContextMenuItem } from "../context-menu";
 import { modKey } from "../platform";
 import { pastePlainTextIntoCodeBlock } from "./code-block-paste";
-import { copyPlainText } from "./code-block-copy";
+import { copyPlainText } from "../ui/clipboard";
 import {
   annotationIdsInRange,
   HIGHLIGHT_COLORS,

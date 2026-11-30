@@ -7,10 +7,11 @@ import {
 } from "react";
 import type { Note, NoteSummary, NoteView, Notebook } from "../../shared/types";
 import { ApiError } from "../api";
+import { isMissingNoteError } from "../services/note-save-engine";
 import type { ConfirmRequest } from "./dialogs";
 import { errorMessage, noteMetadataSnapshot, toNoteSummary, type NoteDraft } from "./helpers";
 import { moveSelectedNotes } from "./move-selected-notes";
-import { isMissingNoteError, type useNoteSaveQueue } from "./use-note-save-queue";
+import type { useNoteSaveQueue } from "./use-note-save-queue";
 
 export type UseWorkspaceCollectionActionsOptions = {
   view: NoteView;

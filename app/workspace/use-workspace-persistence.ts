@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, type MutableRefObject } from "react";
-import { isMissingNoteError, useNoteSaveQueue } from "./use-note-save-queue";
+import { isMissingNoteError } from "../services/note-save-engine";
+import { useNoteSaveQueue } from "./use-note-save-queue";
 import type { useWorkspaceCollectionState } from "./use-workspace-collection-state";
 import { useWorkspaceEditorDrafts } from "./use-workspace-editor-drafts";
 import type { useWorkspaceEditorState } from "./use-workspace-editor-state";

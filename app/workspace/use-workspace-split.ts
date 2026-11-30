@@ -8,9 +8,9 @@ import type { ConfirmRequest } from "./dialogs";
 import {
   isMissingNoteError,
   noteSaveFailureState,
-  type useNoteSaveQueue,
   type SaveState,
-} from "./use-note-save-queue";
+} from "../services/note-save-engine";
+import type { useNoteSaveQueue } from "./use-note-save-queue";
 import type { ViewLayout } from "./use-workspace-preferences";
 
 type Ref<T> = { current: T };

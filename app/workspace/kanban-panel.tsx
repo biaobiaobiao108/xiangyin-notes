@@ -17,7 +17,7 @@ import {
   parseKanbanDragPayload,
   type KanbanDragPayload,
 } from "./kanban-drag";
-import { NOTE_DRAG_MIME_TYPE, parseNoteIdsFromDrag, setNoteDragImage } from "./note-drag-drop";
+import { NOTE_DRAG_MIME_TYPE, parseNoteIdsFromDrag, setNoteDragImage } from "../ui/note-drag-drop";
 
 export type { KanbanColumnData } from "./kanban-column";
 export { getDialogTabTarget } from "./kanban-dialogs";

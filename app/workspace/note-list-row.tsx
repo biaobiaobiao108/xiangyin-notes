@@ -9,7 +9,7 @@ import { RotateCcw, Star, Trash2 } from "lucide-react";
 import type { NoteSummary } from "../../shared/types";
 import { getNoteTags, relativeDate } from "./helpers";
 import { NoteTags } from "./note-tags";
-import { type NoteSwipeAction, useSwipeActionGesture } from "./swipe-actions";
+import { type NoteSwipeAction, useSwipeActionGesture } from "../ui/swipe-actions";
 
 function NoteThumbnail({ note }: { note: NoteSummary }) {
   const thumbnail = note.thumbnail;

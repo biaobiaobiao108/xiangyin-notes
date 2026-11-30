@@ -8,7 +8,7 @@ import { useMermaidImageActions } from "../mermaid/image-actions";
 import { FloatingScrollbar } from "../floating-scrollbar";
 import { normalizeMemoComposerContent, preserveMemoBlankParagraphs } from "./memo-markdown-spacing";
 import { isMermaidLanguage, mermaidTokenSource } from "../mermaid/protocol";
-import { copyCodeBlockText } from "../editor/code-block-copy";
+import { copyPlainText } from "../ui/clipboard";
 import { readColumnWidthsFromDelimiter } from "../editor/table-extensions";
 import type { RendererObject, Token, Tokens } from "marked";
 import {
@@ -348,7 +348,7 @@ export function MemoMarkdown({ markdown }: { markdown: string }) {
     const text = code.textContent ?? "";
     let status: "copied" | "error";
     try {
-      await copyCodeBlockText(text.endsWith("\n") ? text.slice(0, -1) : text);
+      await copyPlainText(text.endsWith("\n") ? text.slice(0, -1) : text);
       status = "copied";
     } catch {
       status = "error";

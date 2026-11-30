@@ -17,10 +17,10 @@ import { FloatingScrollbar } from "../floating-scrollbar";
 import { resolveNoteClickAction, type NoteSelectionClick } from "./note-list-selection";
 import { EmptyTrashButton } from "./empty-trash-button";
 import { getNoteTags, relativeDate, sortNotes } from "./helpers";
-import { NOTE_DRAG_MIME_TYPE, setNoteDragImage } from "./note-drag-drop";
+import { NOTE_DRAG_MIME_TYPE, setNoteDragImage } from "../ui/note-drag-drop";
 import { NoteTags } from "./note-tags";
 import { useVirtualCardMasonry } from "./use-virtual-card-masonry";
-import { useScrollEdges } from "./use-scroll-edges";
+import { useScrollEdges } from "../ui/use-scroll-edges";
 
 export type NoteCardGridPanelProps = {
   notes: NoteSummary[];

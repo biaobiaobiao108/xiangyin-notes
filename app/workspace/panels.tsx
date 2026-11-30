@@ -19,7 +19,7 @@ import { EmptyTrashButton } from "./empty-trash-button";
 import type { OutlineItem } from "../editor-metrics";
 import { FloatingScrollbar } from "../floating-scrollbar";
 import { groupNotes, type NoteGroup, searchResultLabel, sortNotes, viewLabel } from "./helpers";
-import { NOTE_DRAG_MIME_TYPE, setNoteDragImage } from "./note-drag-drop";
+import { NOTE_DRAG_MIME_TYPE, setNoteDragImage } from "../ui/note-drag-drop";
 import { NoteListRow } from "./note-list-row";
 import {
   flattenNoteGroups,
@@ -27,14 +27,10 @@ import {
   useVirtualNoteList,
   type VirtualNoteListRow,
 } from "./use-virtual-note-list";
-import { useScrollEdges } from "./use-scroll-edges";
+import { useScrollEdges } from "../ui/use-scroll-edges";
 import { MobileCollectionHeader } from "./mobile-collection-header";
-import { type NoteSwipeAction, useSwipeActionGroup } from "./swipe-actions";
-
-import { NoteOutlinePanel } from "./note-outline-panel";
-export { EmptyEditor, NoteLoadingState } from "./note-empty-states";
-export { NoteOutlinePanel } from "./note-outline-panel";
-export { Sidebar } from "./sidebar";
+import { type NoteSwipeAction, useSwipeActionGroup } from "../ui/swipe-actions";
+import { NoteOutlinePanel } from "../ui/note-outline-panel";
 
 type NoteListPanelProps = {
   notes: NoteSummary[];

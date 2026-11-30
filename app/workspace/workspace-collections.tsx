@@ -10,7 +10,7 @@ import type {
 } from "../../shared/types";
 import type { KanbanColumnData } from "./kanban-panel";
 import { MobileNotebookHome } from "./mobile-panels";
-import { NoteLoadingState } from "./panels";
+import { NoteLoadingState } from "./note-empty-states";
 import {
   shouldShowKanbanPanel,
   shouldShowMemoPage,

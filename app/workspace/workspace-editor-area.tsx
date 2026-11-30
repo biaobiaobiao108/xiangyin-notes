@@ -5,9 +5,9 @@ import { api } from "../api";
 import type { OutlineItem } from "../editor-metrics";
 import { EditorErrorFallback, ErrorBoundary } from "../error-boundary";
 import { toNoteSummary } from "./helpers";
-import { EmptyEditor, NoteLoadingState } from "./panels";
+import { EmptyEditor, NoteLoadingState } from "./note-empty-states";
 import { SplitResizer } from "./split-resizer";
-import type { SaveState } from "./use-note-save-queue";
+import type { SaveState } from "../services/note-save-engine";
 
 const LazyNoteEditor = lazy(() =>
   import("../editor").then(({ NoteEditor }) => ({ default: memo(NoteEditor) })),

@@ -9,7 +9,7 @@ import {
 import { createWorkspaceContextMenuHandler } from "./workspace-context-menu";
 import type { ConfirmRequest } from "./dialogs";
 import { toNoteSummary } from "./helpers";
-import type { NoteSwipeAction } from "./swipe-actions";
+import type { NoteSwipeAction } from "../ui/swipe-actions";
 import { useDeferredImages } from "./use-deferred-images";
 import type { ViewLayout } from "./use-workspace-preferences";
 import { useWorkspaceNoteInteractions } from "./use-workspace-note-interactions";

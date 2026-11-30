@@ -32,8 +32,8 @@ import {
   searchHighlightPluginKey,
 } from "../app/editor-search";
 import { NoteLink } from "../app/editor/note-link";
-import { copyCodeBlockText } from "../app/editor/code-block-copy";
 import { pastePlainTextIntoCodeBlock } from "../app/editor/code-block-paste";
+import { copyPlainText } from "../app/ui/clipboard";
 import {
   adjustActiveTableSize,
   getActiveTableContext,
@@ -597,7 +597,7 @@ describe("code block paste behavior", () => {
 describe("code block copy", () => {
   test("copies the exact code text including line breaks", async () => {
     let copiedText = "";
-    await copyCodeBlockText("first line\nsecond line\n", {
+    await copyPlainText("first line\nsecond line\n", {
       writeText: async (text) => {
         copiedText = text;
       },

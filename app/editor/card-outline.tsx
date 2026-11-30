@@ -1,5 +1,5 @@
 import type { OutlineItem } from "../editor-metrics";
-import { NoteOutlinePanel } from "../workspace/panels";
+import { NoteOutlinePanel } from "../ui/note-outline-panel";
 
 export function CardOutline({
   outlineItems,

@@ -11,7 +11,7 @@ import type { NavigateFunction } from "react-router";
 import type { Note } from "../../shared/types";
 import { api } from "../api";
 import type { CommandId } from "../command-menu";
-import { copyPlainText } from "../editor/code-block-copy";
+import { copyPlainText } from "../ui/clipboard";
 import { installPwa, type PwaState } from "../pwa";
 import type { ThemePreference } from "../theme";
 import { clearAllDraftRecoveries } from "./draft-recovery";

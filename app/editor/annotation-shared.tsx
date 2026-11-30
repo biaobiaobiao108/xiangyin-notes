@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { FloatingScrollbar } from "../floating-scrollbar";
-import { computeScrollEdges, type ScrollEdges } from "../workspace/use-scroll-edges";
+import { computeScrollEdges, type ScrollEdges } from "../ui/use-scroll-edges";
 
 export type SelectionPoint = { left: number; top: number };
 export const RAIL_CARD_WIDTH = 220;

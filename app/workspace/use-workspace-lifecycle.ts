@@ -8,7 +8,7 @@ import {
 } from "react";
 import type { NoteView } from "../../shared/types";
 import { subscribePwa, type PwaState } from "../pwa";
-import { registerDragOverGuard } from "./note-drag-drop";
+import { registerDragOverGuard } from "../ui/note-drag-drop";
 import { useMobileViewport } from "./use-mobile-viewport";
 import type { MobileListContext, MobilePage } from "./use-mobile-navigation";
 import { useWorkspaceOffline } from "./use-workspace-offline";

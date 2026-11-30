@@ -4,7 +4,7 @@ import {
   hasNoteDragType,
   registerDragOverGuard,
   setNoteDragImage,
-} from "../app/workspace/note-drag-drop";
+} from "../app/ui/note-drag-drop";
 
 describe("列表视图与卡片视图专属功能与拖拽交互", () => {
   it("单篇使用原生预览，多篇使用笔记副本和数量标记", () => {

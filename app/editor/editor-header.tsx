@@ -18,7 +18,7 @@ import {
 import type { ImageAssetSummary, Note } from "../../shared/types";
 import { relativeDate } from "../format";
 import { MobileEditorHeader } from "./mobile-editor-controls";
-import type { SaveState } from "../workspace/use-note-save-queue";
+import type { SaveState } from "../services/note-save-engine";
 
 type EditorHeaderProps = {
   isMobileViewport: boolean;

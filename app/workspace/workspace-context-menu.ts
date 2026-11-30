@@ -21,7 +21,7 @@ import type { CreateNoteCommand } from "../command-parser";
 import { textFieldMenuItems, type ContextMenuItem } from "../context-menu";
 import type { KanbanColumnData } from "./kanban-panel";
 import { buildNoteContextMenuItems, buildWorkspaceMenuItems } from "./note-context-menu";
-import type { NoteSwipeAction } from "./swipe-actions";
+import type { NoteSwipeAction } from "../ui/swipe-actions";
 import { viewLabel } from "./helpers";
 
 type ViewLayout = "three-column" | "cards";

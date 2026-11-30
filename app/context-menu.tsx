@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import { FloatingScrollbar } from "./floating-scrollbar";
 import { modKey } from "./platform";
-import { copyPlainText } from "./editor/code-block-copy";
+import { copyPlainText } from "./ui/clipboard";
 
 export type ContextMenuItem = {
   label: string;

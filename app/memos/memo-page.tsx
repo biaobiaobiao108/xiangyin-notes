@@ -9,9 +9,9 @@ import {
 } from "react";
 import type { Memo, Note } from "../../shared/types";
 import { textFieldMenuItems, useContextMenu } from "../context-menu";
-import { copyPlainText } from "../editor/code-block-copy";
+import { copyPlainText } from "../ui/clipboard";
 import { FloatingScrollbar } from "../floating-scrollbar";
-import { useScrollEdges } from "../workspace/use-scroll-edges";
+import { useScrollEdges } from "../ui/use-scroll-edges";
 import { MemoComposer, type MemoComposerHandle } from "./memo-composer";
 import {
   buildMemoCalendarMenuItems,

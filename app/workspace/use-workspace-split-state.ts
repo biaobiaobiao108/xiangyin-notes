@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
 import type { Note } from "../../shared/types";
+import type { SaveState } from "../services/note-save-engine";
 import { noteMetadataSnapshot } from "./helpers";
 import { DEFAULT_SPLIT_RATIO } from "./split-resizer";
-import type { SaveState } from "./use-note-save-queue";
 import { useOutlineState } from "./use-outline-state";
 
 /**

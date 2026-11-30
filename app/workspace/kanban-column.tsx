@@ -16,7 +16,7 @@ import { getNoteTags, relativeDate } from "./helpers";
 import { handleKanbanCardKeyDown } from "./kanban-card-keyboard";
 import { COLUMNS } from "./kanban-dialogs";
 import { NoteTags } from "./note-tags";
-import { useScrollEdges } from "./use-scroll-edges";
+import { useScrollEdges } from "../ui/use-scroll-edges";
 import { useVirtualKanbanColumn } from "./use-virtual-kanban-column";
 
 export type KanbanColumnData = {

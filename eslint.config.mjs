@@ -59,6 +59,93 @@ export default [
     },
   },
   {
+    files: ["app/ui/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: [
+                "../workspace/*",
+                "../editor/*",
+                "../memos/*",
+                "../image-export/*",
+                "../core/*",
+                "../services/*",
+              ],
+              message: "通用 UI 不得依赖具体业务模块。",
+            },
+            {
+              group: ["../../server/*", "../../server/**"],
+              message: "前端代码不得依赖服务端实现。",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["app/editor.tsx", "app/editor/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["./workspace/*", "./workspace/**", "../workspace/*", "../workspace/**"],
+              message: "编辑器不得依赖工作区实现。",
+            },
+            {
+              group: ["../server/*", "../server/**", "../../server/*", "../../server/**"],
+              message: "前端代码不得依赖服务端实现。",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["app/workspace.tsx", "app/workspace/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["./editor/*", "./editor/**", "../editor/*", "../editor/**"],
+              message: "工作区不得依赖编辑器实现。",
+            },
+            {
+              group: ["../server/*", "../server/**", "../../server/*", "../../server/**"],
+              message: "前端代码不得依赖服务端实现。",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["app/memos/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["../workspace/*", "../workspace/**"],
+              message: "随记模块不得依赖工作区实现。",
+            },
+            {
+              group: ["../../server/*", "../../server/**"],
+              message: "前端代码不得依赖服务端实现。",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     files: ["app/services/**/*.ts"],
     rules: {
       "no-restricted-imports": [

@@ -10,6 +10,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { Note, NoteSummary, NoteView } from "../../shared/types";
 import { ApiError, api } from "../api";
 import { queryKeys } from "../core/query-keys";
+import { isMissingNoteError, type SaveState } from "../services/note-save-engine";
 import type { ConfirmRequest } from "./dialogs";
 import { readMissingNoteDraft } from "./draft-recovery";
 import {
@@ -20,7 +21,6 @@ import {
   type NoteDraft,
 } from "./helpers";
 import { refreshSelectedNote } from "./selected-note-sync";
-import { isMissingNoteError, type SaveState } from "./use-note-save-queue";
 import type { MobileListContext } from "./use-mobile-navigation";
 
 export type UseWorkspaceNoteSyncOptions = {

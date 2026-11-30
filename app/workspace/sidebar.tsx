@@ -22,9 +22,9 @@ import {
 import type { NoteView, Notebook } from "../../shared/types";
 import { BrandMark } from "../brand-mark";
 import { getNotebookIconComponent, navItems } from "./helpers";
-import { hasNoteDragType, parseNoteIdsFromDrag } from "./note-drag-drop";
+import { hasNoteDragType, parseNoteIdsFromDrag } from "../ui/note-drag-drop";
 import { useNotebookReorder } from "./use-notebook-reorder";
-import { useScrollEdges } from "./use-scroll-edges";
+import { useScrollEdges } from "../ui/use-scroll-edges";
 
 function useSidebarDropTarget(onDropNotes?: (ids: string[]) => Promise<void>) {
   const [isOver, setIsOver] = useState(false);

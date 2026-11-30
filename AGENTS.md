@@ -6,14 +6,14 @@
 
 ## 代码地图
 
-- `app/`：React 前端；`app/editor/` 放编辑器功能，`app/workspace/` 放工作区与笔记列表，`app/core/` 放查询基础设施，`app/services/` 放不依赖界面模块的业务逻辑。
+- `app/`：React 前端；`app/editor/` 放编辑器功能，`app/workspace/` 放工作区与笔记列表，`app/ui/` 放跨业务共享的浏览器 UI 与交互工具，`app/core/` 放查询基础设施，`app/services/` 放不依赖界面模块的业务逻辑。
 - `server/`：Bun 服务端；`server/routes/` 放 API 路由，`server/db.ts` 管理数据库访问。
 - `shared/`：前后端共用的类型与逻辑。
 - `database/schema.sql`：schema 基线；`server/migrate.ts` 实现迁移，`scripts/migrate.ts` 提供迁移命令。
 - `tests/`：Bun 测试；`scripts/`：开发、构建和数据库检查脚本。
 - `dist/`：构建产物，不手动编辑。
 
-`app/core/` 与 `app/services/` 不允许依赖具体界面目录；`app/services/` 不依赖 React；`shared/` 和服务端不反向依赖前端实现。边界由 ESLint 检查。
+`app/core/`、`app/services/` 与 `app/ui/` 不允许依赖具体业务目录；`app/services/` 不依赖 React；`app/editor/` 与 `app/workspace/` 不得互相依赖，`app/memos/` 不依赖工作区；`shared/` 和服务端不反向依赖前端实现。边界由 ESLint 检查。
 
 ## 开发与提交
 

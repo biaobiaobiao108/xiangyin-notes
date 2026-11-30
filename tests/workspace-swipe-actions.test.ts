@@ -6,7 +6,7 @@ import { NoteListPanel } from "../app/workspace/panels";
 import {
   shouldKeepSwipeActionsOpenAfterCancel,
   shouldOpenSwipeActions,
-} from "../app/workspace/swipe-actions";
+} from "../app/ui/swipe-actions";
 import type { Notebook, NoteSummary } from "../shared/types";
 
 function noteSummary(overrides: Partial<NoteSummary> = {}): NoteSummary {

@@ -10,7 +10,7 @@ import {
 } from "react";
 import type { Notebook, TaskSummary } from "../../shared/types";
 import { FloatingScrollbar } from "../floating-scrollbar";
-import { useScrollEdges } from "./use-scroll-edges";
+import { useScrollEdges } from "../ui/use-scroll-edges";
 import {
   flattenTaskGroups,
   taskGroupRowIds,

@@ -13,7 +13,7 @@ import {
   X,
 } from "lucide-react";
 import type { EditorStats, OutlineItem } from "../editor-metrics";
-import { NoteOutlinePanel } from "../workspace/panels";
+import { NoteOutlinePanel } from "../ui/note-outline-panel";
 import { EditorStatsPill } from "./editor-panels";
 
 export function MobileEditorHeader({

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { computeScrollEdges } from "../app/workspace/use-scroll-edges";
+import { computeScrollEdges } from "../app/ui/use-scroll-edges";
 
 describe("computeScrollEdges", () => {
   test("returns false for both edges when content fits without scrolling", () => {

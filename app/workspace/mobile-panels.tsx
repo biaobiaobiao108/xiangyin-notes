@@ -17,8 +17,8 @@ import type { Notebook, NoteView } from "../../shared/types";
 import { BrandMark } from "../brand-mark";
 import { FloatingScrollbar } from "../floating-scrollbar";
 import { getNotebookIconComponent, navItems } from "./helpers";
-import { useScrollEdges } from "./use-scroll-edges";
-import { useSwipeActionGesture, useSwipeActionGroup } from "./swipe-actions";
+import { useScrollEdges } from "../ui/use-scroll-edges";
+import { useSwipeActionGesture, useSwipeActionGroup } from "../ui/swipe-actions";
 import "./mobile-panels.css";
 
 import { useNotebookReorder } from "./use-notebook-reorder";

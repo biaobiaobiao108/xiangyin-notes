@@ -3,10 +3,14 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { Note } from "../../shared/types";
 import { ApiError, api } from "../api";
 import { queryKeys } from "../core/query-keys";
+import {
+  isMissingNoteError,
+  noteSaveFailureState,
+  type SaveState,
+} from "../services/note-save-engine";
 import { clearMissingDraft, readOwnedNoteDraft, readMissingNoteDraft } from "./draft-recovery";
 import { noteMetadataSnapshot, toNoteDraft, type NoteDraft } from "./helpers";
 import { latestSelectedNoteSnapshot } from "./selected-note-sync";
-import { isMissingNoteError, noteSaveFailureState, type SaveState } from "./use-note-save-queue";
 
 export function useSelectedNoteLoader({
   userId,

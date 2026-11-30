@@ -16,7 +16,7 @@ import { createCommonEditorExtensions } from "../editor/common-extensions";
 import { ImageNode } from "../editor/image-node";
 import { editorCoreExtensionOptions } from "../editor/editor-config";
 import { useContextMenu } from "../context-menu";
-import { copyPlainText } from "../editor/code-block-copy";
+import { copyPlainText } from "../ui/clipboard";
 import { pastePlainTextIntoCodeBlock } from "../editor/code-block-paste";
 import {
   executeBlockShortcutAtSelection,

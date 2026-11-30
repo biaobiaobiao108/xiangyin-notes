@@ -8,9 +8,9 @@ import {
   type RefObject,
 } from "react";
 import type { Memo } from "../../shared/types";
-import { copyPlainText } from "../editor/code-block-copy";
+import { copyPlainText } from "../ui/clipboard";
 import { MemoDiagramPreviews } from "../mermaid/diagram-preview";
-import { useSwipeActionGesture } from "../workspace/swipe-actions";
+import { useSwipeActionGesture } from "../ui/swipe-actions";
 import { MemoComposer, type MemoComposerHandle } from "./memo-composer";
 import { dayHeading, localDateKey, timeLabel } from "./memo-date";
 import { beginMemoDraftSession } from "./memo-edit-draft";
