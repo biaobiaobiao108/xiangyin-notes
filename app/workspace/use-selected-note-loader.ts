@@ -11,7 +11,7 @@ import {
 } from "../services/note-save-engine";
 import { clearMissingDraft } from "./draft-recovery";
 import { noteMetadataSnapshot, type NoteDraft } from "./helpers";
-import { loadNoteSession } from "./note-session";
+import { loadNoteSession, needsEditorReloadAfterLoad } from "./note-session";
 import { applyNoteDraft } from "../services/note-save-model";
 
 export function useSelectedNoteLoader({
@@ -31,6 +31,7 @@ export function useSelectedNoteLoader({
   flushEditorDraftRef,
   setEditorFocusNoteId,
   setIsNoteLoading,
+  setNoteReloadToken,
   setSaveState,
   setSelectedNote,
   setSelectedId,
@@ -55,6 +56,7 @@ export function useSelectedNoteLoader({
   flushEditorDraftRef: React.MutableRefObject<() => void>;
   setEditorFocusNoteId: React.Dispatch<React.SetStateAction<string | null>>;
   setIsNoteLoading: React.Dispatch<React.SetStateAction<boolean>>;
+  setNoteReloadToken: React.Dispatch<React.SetStateAction<number>>;
   setSaveState: React.Dispatch<React.SetStateAction<SaveState>>;
   setSelectedNote: (note: Note | null) => void;
   setSelectedId: React.Dispatch<React.SetStateAction<string | null>>;
@@ -116,6 +118,7 @@ export function useSelectedNoteLoader({
           setSelectedNote(noteMetadataSnapshot(result.note));
           markNoteMissing(id, result.reason);
           setIsNoteLoading(false);
+          if (needsEditorReloadAfterLoad(result)) setNoteReloadToken((value) => value + 1);
           return;
         }
         clearMissingDraft(userId, id);
@@ -137,6 +140,7 @@ export function useSelectedNoteLoader({
         selectedRef.current = result.display;
         setSelectedNote(noteMetadataSnapshot(result.display));
         setIsNoteLoading(false);
+        if (needsEditorReloadAfterLoad(result)) setNoteReloadToken((value) => value + 1);
         if (result.retryDraft) persistRef.current(result.retryDraft);
       } catch (reason) {
         if (requestId !== noteLoadRequestRef.current || activeNoteIdRef.current !== id) return;
@@ -197,6 +201,7 @@ export function useSelectedNoteLoader({
       setSaveState,
       setSelectedId,
       setSelectedNote,
+      setNoteReloadToken,
       trashOperationsRef,
     ],
   );

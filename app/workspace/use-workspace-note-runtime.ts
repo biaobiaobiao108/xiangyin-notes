@@ -202,6 +202,7 @@ export function useWorkspaceNoteRuntime({
     flushEditorDraftRef,
     setEditorFocusNoteId,
     setIsNoteLoading,
+    setNoteReloadToken,
     setSaveState,
     setSelectedNote,
     setSelectedId,

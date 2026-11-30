@@ -49,6 +49,10 @@ export function latestSelectedNoteSnapshot(remote: Note, current: Note | null): 
   return current?.id === remote.id && current.version >= remote.version ? current : remote;
 }
 
+export function needsEditorReloadAfterLoad(result: NoteSessionLoadResult) {
+  return result.kind === "missing" || (result.kind === "loaded" && result.recovery !== null);
+}
+
 /**
  * Shared opening policy for the primary and split editors. Server snapshots,
  * pending drafts and recovery copies remain separate until display time.

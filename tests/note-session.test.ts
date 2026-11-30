@@ -1,6 +1,10 @@
 import { describe, expect, mock, test } from "bun:test";
 import { ApiError } from "../app/api";
-import { loadNoteSession, latestSelectedNoteSnapshot } from "../app/workspace/note-session";
+import {
+  loadNoteSession,
+  latestSelectedNoteSnapshot,
+  needsEditorReloadAfterLoad,
+} from "../app/workspace/note-session";
 import type { Note } from "../shared/types";
 import type { NoteDraft } from "../app/workspace/helpers";
 
@@ -232,5 +236,30 @@ describe("shared note session loading", () => {
     expect(latestSelectedNoteSnapshot(remote, null)).toBe(remote);
     const local = { ...remote, contentMarkdown: "同版本本地状态" };
     expect(latestSelectedNoteSnapshot(remote, local)).toBe(local);
+  });
+
+  test("reloads the mounted editor only when recovery replaces visible content", () => {
+    const loaded = {
+      kind: "loaded" as const,
+      serverNote,
+      display: serverNote,
+      recovery: null,
+      retryDraft: null,
+    };
+    expect(needsEditorReloadAfterLoad(loaded)).toBe(false);
+    expect(
+      needsEditorReloadAfterLoad({
+        ...loaded,
+        recovery: { conflict: false, otherDraft: false },
+      }),
+    ).toBe(true);
+    expect(
+      needsEditorReloadAfterLoad({
+        kind: "missing",
+        note: serverNote,
+        reason: new ApiError(404, "NOTE_NOT_FOUND", "笔记不存在"),
+      }),
+    ).toBe(true);
+    expect(needsEditorReloadAfterLoad({ kind: "stale" })).toBe(false);
   });
 });
