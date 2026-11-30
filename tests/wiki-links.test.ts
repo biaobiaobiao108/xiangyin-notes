@@ -19,6 +19,24 @@ describe("wiki-links utility", () => {
     expect(links[1].alias).toBe("架构设计");
   });
 
+  test("normalizes uppercase UUID targets", () => {
+    const target = "11111111-1111-4111-8111-111111111111";
+    const [link] = extractWikiLinks(`[[${target.toUpperCase()}|大写目标]]`);
+    expect(link?.target).toBe(target);
+    expect(formatWikiLink(target.toUpperCase(), "大写目标")).toBe(`[[${target}|大写目标]]`);
+  });
+
+  test("ignores wiki links inside quoted and unquoted HTML attributes", () => {
+    const target = "11111111-1111-4111-8111-111111111111";
+    const sources = [
+      `<span data-note="[[${target}|双引号]]">正文</span>`,
+      `<span data-note='[[${target}|单引号]]'>正文</span>`,
+      `<span data-note=[[${target}|无引号]]>正文</span>`,
+    ];
+    for (const source of sources) expect(extractWikiLinks(source)).toEqual([]);
+    expect(extractWikiLinks(`<span data-note='隐藏'>[[${target}|可见]]</span>`)).toHaveLength(1);
+  });
+
   test("ignores wiki-links inside code fences and inline code", () => {
     const md = `
 正文中的 [[11111111-1111-4111-8111-111111111111|真实链接]]

@@ -1,14 +1,16 @@
 import type { SqliteDatabase } from "./db";
 import { extractContextSnippet, extractWikiLinks } from "../shared/wiki-links";
+import { normalizeNoteId } from "../shared/note-id";
 
 export function indexNoteLinks(contentMarkdown: string) {
   const links = new Map<string, { snippet: string; hasPlainLink: number }>();
   for (const link of extractWikiLinks(contentMarkdown)) {
-    const previous = links.get(link.target);
+    const target = normalizeNoteId(link.target);
+    const previous = links.get(target);
     if (previous) {
       if (!link.alias) previous.hasPlainLink = 1;
     } else {
-      links.set(link.target, {
+      links.set(target, {
         snippet: extractContextSnippet(contentMarkdown, link.start, link.end),
         hasPlainLink: Number(!link.alias),
       });

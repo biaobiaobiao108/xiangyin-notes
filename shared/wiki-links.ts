@@ -1,5 +1,6 @@
 import { Lexer } from "marked";
 import { maskHtmlAttributeValues } from "./markdown-attributes";
+import { normalizeNoteId } from "./note-id";
 
 type MarkdownInterval = { start: number; end: number };
 type BlockToken = {
@@ -119,8 +120,6 @@ export type WikiLinkMatch = {
   end: number;
 };
 
-export const WIKI_NOTE_ID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // Markdown table cells escape the field separators when serializing.
 export const WIKI_LINK_PATTERN =
   /\[\[([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\\?\|(\\\][^\\\]\r\n|]+|[^\\\]\r\n|]+)(?:\\?\|(\\\][^\\\]\r\n|]+|[^\\\]\r\n|]+))?)?\]\]/gi;
@@ -133,7 +132,7 @@ export function encodeWikiLinkComponent(value: string) {
 
 export function formatWikiLink(target: string, label?: string, alias?: string | null) {
   const fallback = label || "未命名笔记";
-  return `[[${target}${label || alias ? `|${encodeWikiLinkComponent(fallback)}` : ""}${alias ? `|${encodeWikiLinkComponent(alias)}` : ""}]]`;
+  return `[[${normalizeNoteId(target)}${label || alias ? `|${encodeWikiLinkComponent(fallback)}` : ""}${alias ? `|${encodeWikiLinkComponent(alias)}` : ""}]]`;
 }
 
 /** Decodes a label or alias captured from wiki-link Markdown. */
@@ -210,7 +209,7 @@ export function extractWikiLinks(markdown: string): WikiLinkMatch[] {
 
   while ((match = regex.exec(source)) !== null) {
     const raw = markdown.slice(match.index, match.index + match[0].length);
-    const target = match[1]!;
+    const target = normalizeNoteId(match[1]!);
     const label = match[2] ? decodeWikiLinkComponent(match[2]) : undefined;
     const alias = match[3] ? decodeWikiLinkComponent(match[3]) : undefined;
     const start = match.index;

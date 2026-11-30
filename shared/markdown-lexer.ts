@@ -1,6 +1,7 @@
 import { Marked } from "marked";
 import { decodeWikiLinkComponent, WIKI_LINK_PATTERN } from "./wiki-links";
 import { maskHtmlAttributeValues } from "./markdown-attributes";
+import { normalizeNoteId } from "./note-id";
 
 export function findWikiLinkStart(source: string) {
   return source.indexOf("[[");
@@ -12,7 +13,7 @@ export function tokenizeWikiLink(source: string) {
   return {
     type: "wikiLink",
     raw: match[0],
-    target: match[1]!,
+    target: normalizeNoteId(match[1]!),
     label: match[2] ? decodeWikiLinkComponent(match[2]) : undefined,
     alias: match[3] ? decodeWikiLinkComponent(match[3]) : undefined,
   };

@@ -140,8 +140,8 @@ test("v12 indexes only aliases in stored link text and preserves note versions",
       )
       .run(source, target, markdown);
     await initializeDatabase(database);
-    expect(database.query("SELECT id, has_plain_link FROM note_links").all()).toEqual([
-      { id: "old-link", has_plain_link: 1 },
+    expect(database.query("SELECT has_plain_link FROM note_links").all()).toEqual([
+      { has_plain_link: 1 },
     ]);
     expect(
       database.query("SELECT search_text, content_markdown, version, updated_at FROM notes").get(),
@@ -182,6 +182,48 @@ test("v13 tracks note search changes in the same transaction as the write", asyn
     expect(revision()).toBe(initial);
     database.exec("UPDATE notes SET is_favorite = 1 WHERE id = 'note'");
     expect(revision()).not.toBe(initial);
+  } finally {
+    database.close();
+  }
+});
+
+test("v14 rebuilds link targets with canonical lowercase UUIDs", async () => {
+  const database = await createExpectedSchemaDatabase(13);
+  try {
+    const target = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const uppercaseTarget = target.toUpperCase();
+    const source = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    const markdown = `[[${uppercaseTarget}|旧标题]] [[${target}|旧标题|别名]]`;
+    database.exec(`
+      INSERT INTO users (id, username, password_hash, password_salt, created_at)
+        VALUES ('owner', 'owner', 'hash', 'salt', 1);
+      INSERT INTO notebooks (id, user_id, name, created_at, updated_at)
+        VALUES ('inbox', 'owner', '收件箱', 1, 1);
+    `);
+    database
+      .query(
+        "INSERT INTO notes (id, user_id, notebook_id, title, content_markdown, search_text, version, created_at, updated_at) VALUES (?, 'owner', 'inbox', '来源', ?, ?, 7, 1, 2)",
+      )
+      .run(source, markdown, markdown);
+    database
+      .query(
+        "INSERT INTO note_links (id, user_id, source_note_id, target_note_id, snippet, has_plain_link) VALUES ('upper-link', 'owner', ?, ?, '', 0)",
+      )
+      .run(source, uppercaseTarget);
+    database
+      .query(
+        "INSERT INTO note_links (id, user_id, source_note_id, target_note_id, snippet, has_plain_link) VALUES ('lower-link', 'owner', ?, ?, '', 0)",
+      )
+      .run(source, target);
+
+    await initializeDatabase(database);
+
+    expect(database.query("SELECT target_note_id, has_plain_link FROM note_links").all()).toEqual([
+      { target_note_id: target, has_plain_link: 1 },
+    ]);
+    expect(
+      database.query("SELECT content_markdown, version FROM notes WHERE id = ?").get(source),
+    ).toEqual({ content_markdown: markdown, version: 7 });
   } finally {
     database.close();
   }

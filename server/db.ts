@@ -18,7 +18,7 @@ const DEFAULT_SCHEMA_PATH = "./database/schema.sql";
 const BASELINE_SCHEMA_VERSION = 1;
 
 export const MIN_SUPPORTED_SCHEMA_VERSION = BASELINE_SCHEMA_VERSION;
-export const CURRENT_SCHEMA_VERSION = 13;
+export const CURRENT_SCHEMA_VERSION = 14;
 export const SEARCH_INDEX_REBUILD_KEY = "search-index-rebuild-required";
 export const NOTE_SEARCH_REVISION_KEY = "note-search-revision";
 
@@ -312,6 +312,33 @@ const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
           UPDATE app_metadata SET value = CAST(value AS INTEGER) + 1 WHERE key = '${NOTE_SEARCH_REVISION_KEY}';
         END;
       `);
+    },
+  },
+  {
+    sourceVersion: 13,
+    targetVersion: 14,
+    migrate: (database) => {
+      database.exec("DELETE FROM note_links;");
+      const read = database.query<
+        { id: string; user_id: string; content_markdown: string },
+        [string]
+      >(
+        "SELECT id, user_id, content_markdown FROM notes WHERE instr(content_markdown, '[[') > 0 AND id > ? ORDER BY id LIMIT 100",
+      );
+      const insert = database.query(
+        "INSERT INTO note_links (id, user_id, source_note_id, target_note_id, snippet, has_plain_link) VALUES (?, ?, ?, ?, ?, ?)",
+      );
+      let lastId = "";
+      while (true) {
+        const notes = read.all(lastId);
+        if (!notes.length) break;
+        for (const note of notes) {
+          for (const [target, { snippet, hasPlainLink }] of indexNoteLinks(note.content_markdown)) {
+            insert.run(crypto.randomUUID(), note.user_id, note.id, target, snippet, hasPlainLink);
+          }
+        }
+        lastId = notes.at(-1)!.id;
+      }
     },
   },
 ];

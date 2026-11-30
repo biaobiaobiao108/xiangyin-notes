@@ -307,3 +307,48 @@ for (const limit of ["content", "former term-count"] as const) {
     });
   });
 }
+
+test("uppercase UUID wiki links resolve in backlinks and titles", async () => {
+  const target = await createNote("大小写目标");
+  const uppercaseId = target.id.toUpperCase();
+  const source = await createNote("来源", `[[${uppercaseId}|大写目标]]`);
+
+  const backlinks = await request(`/api/notes/${uppercaseId}/backlinks`);
+  expect(backlinks.response.status).toBe(200);
+  expect(backlinks.body.linkedReferences).toEqual([
+    expect.objectContaining({ sourceNoteId: source.id, targetNoteId: target.id }),
+  ]);
+  expect(backlinks.body.unlinkedMentions).toEqual([]);
+
+  const titles = await request(`/api/wiki-notes/titles?id=${uppercaseId}`);
+  expect(titles.body.notes).toEqual([{ id: target.id, title: target.title }]);
+
+  const opened = await request(`/api/notes/${uppercaseId}`);
+  expect(opened.response.status).toBe(200);
+  expect(opened.body.note.id).toBe(target.id);
+});
+
+test("creating a note with an uppercase UUID stores the canonical id", async () => {
+  const requestedId = "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA";
+  const created = await request("/api/notes", "POST", {
+    notebookId,
+    title: "指定 ID",
+    id: requestedId,
+  });
+  expect(created.response.status).toBe(201);
+  expect(created.body.note.id).toBe(requestedId.toLowerCase());
+
+  const duplicate = await request("/api/notes", "POST", {
+    notebookId,
+    title: "重复 ID",
+    id: requestedId,
+  });
+  expect(duplicate.response.status).toBe(409);
+
+  const source = await createNote("来源", `[[${requestedId.toLowerCase()}|目标]]`);
+  const backlinks = await request(`/api/notes/${requestedId}/backlinks`);
+  expect(backlinks.response.status).toBe(200);
+  expect(backlinks.body.linkedReferences).toEqual([
+    expect.objectContaining({ sourceNoteId: source.id, targetNoteId: requestedId.toLowerCase() }),
+  ]);
+});

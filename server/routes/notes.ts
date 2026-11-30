@@ -1,4 +1,5 @@
 import { SQLiteError } from "bun:sqlite";
+import { NOTE_ID_PATTERN, normalizeNoteId } from "../../shared/note-id";
 import { normalizeTag, parseTagQuery } from "../../shared/tags";
 import type { NoteSort, NoteSummary, NoteView } from "../../shared/types";
 import {
@@ -46,7 +47,6 @@ export { createNote, updateNote, updateNoteInTransaction } from "./note-mutation
 import { handleTasksRoute } from "./tasks";
 
 const NOTE_SORTS: NoteSort[] = ["updated", "created"];
-const NOTE_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
 function isPrimaryKeyConflict(error: unknown) {
   return error instanceof SQLiteError && error.code === "SQLITE_CONSTRAINT_PRIMARYKEY";
@@ -65,7 +65,7 @@ export async function handleNotesRoute(
   const { request, url, method, segments, options } = ctx;
   const { database } = options;
   const resource = segments[0] ?? "";
-  const id = segments[1] ?? "";
+  const id = normalizeNoteId(segments[1] ?? "");
   const subresource = segments[2] ?? "";
 
   if (resource === "tasks") return handleTasksRoute(ctx, user);
@@ -345,7 +345,7 @@ export async function handleNotesRoute(
       return jsonError(404, "NOTEBOOK_NOT_FOUND", "笔记本不存在");
     if (!validNoteAssetReferences(database, user.id, null, contentMarkdown as string))
       return jsonError(400, "INVALID_ASSET", "图片引用无效、不受支持或附件当前不可用");
-    const requestedId = payload?.id === undefined ? undefined : payload.id;
+    const requestedId = typeof payload?.id === "string" ? normalizeNoteId(payload.id) : payload?.id;
     if (requestedId !== undefined) {
       if (typeof requestedId !== "string" || !NOTE_ID_PATTERN.test(requestedId)) {
         return jsonError(400, "INVALID_NOTE", "笔记 ID 必须是 UUID");

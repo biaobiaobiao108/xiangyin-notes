@@ -2,12 +2,8 @@ import { createContext, useContext, useEffect, useState } from "react";
 import { InputRule, Node, type Editor } from "@tiptap/core";
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
 import { findWikiLinkStart, tokenizeWikiLink } from "../../shared/markdown-lexer";
-import {
-  formatWikiLink,
-  WIKI_LINK_PATTERN,
-  WIKI_NOTE_ID_PATTERN,
-  wikiLinkDisplayText,
-} from "../../shared/wiki-links";
+import { formatWikiLink, WIKI_LINK_PATTERN, wikiLinkDisplayText } from "../../shared/wiki-links";
+import { NOTE_ID_PATTERN, normalizeNoteId } from "../../shared/note-id";
 import { api } from "../api";
 import type { NoteSummary } from "../../shared/types";
 
@@ -30,7 +26,8 @@ export function useWikiLinkTitles(editor: Editor | null, notes: readonly NoteSum
     const collectTargets = () => {
       const ids = new Set<string>();
       editor.state.doc.descendants((node) => {
-        if (node.type.name === "wikiLink" && !node.attrs.alias) ids.add(node.attrs.target);
+        if (node.type.name === "wikiLink" && !node.attrs.alias)
+          ids.add(normalizeNoteId(node.attrs.target));
       });
       setTargetIds([...ids].sort().join(","));
     };
@@ -91,14 +88,15 @@ function displayText(attrs: WikiLinkNodeAttrs, title?: string) {
 function WikiLinkView({ node }: NodeViewProps) {
   const attrs = node.attrs as WikiLinkNodeAttrs;
   const titles = useContext(WikiLinkTitles);
+  const target = normalizeNoteId(attrs.target);
   return (
     <NodeViewWrapper
       as="span"
       className="editor-wiki-link"
-      data-wiki-link={attrs.target}
+      data-wiki-link={target}
       contentEditable={false}
     >
-      {displayText(attrs, titles.get(attrs.target))}
+      {displayText(attrs, titles.get(target))}
     </NodeViewWrapper>
   );
 }
@@ -140,8 +138,8 @@ export const WikiLinkNode = Node.create({
         tag: "span[data-wiki-link]",
         getAttrs: (dom) => {
           const el = dom as HTMLElement;
-          const target = el.getAttribute("data-wiki-link") ?? "";
-          if (!WIKI_NOTE_ID_PATTERN.test(target)) return false;
+          const target = normalizeNoteId(el.getAttribute("data-wiki-link") ?? "");
+          if (!NOTE_ID_PATTERN.test(target)) return false;
           return {
             target,
             label: el.getAttribute("data-label"),
@@ -157,7 +155,7 @@ export const WikiLinkNode = Node.create({
     return [
       "span",
       {
-        "data-wiki-link": attrs.target,
+        "data-wiki-link": normalizeNoteId(attrs.target),
         "data-label": attrs.label,
         "data-alias": attrs.alias,
         class: "editor-wiki-link",
@@ -179,7 +177,7 @@ export const WikiLinkNode = Node.create({
 
   parseMarkdown(token, helpers) {
     const { target, label, alias } = token as unknown as WikiLinkNodeAttrs;
-    return helpers.createNode("wikiLink", { target, label, alias });
+    return helpers.createNode("wikiLink", { target: normalizeNoteId(target), label, alias });
   },
 
   renderMarkdown(node) {

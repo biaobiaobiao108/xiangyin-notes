@@ -8,6 +8,7 @@ import {
   type SqlValue,
 } from "../core";
 import { syncNoteLinks } from "../note-links";
+import { normalizeNoteId } from "../../shared/note-id";
 import { extractMarkdownTasks } from "../../shared/tasks";
 import {
   searchableNoteTextFromMarkdown,
@@ -116,7 +117,7 @@ export function createNote(
   contentMarkdown: string,
   requestedId?: string,
 ) {
-  const id = requestedId ?? crypto.randomUUID();
+  const id = normalizeNoteId(requestedId ?? crypto.randomUUID());
   const createdAt = now();
   const tokens = new Lexer({ gfm: true }).lex(contentMarkdown);
   const searchText = searchableNoteTextFromMarkdown(contentMarkdown, tokens);

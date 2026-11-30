@@ -15,6 +15,7 @@ import type {
   Memo,
   MemoFacets,
 } from "../shared/types";
+import { normalizeNoteId } from "../shared/note-id";
 import { createUuid } from "./uuid";
 
 export class ApiError extends Error {
@@ -155,7 +156,7 @@ export const api = {
       body: JSON.stringify({ version }),
     }),
   getWikiNoteTitles: (ids: string[], signal?: AbortSignal) => {
-    const search = new URLSearchParams(ids.map((id) => ["id", id]));
+    const search = new URLSearchParams(ids.map((id) => ["id", normalizeNoteId(id)]));
     return request<{ notes: Array<{ id: string; title: string }> }>(
       `/api/wiki-notes/titles?${search}`,
       { signal },

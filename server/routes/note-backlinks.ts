@@ -1,9 +1,6 @@
 import type { NoteBacklinksResponse, NoteLinkSummary, UnlinkedMention } from "../../shared/types";
-import {
-  findUnlinkedMentionsInMarkdown,
-  linkMentionInMarkdown,
-  WIKI_NOTE_ID_PATTERN,
-} from "../../shared/wiki-links";
+import { findUnlinkedMentionsInMarkdown, linkMentionInMarkdown } from "../../shared/wiki-links";
+import { NOTE_ID_PATTERN, normalizeNoteId } from "../../shared/note-id";
 import {
   all,
   BACKLINK_CANDIDATE_LIMIT,
@@ -47,7 +44,7 @@ export async function handleNoteBacklinksRoute(
   const { request, url, method, segments, options } = ctx;
   const { database } = options;
   const resource = segments[0] ?? "";
-  const id = segments[1] ?? "";
+  const id = normalizeNoteId(segments[1] ?? "");
   const subresource = segments[2] ?? "";
 
   if (resource === "wiki-notes" && id === "suggestions" && method === "GET") {
@@ -76,8 +73,8 @@ export async function handleNoteBacklinksRoute(
   }
 
   if (resource === "wiki-notes" && id === "titles" && method === "GET") {
-    const ids = [...new Set(url.searchParams.getAll("id"))];
-    if (ids.length === 0 || ids.length > 100 || ids.some((id) => !WIKI_NOTE_ID_PATTERN.test(id)))
+    const ids = [...new Set(url.searchParams.getAll("id").map(normalizeNoteId))];
+    if (ids.length === 0 || ids.length > 100 || ids.some((id) => !NOTE_ID_PATTERN.test(id)))
       return jsonError(400, "INVALID_WIKI_TARGET", "双向链接目标无效");
     const notes = all<{ id: string; title: string }>(
       database,
@@ -331,7 +328,7 @@ export async function handleNoteBacklinksRoute(
       return jsonError(400, "INVALID_MENTION_PAYLOAD", "提及参数无效");
     }
 
-    const sourceNoteId = payload.sourceNoteId;
+    const sourceNoteId = normalizeNoteId(payload.sourceNoteId);
     const matchText = payload.matchText;
     const matchStart = payload.matchStart as number;
     const matchEnd = payload.matchEnd as number;
