@@ -21,40 +21,39 @@ function createMockSummary(partial: Partial<NoteSummary>): NoteSummary {
 
 describe("时间轴分组算法", () => {
   it("正确划分时间段", () => {
-    // 假设当前时间是 2026-10-30 15:00:00 (周五)
-    const fixedNowMs = new Date("2026-10-30T15:00:00+08:00").getTime();
+    // 使用本地时间构造，分组逻辑按运行设备的本地日历计算。
+    const fixedNowMs = new Date(2026, 9, 30, 15).getTime(); // 2026-10-30 15:00（周五）
     const fixedNowSeconds = Math.floor(fixedNowMs / 1000);
 
     // 刚刚/今天
     expect(getTimelineGroupTitle(fixedNowSeconds, fixedNowMs)).toBe("今天");
     // 昨天 (周四 2026-10-29)
-    const yesterdaySeconds = fixedNowSeconds - 86400;
+    const yesterdaySeconds = Math.floor(new Date(2026, 9, 29, 10).getTime() / 1000);
     expect(getTimelineGroupTitle(yesterdaySeconds, fixedNowMs)).toBe("昨天");
     // 本周一 (2026-10-26，比昨天更早但在本周内)
-    const mondaySeconds = Math.floor(new Date("2026-10-26T10:00:00+08:00").getTime() / 1000);
+    const mondaySeconds = Math.floor(new Date(2026, 9, 26, 10).getTime() / 1000);
     expect(getTimelineGroupTitle(mondaySeconds, fixedNowMs)).toBe("本周内");
     // 本月中旬（早于上周）
-    const earlierThisMonthSeconds = Math.floor(
-      new Date("2026-10-15T10:00:00+08:00").getTime() / 1000,
-    );
+    const earlierThisMonthSeconds = Math.floor(new Date(2026, 9, 15, 10).getTime() / 1000);
     expect(getTimelineGroupTitle(earlierThisMonthSeconds, fixedNowMs)).toBe("本月内");
     // 上月 (2026-09-15)
-    const lastMonthSeconds = Math.floor(new Date("2026-09-15T10:00:00+08:00").getTime() / 1000);
+    const lastMonthSeconds = Math.floor(new Date(2026, 8, 15, 10).getTime() / 1000);
     expect(getTimelineGroupTitle(lastMonthSeconds, fixedNowMs)).toBe("上月");
   });
 
   it("对笔记列表按时间分组并统计数量", () => {
-    const fixedNowMs = new Date("2026-10-27T15:00:00+08:00").getTime();
+    const fixedNowMs = new Date(2026, 9, 27, 15).getTime();
     const fixedNowSec = Math.floor(fixedNowMs / 1000);
+    const yesterdaySec = Math.floor(new Date(2026, 9, 26, 10).getTime() / 1000);
 
     const notes = [
       createMockSummary({ id: "1", title: "今天写的1", updatedAt: fixedNowSec }),
       createMockSummary({ id: "2", title: "今天写的2", updatedAt: fixedNowSec - 3600 }),
-      createMockSummary({ id: "3", title: "昨天写的", updatedAt: fixedNowSec - 86400 }),
+      createMockSummary({ id: "3", title: "昨天写的", updatedAt: yesterdaySec }),
       createMockSummary({
         id: "4",
         title: "更早写的",
-        updatedAt: Math.floor(new Date("2026-08-01").getTime() / 1000),
+        updatedAt: Math.floor(new Date(2026, 7, 1, 12).getTime() / 1000),
       }),
     ];
 
