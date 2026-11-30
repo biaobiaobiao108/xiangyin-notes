@@ -71,6 +71,56 @@ describe("task navigation", () => {
       editor.destroy();
     }
   });
+
+  test("matches multiline book tasks against legacy indexed text with Markdown marks", () => {
+    const markdown = [
+      "- [ ] **《李诞脱口秀工作手册》｜李诞**  ",
+      "  **主练：幽默与稳定创作。** 从日常素材提炼观点，写逐字稿，修改笑点和表演。  ",
+      "  **应用：**给手头的视频写 5 个不同角度的吐槽，最终选出最好的 1—2 个。",
+      "",
+      "- [ ] **《喜剧这回事》｜史蒂夫·卡普兰**  ",
+      "  **主练：喜剧人物与荒诞。** 研究为什么人物不讲笑话，观众仍会觉得好笑。  ",
+      "  **应用：**选一位网红，分析其最突出的性格特征。",
+      "",
+      "- [ ] **《俗世奇人》｜冯骥才**  ",
+      "  **主练：中文人物叙事。** 看作者如何用极短篇幅，把市井人物写活。  ",
+      "  **应用：**用 300 字写出一个网络人物的特点。",
+      "",
+      "- [ ] **《故事》｜罗伯特·麦基**  ",
+      "  **主练：故事结构与冲突。** 研究事件如何发展、人物如何抉择。  ",
+      "  **应用：**为一条人物视频时间线标记关键转折。",
+      "",
+      "- [ ] **《写作法宝》｜威廉·津瑟**  ",
+      "  **主练：非虚构写作与文字精炼。** 清楚、简洁、准确。  ",
+      "  **应用：**将一段解说稿压缩至约 350 字。",
+    ].join("\n");
+    const editor = new Editor({
+      element: null,
+      extensions: [
+        StarterKit,
+        TaskList,
+        TaskItem.configure({ nested: true }),
+        createMarkdownExtension(),
+      ],
+      content: markdown,
+      contentType: "markdown",
+    });
+    try {
+      const tasks = extractMarkdownTasks(markdown);
+      expect(tasks).toHaveLength(5);
+      const positions = tasks.map((task) =>
+        findTaskPosition(editor.state.doc, task.ordinal, task.text),
+      );
+      expect(positions.every((position) => position !== null)).toBe(true);
+
+      const legacyIndexText =
+        "《李诞脱口秀工作手册》｜李诞 主练：幽默与稳定创作。 从日常素材提炼观点，写逐字稿，修改笑点和表演。 **应用：**给手头的视频写 5 个不同角度的吐槽，最终选出最好的 1—2 个。";
+      expect(findTaskPosition(editor.state.doc, 0, legacyIndexText)).toBe(positions[0]);
+    } finally {
+      editor.destroy();
+    }
+  });
+
   test("distinguishes duplicate tasks and refuses a stale position", () => {
     const editor = new Editor({
       element: null,

@@ -44,16 +44,19 @@ export const TaskNavigationExtension = Extension.create({
   addProseMirrorPlugins: () => [createTaskNavigationPlugin()],
 });
 
+function normalizeTaskText(value: string) {
+  return value.replace(/(?:\*\*|__|~~|`+)/gu, "").replace(/\s+/gu, "");
+}
+
 export function findTaskPosition(doc: ProseMirrorNode, ordinal: number, text: string) {
   let index = 0;
   let position: number | null = null;
   const matchingPositions: number[] = [];
-  const normalize = (value: string) => value.replace(/\s+/gu, " ").trim();
-  const targetText = normalize(text);
+  const targetText = normalizeTaskText(text);
   doc.descendants((node, pos) => {
     if (node.type.name !== "taskItem") return;
     const currentOrdinal = index++;
-    if (normalize(node.firstChild?.textContent ?? "") !== targetText) return;
+    if (normalizeTaskText(node.firstChild?.textContent ?? "") !== targetText) return;
     matchingPositions.push(pos);
     if (currentOrdinal === ordinal) position = pos;
   });

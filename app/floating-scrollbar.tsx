@@ -23,6 +23,18 @@ type DragState = {
 const HIDE_DELAY = 1000;
 const MIN_THUMB_HEIGHT = 28;
 
+export function getScrollbarWheelDelta(
+  deltaX: number,
+  deltaY: number,
+  deltaMode: number,
+  viewportExtent: number,
+  orientation: "vertical" | "horizontal",
+) {
+  const delta = orientation === "horizontal" ? deltaX || deltaY : deltaY;
+  const unit = deltaMode === 1 ? 16 : deltaMode === 2 ? viewportExtent : 1;
+  return delta * unit;
+}
+
 export function FloatingScrollbar({
   scrollTargetRef,
   contentRef,
@@ -149,6 +161,28 @@ export function FloatingScrollbar({
     reveal();
   }, [reveal, scheduleMetrics]);
 
+  const handleScrollbarWheel = useCallback(
+    (event: WheelEvent) => {
+      const target = scrollTargetRef.current;
+      if (!target) return;
+      const horizontal = orientation === "horizontal";
+      const delta = getScrollbarWheelDelta(
+        event.deltaX,
+        event.deltaY,
+        event.deltaMode,
+        horizontal ? target.clientWidth : target.clientHeight,
+        orientation,
+      );
+      if (delta === 0) return;
+      event.preventDefault();
+      if (horizontal) target.scrollLeft += delta;
+      else target.scrollTop += delta;
+      scheduleMetrics();
+      reveal();
+    },
+    [orientation, reveal, scheduleMetrics, scrollTargetRef],
+  );
+
   useEffect(() => {
     const target = scrollTargetRef.current;
     const scrollbar = scrollbarRef.current;
@@ -174,6 +208,7 @@ export function FloatingScrollbar({
     target.addEventListener("pointerenter", handleTargetActivity);
     target.addEventListener("pointermove", handleTargetActivity);
     target.addEventListener("wheel", handleTargetActivity, { passive: true });
+    scrollbar.addEventListener("wheel", handleScrollbarWheel, { passive: false });
     window.addEventListener("resize", scheduleMetrics);
     scheduleMetrics();
     return () => {
@@ -183,11 +218,12 @@ export function FloatingScrollbar({
       target.removeEventListener("pointerenter", handleTargetActivity);
       target.removeEventListener("pointermove", handleTargetActivity);
       target.removeEventListener("wheel", handleTargetActivity);
+      scrollbar.removeEventListener("wheel", handleScrollbarWheel);
       window.removeEventListener("resize", scheduleMetrics);
       if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
       frameRef.current = null;
     };
-  }, [contentRef, handleTargetActivity, scheduleMetrics, scrollTargetRef]);
+  }, [contentRef, handleScrollbarWheel, handleTargetActivity, scheduleMetrics, scrollTargetRef]);
 
   useEffect(() => {
     if (enabled) {
