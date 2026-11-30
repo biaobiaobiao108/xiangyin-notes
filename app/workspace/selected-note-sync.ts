@@ -18,12 +18,6 @@ export type SelectedNoteSyncOptions = {
   onError: () => void;
 };
 
-// A save may advance the selected note during either the network read or draft
-// recovery. Both loading and remote refresh must keep the newest local snapshot.
-export function latestSelectedNoteSnapshot(remote: Note, current: Note | null): Note {
-  return current?.id === remote.id && current.version >= remote.version ? current : remote;
-}
-
 export async function refreshSelectedNote(noteId: string, options: SelectedNoteSyncOptions) {
   const { selectedRef, activeNoteIdRef, noteAbortRef, noteLoadRequestRef } = options;
   if (activeNoteIdRef.current !== noteId) return;

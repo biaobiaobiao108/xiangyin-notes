@@ -1,15 +1,10 @@
 import { useCallback, useEffect, type Dispatch, type SetStateAction } from "react";
 import type { Note, NoteSummary, Notebook } from "../../shared/types";
 import { ApiError, api } from "../api";
-import { readOwnedNoteDraft, readMissingNoteDraft } from "./draft-recovery";
-import { latestSelectedNoteSnapshot } from "./selected-note-sync";
-import { noteMetadataSnapshot, toNoteDraft } from "./helpers";
+import { noteMetadataSnapshot } from "./helpers";
+import { loadNoteSession } from "./note-session";
 import type { ConfirmRequest } from "./dialogs";
-import {
-  isMissingNoteError,
-  noteSaveFailureState,
-  type SaveState,
-} from "../services/note-save-engine";
+import { noteSaveFailureState, type SaveState } from "../services/note-save-engine";
 import type { useNoteSaveQueue } from "./use-note-save-queue";
 import type { ViewLayout } from "./use-workspace-preferences";
 
@@ -126,74 +121,56 @@ export function useWorkspaceSplit({
         failedSave ? noteSaveFailureState(failedSave) : pendingNote ? "saving" : "idle",
       );
       try {
-        const result = await api.getNote(id, { signal: controller.signal });
-        if (requestId !== splitLoadRequestRef.current || splitNoteIdRef.current !== id) return;
-        let loadedNote = discardRecovery
-          ? result.note
-          : latestSelectedNoteSnapshot(result.note, splitSelectedRef.current);
-        if (discardRecovery) {
-          clearPendingForNote(id);
-        } else if (!pendingNote && !pendingSavesRef.current.has(id)) {
-          const recovery = await readOwnedNoteDraft(userId, result.note);
-          if (requestId !== splitLoadRequestRef.current || splitNoteIdRef.current !== id) return;
-          loadedNote = latestSelectedNoteSnapshot(loadedNote, splitSelectedRef.current);
-          if (recovery && !pendingSavesRef.current.has(id)) {
-            const { draft: recoveredDraft, otherDraft } = recovery;
-            const remainingDrafts = otherDraft ? "。重新打开笔记可继续处理其他草稿" : "";
-            pendingSavesRef.current.set(id, recoveredDraft);
-            if (recoveredDraft.version === loadedNote.version) {
-              notifyWarning(`已恢复一份未保存草稿${remainingDrafts}`);
-            } else {
-              failedSavesRef.current.set(
-                id,
-                new ApiError(409, "VERSION_CONFLICT", "恢复的草稿与服务器版本不同"),
-              );
-              setSplitSaveState("conflict");
-              notifyWarning(
-                `已保留未保存草稿；服务器版本已变化，请先复制需要的修改再重新载入${remainingDrafts}`,
-              );
-            }
+        const result = await loadNoteSession({
+          userId,
+          noteId: id,
+          getCurrent: () => splitSelectedRef.current,
+          pendingAtStart: pendingNote,
+          discardRecovery,
+          signal: controller.signal,
+          fetchServerNote: (signal) =>
+            api.getNote(id, { signal }).then((response) => response.note),
+          pendingSaves: pendingSavesRef.current,
+          failedSaves: failedSavesRef.current,
+          trashOperations: trashOperationsRef.current,
+          isCurrent: () =>
+            requestId === splitLoadRequestRef.current && splitNoteIdRef.current === id,
+          clearPending: clearPendingForNote,
+        });
+        if (result.kind === "stale") return;
+        if (result.kind === "missing") {
+          if (splitSelectedRef.current?.id !== id) flushSecondaryDraft();
+          splitSelectedRef.current = result.note;
+          setSplitSelectedNote(noteMetadataSnapshot(result.note));
+          markNoteMissing(id, result.reason);
+          setSplitIsNoteLoading(false);
+          return;
+        }
+        if (result.recovery) {
+          const remainingDrafts = result.recovery.otherDraft
+            ? "。重新打开笔记可继续处理其他草稿"
+            : "";
+          if (result.recovery.conflict) {
+            setSplitSaveState("conflict");
+            notifyWarning(
+              `已保留未保存草稿；服务器版本已变化，请先复制需要的修改再重新载入${remainingDrafts}`,
+            );
+          } else {
+            notifyWarning(`已恢复一份未保存草稿${remainingDrafts}`);
           }
         }
-        const latestPendingNote = pendingSavesRef.current.get(id);
-        if (!discardRecovery)
-          loadedNote = latestSelectedNoteSnapshot(loadedNote, splitSelectedRef.current);
-        if (latestPendingNote) loadedNote = { ...loadedNote, ...latestPendingNote };
         if (splitSelectedRef.current?.id !== id) flushSecondaryDraft();
-        splitSelectedRef.current = loadedNote;
-        setSplitSelectedNote(noteMetadataSnapshot(loadedNote));
+        splitSelectedRef.current = result.display;
+        setSplitSelectedNote(noteMetadataSnapshot(result.display));
         setSplitIsNoteLoading(false);
         if (discardRecovery) {
           setSplitSaveState("idle");
           setSplitNoteReloadToken((value) => value + 1);
         }
-        if (
-          latestPendingNote &&
-          !failedSavesRef.current.has(id) &&
-          !trashOperationsRef.current.has(id)
-        )
-          persistRef.current(latestPendingNote);
+        if (result.retryDraft) persistRef.current(result.retryDraft);
       } catch (reason) {
         if (requestId !== splitLoadRequestRef.current) return;
         if (reason instanceof Error && reason.name === "AbortError") return;
-        if (isMissingNoteError(reason)) {
-          const draft = await readMissingNoteDraft(
-            userId,
-            id,
-            pendingSavesRef.current.get(id),
-            splitSelectedRef.current,
-          );
-          if (requestId !== splitLoadRequestRef.current || splitNoteIdRef.current !== id) return;
-          if (draft) {
-            if (splitSelectedRef.current?.id !== id) flushSecondaryDraft();
-            pendingSavesRef.current.set(id, toNoteDraft(draft));
-            splitSelectedRef.current = draft;
-            setSplitSelectedNote(noteMetadataSnapshot(draft));
-            markNoteMissing(id, reason);
-            setSplitIsNoteLoading(false);
-            return;
-          }
-        }
         notifyWarning(
           reason instanceof ApiError && reason.status === 401
             ? "登录状态已失效，请重新登录"

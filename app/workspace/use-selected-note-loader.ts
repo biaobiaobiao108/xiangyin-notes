@@ -9,9 +9,9 @@ import {
   noteSaveFailureState,
   type SaveState,
 } from "../services/note-save-engine";
-import { clearMissingDraft, readOwnedNoteDraft, readMissingNoteDraft } from "./draft-recovery";
-import { noteMetadataSnapshot, toNoteDraft, type NoteDraft } from "./helpers";
-import { latestSelectedNoteSnapshot } from "./selected-note-sync";
+import { clearMissingDraft } from "./draft-recovery";
+import { noteMetadataSnapshot, type NoteDraft } from "./helpers";
+import { loadNoteSession } from "./note-session";
 import { applyNoteDraft } from "../services/note-save-model";
 
 export function useSelectedNoteLoader({
@@ -91,72 +91,58 @@ export function useSelectedNoteLoader({
       }
       setSaveState(failedSave ? noteSaveFailureState(failedSave) : pendingNote ? "saving" : "idle");
       try {
-        const serverNote = await queryClient.fetchQuery({
-          queryKey: detailKey,
-          queryFn: ({ signal }) => api.getNote(id, { signal }).then((result) => result.note),
-          staleTime: 0,
-          gcTime: 60_000,
+        const result = await loadNoteSession({
+          userId,
+          noteId: id,
+          getCurrent: () => selectedRef.current,
+          pendingAtStart: pendingNote,
+          fetchServerNote: (signal) =>
+            queryClient.fetchQuery({
+              queryKey: detailKey,
+              queryFn: () => api.getNote(id, { signal }).then((response) => response.note),
+              staleTime: 0,
+              gcTime: 60_000,
+            }),
+          pendingSaves: pendingSavesRef.current,
+          failedSaves: failedSavesRef.current,
+          trashOperations: trashOperationsRef.current,
+          isCurrent: () =>
+            requestId === noteLoadRequestRef.current && activeNoteIdRef.current === id,
         });
-        if (requestId !== noteLoadRequestRef.current || activeNoteIdRef.current !== id) return;
+        if (result.kind === "stale") return;
+        if (result.kind === "missing") {
+          if (selectedRef.current?.id !== id) flushEditorDraftRef.current();
+          selectedRef.current = result.note;
+          setSelectedNote(noteMetadataSnapshot(result.note));
+          markNoteMissing(id, result.reason);
+          setIsNoteLoading(false);
+          return;
+        }
         clearMissingDraft(userId, id);
-        cacheServerNote(queryClient, userId, serverNote);
-        let loadedNote = latestSelectedNoteSnapshot(serverNote, selectedRef.current);
-        // The load can outlive a queued save; do not recover the same draft after
-        // that save has already succeeded and started clearing its recovery copy.
-        if (!pendingNote && !pendingSavesRef.current.has(id)) {
-          const recovery = await readOwnedNoteDraft(userId, serverNote);
-          if (requestId !== noteLoadRequestRef.current || activeNoteIdRef.current !== id) return;
-          loadedNote = latestSelectedNoteSnapshot(loadedNote, selectedRef.current);
-          if (recovery && !pendingSavesRef.current.has(id)) {
-            const { draft: recoveredDraft, otherDraft } = recovery;
-            const remainingDrafts = otherDraft ? "。重新打开笔记可继续处理其他草稿" : "";
-            pendingSavesRef.current.set(id, recoveredDraft);
-            if (recoveredDraft.version === loadedNote.version) {
-              notifyWarning(`已恢复一份未保存草稿${remainingDrafts}`);
-            } else {
-              failedSavesRef.current.set(
-                id,
-                new ApiError(409, "VERSION_CONFLICT", "恢复的草稿与服务器版本不同"),
-              );
-              setSaveState("conflict");
-              notifyWarning(
-                `已保留未保存草稿；服务器版本已变化，请先复制需要的修改再重新载入${remainingDrafts}`,
-              );
-            }
+        cacheServerNote(queryClient, userId, result.serverNote);
+        if (result.recovery) {
+          const remainingDrafts = result.recovery.otherDraft
+            ? "。重新打开笔记可继续处理其他草稿"
+            : "";
+          if (result.recovery.conflict) {
+            setSaveState("conflict");
+            notifyWarning(
+              `已保留未保存草稿；服务器版本已变化，请先复制需要的修改再重新载入${remainingDrafts}`,
+            );
+          } else {
+            notifyWarning(`已恢复一份未保存草稿${remainingDrafts}`);
           }
         }
-        const latestPendingNote = pendingSavesRef.current.get(id);
-        loadedNote = latestSelectedNoteSnapshot(loadedNote, selectedRef.current);
-        const nextNote = latestPendingNote ? { ...loadedNote, ...latestPendingNote } : loadedNote;
         if (selectedRef.current?.id !== id) flushEditorDraftRef.current();
-        selectedRef.current = nextNote;
-        setSelectedNote(noteMetadataSnapshot(nextNote));
+        selectedRef.current = result.display;
+        setSelectedNote(noteMetadataSnapshot(result.display));
         setIsNoteLoading(false);
-        // A draft kept from an earlier failure or a note switch is retried instead of staying stuck on "saving".
-        const retryDraft = latestPendingNote;
-        if (retryDraft && !failedSavesRef.current.has(id) && !trashOperationsRef.current.has(id))
-          persistRef.current(retryDraft);
+        if (result.retryDraft) persistRef.current(result.retryDraft);
       } catch (reason) {
         if (requestId !== noteLoadRequestRef.current || activeNoteIdRef.current !== id) return;
         if (reason instanceof Error && reason.name === "AbortError") return;
         if (isMissingNoteError(reason)) {
           queryClient.removeQueries({ queryKey: detailKey });
-          const draft = await readMissingNoteDraft(
-            userId,
-            id,
-            pendingSavesRef.current.get(id),
-            selectedRef.current,
-          );
-          if (requestId !== noteLoadRequestRef.current || activeNoteIdRef.current !== id) return;
-          if (draft) {
-            if (selectedRef.current?.id !== id) flushEditorDraftRef.current();
-            pendingSavesRef.current.set(id, toNoteDraft(draft));
-            selectedRef.current = draft;
-            setSelectedNote(noteMetadataSnapshot(draft));
-            markNoteMissing(id, reason);
-            setIsNoteLoading(false);
-            return;
-          }
         }
         setIsNoteLoading(false);
         if (reason instanceof ApiError && reason.status === 401) {
