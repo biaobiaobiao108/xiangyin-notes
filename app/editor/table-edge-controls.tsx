@@ -27,6 +27,8 @@ type TableControlsPosition = {
   rowCount: number;
   columnCount: number;
   tablePosition: number;
+  offset: { top: number; left: number };
+  portalTarget: HTMLElement | null;
 };
 
 type DragSession = {
@@ -192,51 +194,6 @@ function positionPreview(output: HTMLOutputElement, pointer: { x: number; y: num
   output.style.top = `${Math.max(margin, top)}px`;
 }
 
-function resolveWheelDelta(delta: number, deltaMode: number, pageSize: number) {
-  if (deltaMode === 1) return delta * 16;
-  if (deltaMode === 2) return delta * pageSize;
-  return delta;
-}
-
-function scrollNearestAncestor(
-  start: HTMLElement,
-  axis: "x" | "y",
-  delta: number,
-  deltaMode: number,
-) {
-  if (delta === 0) return false;
-  let current: HTMLElement | null = start;
-  while (current) {
-    const style = window.getComputedStyle(current);
-    const overflow = axis === "x" ? style.overflowX : style.overflowY;
-    const isScrollableOverflow =
-      overflow === "auto" || overflow === "scroll" || overflow === "overlay";
-    const isScrollingRoot =
-      current === document.scrollingElement && overflow !== "hidden" && overflow !== "clip";
-    const maxScroll =
-      axis === "x"
-        ? current.scrollWidth - current.clientWidth
-        : current.scrollHeight - current.clientHeight;
-    if ((isScrollableOverflow || isScrollingRoot) && maxScroll > 1) {
-      const pageSize = axis === "x" ? current.clientWidth : current.clientHeight;
-      const pixelDelta = resolveWheelDelta(delta, deltaMode, pageSize);
-      const offset = axis === "x" ? current.scrollLeft : current.scrollTop;
-      const canScroll =
-        pixelDelta < 0 ? offset > 0 : pixelDelta > 0 ? offset < maxScroll - 1 : false;
-      if (canScroll) {
-        current.scrollBy(
-          axis === "x"
-            ? { left: pixelDelta, behavior: "auto" }
-            : { top: pixelDelta, behavior: "auto" },
-        );
-        return true;
-      }
-    }
-    current = current.parentElement;
-  }
-  return false;
-}
-
 function TableEdgeRail({
   editor,
   axis,
@@ -244,6 +201,7 @@ function TableEdgeRail({
   tablePosition,
   shell,
   position,
+  offset,
   disabled,
   visible,
   onAdjust,
@@ -255,6 +213,7 @@ function TableEdgeRail({
   tablePosition: number;
   shell: HTMLElement | null;
   position: { top: number; left: number; width?: number; height?: number };
+  offset: { top: number; left: number };
   disabled: boolean;
   visible: boolean;
   onAdjust: (delta: number, position?: number) => boolean;
@@ -449,8 +408,8 @@ function TableEdgeRail({
     <div
       className={`table-edge-rail table-edge-rail--${axis}${visible || activeDrag ? " is-visible" : ""}`}
       style={{
-        top: railPosition.top,
-        left: railPosition.left,
+        top: railPosition.top - offset.top,
+        left: railPosition.left - offset.left,
         width: railPosition.width,
         height: railPosition.height,
       }}
@@ -507,9 +466,6 @@ export function TableEdgeControls({
   const [visibleRails, setVisibleRails] = useState({ columns: false, rows: false });
   const pointerPositionRef = useRef<{ x: number; y: number } | null>(null);
   const dragTablePositionRef = useRef<number | null>(null);
-  const overlayRef = useRef<HTMLDivElement | null>(null);
-  const tablePositionRef = useRef<number | null>(null);
-  tablePositionRef.current = position?.tablePosition ?? null;
   const onDragPositionChange = useCallback((tablePosition: number | null) => {
     dragTablePositionRef.current = tablePosition;
   }, []);
@@ -572,6 +528,11 @@ export function TableEdgeControls({
         }
 
         const padding = 10;
+        const scrollElement = editor.view.dom.closest<HTMLElement>(".editor-scroll");
+        const portalTarget = scrollElement?.querySelector<HTMLElement>(
+          ".table-edge-controls-anchor",
+        );
+        const scrollRect = scrollElement?.getBoundingClientRect();
         const columnRailHeight = clamp(tableRect.height, 72, 280);
         const columnTop = clamp(
           tableRect.top + (tableRect.height - columnRailHeight) / 2,
@@ -599,6 +560,9 @@ export function TableEdgeControls({
           rowCount: context.rows,
           columnCount: context.columns,
           tablePosition,
+          // 操作层固定在滚动区左上角，用视口坐标减去它的位置即可定位。
+          offset: { top: scrollRect?.top ?? 0, left: scrollRect?.left ?? 0 },
+          portalTarget: portalTarget ?? null,
         };
         if (!pointer) {
           const hasHover = window.matchMedia?.("(hover: hover)").matches ?? true;
@@ -647,6 +611,9 @@ export function TableEdgeControls({
           Math.abs(current.rows.top - next.rows.top) < 1 &&
           Math.abs(current.rows.left - next.rows.left) < 1 &&
           Math.abs(current.rows.width - next.rows.width) < 1 &&
+          Math.abs(current.offset.top - next.offset.top) < 1 &&
+          Math.abs(current.offset.left - next.offset.left) < 1 &&
+          current.portalTarget === next.portalTarget &&
           current.rowCount === next.rowCount &&
           current.columnCount === next.columnCount &&
           current.tablePosition === next.tablePosition
@@ -689,26 +656,10 @@ export function TableEdgeControls({
     };
   }, [editor]);
 
-  const hasOverlay = position !== null;
-  useEffect(() => {
-    const overlay = overlayRef.current;
-    if (!overlay || !hasOverlay) return;
-    const forwardWheel = (event: WheelEvent) => {
-      if (event.ctrlKey || dragTablePositionRef.current !== null || editor.isDestroyed) return;
-      const tablePos = tablePositionRef.current;
-      const shell = tablePos === null ? null : getTableShellAtPosition(editor, tablePos);
-      const start = shell ?? editor.view.dom;
-      const scrolledX = scrollNearestAncestor(start, "x", event.deltaX, event.deltaMode);
-      const scrolledY = scrollNearestAncestor(start, "y", event.deltaY, event.deltaMode);
-      if (scrolledX || scrolledY) event.preventDefault();
-    };
-    overlay.addEventListener("wheel", forwardWheel, { passive: false });
-    return () => overlay.removeEventListener("wheel", forwardWheel);
-  }, [editor, hasOverlay]);
-
-  if (typeof document === "undefined" || !position) return null;
+  const portalTarget = position?.portalTarget;
+  if (typeof document === "undefined" || !portalTarget) return null;
   return createPortal(
-    <div ref={overlayRef} className="table-edge-controls-overlay" aria-label="表格边缘操作">
+    <div className="table-edge-controls-overlay" aria-label="表格边缘操作">
       <TableEdgeRail
         editor={editor}
         axis="columns"
@@ -716,6 +667,7 @@ export function TableEdgeControls({
         tablePosition={position.tablePosition}
         shell={getTableShellAtPosition(editor, position.tablePosition)}
         position={position.columns}
+        offset={position.offset}
         disabled={deferredLoading}
         visible={visibleRails.columns}
         onAdjust={(delta, tablePosition) =>
@@ -736,6 +688,7 @@ export function TableEdgeControls({
         tablePosition={position.tablePosition}
         shell={getTableShellAtPosition(editor, position.tablePosition)}
         position={position.rows}
+        offset={position.offset}
         disabled={deferredLoading}
         visible={visibleRails.rows}
         onAdjust={(delta, tablePosition) =>
@@ -744,6 +697,6 @@ export function TableEdgeControls({
         onDragPositionChange={onDragPositionChange}
       />
     </div>,
-    document.body,
+    portalTarget,
   );
 }

@@ -1,7 +1,18 @@
-.table-edge-controls-overlay {
-  position: fixed;
-  inset: 0;
+/* 操作杆位于滚动容器内，滚轮才能沿原生滚动链滚动编辑器。 */
+.table-edge-controls-anchor {
+  position: sticky;
+  top: 0;
   z-index: 1100;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+.table-edge-controls-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
   pointer-events: none;
 }
 .table-edge-rail {

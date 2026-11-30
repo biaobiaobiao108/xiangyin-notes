@@ -574,6 +574,7 @@ export function NoteEditor({
             }
           }}
         >
+          <div className="table-edge-controls-anchor" />
           <div
             className="editor-document editor-document--entering"
             ref={documentRef}
