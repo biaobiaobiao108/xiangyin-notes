@@ -4,6 +4,15 @@
   min-width: 0;
   min-height: 0;
 }
+
+/* 各工作区页面共用同一入场动效；页面内部的内容刷新由各自的动效负责。 */
+.note-list-panel,
+.note-card-grid-panel,
+.kanban-panel,
+.memo-page {
+  animation: page-content-in var(--motion-content) var(--motion-ease-out);
+}
+
 .sidebar {
   grid-column: 1;
   display: flex;

@@ -1,7 +1,6 @@
 import {
   memo,
   useCallback,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -9,7 +8,6 @@ import {
 } from "react";
 import { ChevronLeft, Trash2 } from "lucide-react";
 import type { KanbanCard, KanbanPlacement, KanbanStatus, NoteSummary } from "../../../shared/types";
-import { playEntranceAnimation } from "../../animation";
 import { KanbanColumnView, type KanbanColumnData } from "./kanban-column";
 import { AddExistingNoteModal, COLUMNS, MoveKanbanCardSheet } from "./kanban-dialogs";
 import {
@@ -108,18 +106,6 @@ export const KanbanPanel = memo(function KanbanPanel({
     },
     [columns, movingCard, onMoveCard, restoreMoveCardFocus],
   );
-
-  // Entrance animation
-  useLayoutEffect(() => {
-    if (!panelRef.current) return;
-    const columnElements = panelRef.current.querySelectorAll<HTMLElement>(
-      ".kanban-column, .kanban-column-mobile-wrap",
-    );
-    const animations = [...columnElements]
-      .map((col) => playEntranceAnimation(col, "page-content-in"))
-      .filter((anim): anim is Animation => anim !== null);
-    return () => animations.forEach((anim) => anim.cancel());
-  }, []);
 
   const handleCardDragStart = useCallback(
     (card: KanbanCard, event: ReactDragEvent<HTMLElement>) => {

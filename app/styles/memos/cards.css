@@ -6,7 +6,7 @@
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-lg);
   background: var(--surface);
-  animation: page-content-in var(--motion-panel) var(--motion-ease-out) both;
+  animation: page-content-in var(--motion-content) var(--motion-ease-out) both;
   transition:
     background-color var(--motion-micro) var(--motion-ease-out),
     filter var(--motion-micro) var(--motion-ease-out),

@@ -126,7 +126,7 @@
 
 @media (max-width: 900px) {
   .memo-card-swipe {
-    animation: page-content-in var(--motion-panel) var(--motion-ease-out) both;
+    animation: page-content-in var(--motion-content) var(--motion-ease-out) both;
   }
 
   .memo-card-swipe > .memo-card {

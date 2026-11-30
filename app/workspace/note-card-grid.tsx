@@ -167,7 +167,14 @@ export const NoteCardGridPanel = memo(function NoteCardGridPanel({
     ],
   );
 
+  const mountedRef = useRef(false);
+
   useLayoutEffect(() => {
+    // 首次渲染由页面入场动效负责，这里只处理面板保持挂载时的视图切换。
+    if (!mountedRef.current) {
+      mountedRef.current = true;
+      return;
+    }
     const panel = panelRef.current;
     if (!panel) return;
 

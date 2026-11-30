@@ -10,7 +10,6 @@
   overflow: hidden;
   background: var(--canvas);
   color: var(--ink);
-  animation: page-content-in var(--motion-content) var(--motion-ease-out);
   view-transition-name: workspace-editor;
 }
 

@@ -123,8 +123,14 @@ export const NoteListPanel = memo(function NoteListPanel({
     isMobileViewport && !inert,
     virtualizationScope,
   );
+  const mountedRef = useRef(false);
 
   useLayoutEffect(() => {
+    // 首次渲染由页面入场动效负责，这里只处理面板保持挂载时的视图切换。
+    if (!mountedRef.current) {
+      mountedRef.current = true;
+      return;
+    }
     if (transitionToken === 0 || !panelRef.current) return;
     const panel = panelRef.current;
     const content = panel.querySelector<HTMLElement>(".note-list-content");

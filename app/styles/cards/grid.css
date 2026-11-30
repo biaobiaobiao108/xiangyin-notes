@@ -34,22 +34,11 @@
 }
 
 .app-shell.layout-cards .editor-panel {
-  animation: card-editor-in var(--motion-content) var(--motion-ease-out) both;
+  animation: page-content-in var(--motion-content) var(--motion-ease-out) both;
 }
 
 .app-shell.layout-cards .editor-panel .editor-document--entering {
   animation: none;
-}
-
-@keyframes card-editor-in {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
 }
 
 .note-card-grid-panel {

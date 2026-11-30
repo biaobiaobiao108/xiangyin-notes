@@ -270,6 +270,9 @@
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--ink);
+  transition:
+    background-color var(--motion-fast) var(--motion-ease-out),
+    color var(--motion-fast) var(--motion-ease-out);
 }
 .tasks-item:hover {
   background: var(--surface-muted);
@@ -326,6 +329,7 @@
   text-align: left;
   white-space: nowrap;
   cursor: pointer;
+  transition: color var(--motion-fast) var(--motion-ease-out);
 }
 .tasks-item-copy:hover:not(:disabled) {
   color: var(--accent-dark);
