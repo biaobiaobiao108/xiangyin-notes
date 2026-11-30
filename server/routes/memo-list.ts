@@ -239,6 +239,8 @@ export function memoFacets(ctx: RouteContext, user: UserRow) {
   const days: MemoDayCount[] = Array.from(counts, ([date, count]) => ({ date, count })).sort(
     (left, right) => left.date.length - right.date.length || left.date.localeCompare(right.date),
   );
+  // 标签列表是整库导航：不随搜索、日期区间或当前标签筛选变化，
+  // 这样列表和月历变化时仍能切换到其他标签。days 才反映当前筛选范围。
   const tagRows = all<{ tag: string; count: number }>(
     options.database,
     `

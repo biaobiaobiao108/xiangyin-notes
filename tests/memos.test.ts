@@ -6,7 +6,6 @@ import { NOTE_CONTENT_MAX_LENGTH } from "../server/core";
 import { openDatabase, type SqliteDatabase } from "../server/db";
 import { handleRequest } from "../server/index";
 import { validateMemoCreatedAtPayload } from "../server/routes/memos";
-import { localDateKey } from "../app/memos/memo-date";
 import type { RealtimeHub } from "../server/realtime";
 
 const environment: Record<string, string | undefined> = {
@@ -324,11 +323,10 @@ describe("Memo API", () => {
 
   test("creates, searches, filters, updates, facets, paginates, and deletes memos", async () => {
     const cookie = await login();
-    const now = Date.now();
-    const midnight = new Date(now).setHours(0, 0, 0, 0);
-    const firstTime = midnight - 24 * 60 * 60 * 1000 + 10 * 60 * 60 * 1000;
-    const secondTime = midnight + 23 * 60 * 60 * 1000;
-    const thirdTime = midnight + 24 * 60 * 60 * 1000 + 2 * 60 * 60 * 1000;
+    // 固定时间戳，避免期望日期随运行机器的本地时区漂移。
+    const firstTime = Date.parse("2025-06-10T02:00:00Z");
+    const secondTime = Date.parse("2025-06-11T02:00:00Z");
+    const thirdTime = Date.parse("2025-06-12T04:00:00Z");
     const first = await createMemo(cookie, "alpha 第一条 #工作 #项目", firstTime);
     const second = await createMemo(cookie, "beta 第二条 #工作", secondTime);
     const third = await createMemo(cookie, "gamma 第三条 #生活", thirdTime);
@@ -381,9 +379,24 @@ describe("Memo API", () => {
     expect(facets.response.status).toBe(200);
     expect(facets.body).toMatchObject({
       days: [
-        { date: localDateKey(firstTime), count: 1 },
-        { date: localDateKey(thirdTime), count: 1 },
+        { date: "2025-06-10", count: 1 },
+        { date: "2025-06-11", count: 1 },
       ],
+      tags: [
+        { tag: "工作", count: 2 },
+        { tag: "生活", count: 1 },
+        { tag: "项目", count: 1 },
+      ],
+    });
+
+    const queriedFacets = await request(
+      `/api/memos/facets?from=${firstTime - 60_000}&to=${thirdTime + 60_000}&timeZone=Asia%2FShanghai&query=alpha`,
+      {},
+      cookie,
+    );
+    expect(queriedFacets.response.status).toBe(200);
+    expect(queriedFacets.body).toMatchObject({
+      days: [{ date: "2025-06-10", count: 1 }],
       tags: [
         { tag: "工作", count: 2 },
         { tag: "生活", count: 1 },
