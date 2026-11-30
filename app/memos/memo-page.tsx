@@ -10,7 +10,7 @@ import {
 import type { Memo, Note } from "../../shared/types";
 import { textFieldMenuItems, useContextMenu } from "../context-menu";
 import { copyPlainText } from "../ui/clipboard";
-import { FloatingScrollbar } from "../floating-scrollbar";
+import { FloatingScrollbar, getScrollbarWheelDelta } from "../floating-scrollbar";
 import { useScrollEdges } from "../ui/use-scroll-edges";
 import { MemoComposer, type MemoComposerHandle } from "./memo-composer";
 import {
@@ -77,9 +77,13 @@ export function MemoPage({
       )
         return;
 
-      const deltaY =
-        event.deltaY *
-        (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? timeline.clientHeight : 1);
+      const deltaY = getScrollbarWheelDelta(
+        event.deltaX,
+        event.deltaY,
+        event.deltaMode,
+        timeline.clientHeight,
+        "vertical",
+      );
       if (deltaY === 0) return;
 
       const eventElement =
@@ -91,11 +95,12 @@ export function MemoPage({
         if ((deltaY < 0 && scrollOffset > 0) || (deltaY > 0 && scrollOffset < maxScroll)) return;
       }
 
-      event.preventDefault();
       timeline.scrollTop += deltaY;
     };
 
-    page.addEventListener("wheel", handleWheelOutsideTimeline, { passive: false });
+    // Forward only; a non-passive page-level listener makes Safari wait on the
+    // main thread for every wheel event, including scrolling inside the timeline.
+    page.addEventListener("wheel", handleWheelOutsideTimeline, { passive: true });
     return () => page.removeEventListener("wheel", handleWheelOutsideTimeline);
   }, [narrow]);
 

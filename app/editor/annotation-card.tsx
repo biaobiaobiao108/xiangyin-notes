@@ -114,6 +114,9 @@ export function AnnotationCard({
   }, [editing, onOutside]);
 
   useEffect(() => {
+    // Rail cards live inside the editor scroll region, so the browser already
+    // scrolls them natively. Only the portaled compact card needs forwarding.
+    if (variant !== "compact") return;
     const root = rootRef.current;
     if (!root) return;
     const forwardWheel = (event: WheelEvent) => {
@@ -131,18 +134,18 @@ export function AnnotationCard({
           scrollBody.scrollTop + scrollBody.clientHeight >= scrollBody.scrollHeight - 1;
         if ((event.deltaY < 0 && !atTop) || (event.deltaY > 0 && !atBottom)) return;
       }
-      event.preventDefault();
       const delta =
         event.deltaMode === 1
           ? event.deltaY * 16
           : event.deltaMode === 2
             ? event.deltaY * page.clientHeight
             : event.deltaY;
+      if (delta === 0) return;
       page.scrollBy({ top: delta, behavior: "auto" });
     };
-    root.addEventListener("wheel", forwardWheel, { passive: false });
+    root.addEventListener("wheel", forwardWheel, { passive: true });
     return () => root.removeEventListener("wheel", forwardWheel);
-  }, [pageScrollRef]);
+  }, [pageScrollRef, variant]);
 
   return (
     <article
