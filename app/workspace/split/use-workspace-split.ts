@@ -26,6 +26,7 @@ type Options = {
   splitNoteOpeningRef: Ref<Promise<void> | null>;
   splitAbortRef: Ref<AbortController | null>;
   splitMarkdownReaderRef: Ref<((noteId: string) => string | null) | null>;
+  splitMarkdownDirtyNoteRef: Ref<string | null>;
   closeSplitRef: Ref<() => void>;
   pendingSavesRef: Queue["pendingSavesRef"];
   failedSavesRef: Queue["failedSavesRef"];
@@ -67,6 +68,7 @@ export function useWorkspaceSplit({
   splitNoteOpeningRef,
   splitAbortRef,
   splitMarkdownReaderRef,
+  splitMarkdownDirtyNoteRef,
   closeSplitRef,
   pendingSavesRef,
   failedSavesRef,
@@ -120,6 +122,7 @@ export function useWorkspaceSplit({
       setSplitIsNoteLoading(true);
       const pendingNote = pendingSavesRef.current.get(id);
       const failedSave = failedSavesRef.current.get(id);
+      const displayed = splitSelectedRef.current;
       setSplitSaveState(
         failedSave ? noteSaveFailureState(failedSave) : pendingNote ? "saving" : "idle",
       );
@@ -147,7 +150,11 @@ export function useWorkspaceSplit({
           setSplitSelectedNote(noteMetadataSnapshot(result.note));
           markNoteMissing(id, result.reason);
           setSplitIsNoteLoading(false);
-          if (needsEditorReloadAfterLoad(result)) setSplitNoteReloadToken((value) => value + 1);
+          if (
+            (discardRecovery || splitMarkdownDirtyNoteRef.current !== id) &&
+            needsEditorReloadAfterLoad(result, displayed)
+          )
+            setSplitNoteReloadToken((value) => value + 1);
           return;
         }
         if (result.recovery) {
@@ -168,7 +175,10 @@ export function useWorkspaceSplit({
         setSplitSelectedNote(noteMetadataSnapshot(result.display));
         setSplitIsNoteLoading(false);
         if (discardRecovery) setSplitSaveState("idle");
-        if (needsEditorReloadAfterLoad(result, null, discardRecovery))
+        if (
+          (discardRecovery || splitMarkdownDirtyNoteRef.current !== id) &&
+          needsEditorReloadAfterLoad(result, displayed, discardRecovery)
+        )
           setSplitNoteReloadToken((value) => value + 1);
         if (result.retryDraft) persistRef.current(result.retryDraft);
       } catch (reason) {
@@ -205,6 +215,7 @@ export function useWorkspaceSplit({
       splitLoadRequestRef,
       splitNoteIdRef,
       splitSelectedRef,
+      splitMarkdownDirtyNoteRef,
       trashOperationsRef,
     ],
   );
