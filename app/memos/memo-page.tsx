@@ -59,6 +59,42 @@ export function MemoPage({
     update();
     return () => media.removeEventListener("change", update);
   }, []);
+
+  useEffect(() => {
+    const page = pageRef.current;
+    if (!page || narrow) return;
+    const handleWheelOutsideTimeline = (event: WheelEvent) => {
+      const timeline = scrollRef.current;
+      if (
+        event.defaultPrevented ||
+        !timeline ||
+        !(event.target instanceof Node) ||
+        timeline.contains(event.target)
+      )
+        return;
+
+      const deltaY =
+        event.deltaY *
+        (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? timeline.clientHeight : 1);
+      if (deltaY === 0) return;
+
+      const eventElement =
+        event.target instanceof Element ? event.target : event.target.parentElement;
+      const tagList = eventElement?.closest<HTMLElement>(".memo-tag-list");
+      if (tagList) {
+        const maxScroll = Math.max(0, tagList.scrollHeight - tagList.clientHeight);
+        const scrollOffset = Math.min(maxScroll, Math.max(0, tagList.scrollTop));
+        if ((deltaY < 0 && scrollOffset > 0) || (deltaY > 0 && scrollOffset < maxScroll)) return;
+      }
+
+      event.preventDefault();
+      timeline.scrollTop += deltaY;
+    };
+
+    page.addEventListener("wheel", handleWheelOutsideTimeline, { passive: false });
+    return () => page.removeEventListener("wheel", handleWheelOutsideTimeline);
+  }, [narrow]);
+
   const scrollEdges = useScrollEdges(scrollRef, `${memo.memos.length}\0${memo.loading}`);
 
   const submit = useCallback(
