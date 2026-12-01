@@ -10,8 +10,7 @@ import {
 import type { Memo, Note } from "../../shared/types";
 import { textFieldMenuItems, useContextMenu } from "../context-menu";
 import { copyPlainText } from "../ui/clipboard";
-import { FloatingScrollbar, getScrollbarWheelDelta } from "../floating-scrollbar";
-import { useScrollEdges } from "../ui/use-scroll-edges";
+import { FloatingScrollbar } from "../floating-scrollbar";
 import { MemoComposer, type MemoComposerHandle } from "./memo-composer";
 import {
   buildMemoCalendarMenuItems,
@@ -64,48 +63,6 @@ export function MemoPage({
     return () => media.removeEventListener("change", update);
   }, []);
 
-  useEffect(() => {
-    const page = pageRef.current;
-    if (!page || narrow) return;
-    const handleWheelOutsideTimeline = (event: WheelEvent) => {
-      const timeline = scrollRef.current;
-      if (
-        event.defaultPrevented ||
-        !timeline ||
-        !(event.target instanceof Node) ||
-        timeline.contains(event.target)
-      )
-        return;
-
-      const deltaY = getScrollbarWheelDelta(
-        event.deltaX,
-        event.deltaY,
-        event.deltaMode,
-        timeline.clientHeight,
-        "vertical",
-      );
-      if (deltaY === 0) return;
-
-      const eventElement =
-        event.target instanceof Element ? event.target : event.target.parentElement;
-      const tagList = eventElement?.closest<HTMLElement>(".memo-tag-list");
-      if (tagList) {
-        const maxScroll = Math.max(0, tagList.scrollHeight - tagList.clientHeight);
-        const scrollOffset = Math.min(maxScroll, Math.max(0, tagList.scrollTop));
-        if ((deltaY < 0 && scrollOffset > 0) || (deltaY > 0 && scrollOffset < maxScroll)) return;
-      }
-
-      timeline.scrollTop += deltaY;
-    };
-
-    // Forward only; a non-passive page-level listener makes Safari wait on the
-    // main thread for every wheel event, including scrolling inside the timeline.
-    page.addEventListener("wheel", handleWheelOutsideTimeline, { passive: true });
-    return () => page.removeEventListener("wheel", handleWheelOutsideTimeline);
-  }, [narrow]);
-
-  const scrollEdges = useScrollEdges(scrollRef, `${memo.memos.length}\0${memo.loading}`);
-
   const submit = useCallback(
     async (markdown: string) => {
       await memo.createMemo(markdown, memo.selectedDate);
@@ -135,7 +92,6 @@ export function MemoPage({
   );
 
   const focusComposer = useCallback(() => {
-    scrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
     pageRef.current?.scrollTo({ top: 0, behavior: "smooth" });
     composerRef.current?.focus();
   }, []);
@@ -444,7 +400,7 @@ export function MemoPage({
     <main
       ref={pageRef}
       id="memo-page-scroll-region"
-      className="memo-page"
+      className="memo-page floating-scrollbar-target"
       aria-label="随记"
       onContextMenu={handleContextMenu}
       onKeyDown={handleKeyDown}
@@ -468,14 +424,8 @@ export function MemoPage({
         </header>
       )}
       <div className="memo-layout">
-        <div
-          className={`memo-scroll-shell scroll-edge ${scrollEdges.before ? "has-scroll-before" : ""} ${scrollEdges.after ? "has-scroll-after" : ""}`.trim()}
-        >
-          <div
-            ref={scrollRef}
-            className="memo-scroll floating-scrollbar-target"
-            id="memo-scroll-region"
-          >
+        <div className="memo-scroll-shell">
+          <div ref={scrollRef} className="memo-scroll" id="memo-scroll-region">
             <section className="memo-feed" aria-label="随记时间线">
               <div className="memo-feed-tools">
                 <label className="memo-search">
@@ -572,12 +522,6 @@ export function MemoPage({
               />
             </section>
           </div>
-          <FloatingScrollbar
-            scrollTargetRef={scrollRef}
-            controlsId="memo-scroll-region"
-            ariaLabel="随记滚动条"
-            placement="right"
-          />
         </div>
         {!narrow && <MemoRail />}
       </div>

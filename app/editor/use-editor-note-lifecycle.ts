@@ -277,6 +277,9 @@ export function useEditorNoteLifecycle({
   }, [editor, bodyEditable]);
 
   const appliedReloadTokenRef = useRef(reloadToken);
+  const taskNavigationRef = useRef(taskNavigation);
+  taskNavigationRef.current = taskNavigation;
+  const completedTaskNavigationTokenRef = useRef<number | null>(null);
   useEffect(() => {
     if (!editor) return;
     const onMarkdownDirtyChange = onMarkdownDirtyChangeRef.current;
@@ -304,7 +307,13 @@ export function useEditorNoteLifecycle({
     resetMarkdownDirtyState();
     initialContentRef.current = prepareMarkdownForEditor(contentMarkdown);
     replaceEditorMarkdown(editor, initialContentRef.current);
-    editorScrollRef.current?.scrollTo({ top: 0, behavior: "auto" });
+    const pendingTaskNavigation = taskNavigationRef.current;
+    const hasPendingTaskNavigation =
+      pendingTaskNavigation?.noteId === note.id &&
+      pendingTaskNavigation.token !== completedTaskNavigationTokenRef.current;
+    if (!hasPendingTaskNavigation) {
+      editorScrollRef.current?.scrollTo({ top: 0, behavior: "auto" });
+    }
     if (switchedNote) {
       const doc = documentRef.current;
       if (doc && !doc.closest(".app-shell.layout-cards"))
@@ -387,7 +396,14 @@ export function useEditorNoteLifecycle({
   ]);
 
   useEffect(() => {
-    if (!editor || isLoading || !taskNavigation || taskNavigation.noteId !== note.id) return;
+    if (
+      !editor ||
+      isLoading ||
+      !taskNavigation ||
+      taskNavigation.noteId !== note.id ||
+      taskNavigation.token === completedTaskNavigationTokenRef.current
+    )
+      return;
     const position = findTaskPosition(
       editor.state.doc,
       taskNavigation.ordinal,
@@ -415,14 +431,25 @@ export function useEditorNoteLifecycle({
       if (editor.isDestroyed) return;
       editor.view.dispatch(editor.state.tr.setMeta(taskNavigationPluginKey, { type: "fade" }));
     }, 3600);
-    const clearTimer = window.setTimeout(clearHighlight, 3900);
+    const clearTimer = window.setTimeout(() => {
+      completedTaskNavigationTokenRef.current = taskNavigation.token;
+      clearHighlight();
+    }, 3900);
     return () => {
       cancelAnimationFrame(frame);
       window.clearTimeout(fadeTimer);
       window.clearTimeout(clearTimer);
       clearHighlight();
     };
-  }, [editor, editorScrollRef, isLoading, note.id, onTaskNavigationMissing, taskNavigation]);
+  }, [
+    editor,
+    editorScrollRef,
+    isLoading,
+    note.id,
+    onTaskNavigationMissing,
+    reloadToken,
+    taskNavigation,
+  ]);
 
   useEffect(() => {
     if (isLoading) onCloseOutline();

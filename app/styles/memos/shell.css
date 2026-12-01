@@ -7,53 +7,46 @@
   min-width: 0;
   min-height: 0;
   flex-direction: column;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
   background: var(--canvas);
   color: var(--ink);
   view-transition-name: workspace-editor;
 }
 
-.memo-scroll-shell {
-  --scroll-edge-color: var(--canvas);
+.memo-page::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
-.memo-scroll-shell > .floating-scrollbar--right {
-  /* Keep the 6px thumb 8px clear of the timeline cards. */
-  inset-inline-end: -17px;
-}
-
-.memo-scroll-shell::before,
-.memo-scroll-shell::after {
-  z-index: 2;
-  height: 24px;
+.memo-page > .floating-scrollbar--right {
+  position: fixed;
+  inset-block: 8px;
+  inset-inline-end: 0;
 }
 
 .memo-scroll {
-  height: 100%;
-  padding-bottom: 72px;
-  overflow-x: hidden;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: none;
-}
-
-.memo-scroll::-webkit-scrollbar {
-  display: none;
+  height: auto;
+  overflow: visible;
 }
 
 .memo-layout {
   display: grid;
   width: min(1020px, calc(100% - 64px));
   margin: 0 auto;
-  min-height: 0;
-  height: 100%;
-  padding: 32px 0 0;
+  min-height: 100%;
+  height: auto;
+  padding: 32px 0 72px;
   grid-template-columns: minmax(0, 740px) minmax(220px, 248px);
   gap: 32px;
-  align-items: stretch;
+  align-items: start;
 }
 
 .memo-layout > .memo-scroll-shell {
+  min-width: 0;
   min-height: 0;
 }
 

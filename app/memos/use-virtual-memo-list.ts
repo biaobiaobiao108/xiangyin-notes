@@ -42,22 +42,12 @@ export function memoRowId(id: string) {
   return `memo:${id}`;
 }
 
-export function memoUsesPageScroller(viewportWidth: number) {
-  return viewportWidth <= 1320;
+export function memoUsesPageScroller(_viewportWidth: number) {
+  return true;
 }
 
 export function useMemoPageScroller() {
-  const [pageScroller, setPageScroller] = useState(() => memoUsesPageScroller(window.innerWidth));
-
-  useLayoutEffect(() => {
-    const query = window.matchMedia("(max-width: 1320px)");
-    const update = () => setPageScroller(query.matches);
-    update();
-    query.addEventListener("change", update);
-    return () => query.removeEventListener("change", update);
-  }, []);
-
-  return pageScroller;
+  return true;
 }
 
 export function flattenMemoGroups(groups: readonly MemoGroup[]) {

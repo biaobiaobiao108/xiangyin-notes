@@ -22,9 +22,9 @@ function memo(id: string, createdAt: number): Memo {
 }
 
 describe("virtual memo timeline rows", () => {
-  test("uses the page scroller at the responsive layout breakpoint", () => {
+  test("uses the unified page scroller across viewport widths", () => {
     expect(memoUsesPageScroller(1320)).toBe(true);
-    expect(memoUsesPageScroller(1321)).toBe(false);
+    expect(memoUsesPageScroller(1321)).toBe(true);
   });
 
   test("keeps the timeline rendering mode stable while a virtualized memo is edited", () => {

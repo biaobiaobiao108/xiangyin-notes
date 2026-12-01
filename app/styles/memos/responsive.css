@@ -1,28 +1,11 @@
 @media (max-width: 1320px) {
-  .memo-page {
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    scrollbar-width: none;
-  }
-
-  .memo-page::-webkit-scrollbar {
-    display: none;
-    width: 0;
-    height: 0;
-  }
-
-  .memo-page > .floating-scrollbar--right {
-    position: fixed;
-    inset-block: 8px;
-    inset-inline-end: 0;
-  }
-
   .memo-layout {
     display: flex;
     width: min(760px, calc(100% - 48px));
     flex: none;
     flex-direction: column;
     height: auto;
+    min-height: 0;
     gap: 32px;
     padding-bottom: 72px;
   }
@@ -36,13 +19,6 @@
   .memo-scroll {
     display: block;
     flex: none;
-    height: auto;
-    padding-bottom: 0;
-    overflow: visible;
-  }
-
-  .memo-scroll-shell > .floating-scrollbar {
-    display: none;
   }
 
   .memo-search {
@@ -51,6 +27,8 @@
   }
 
   .memo-page-rail {
+    position: static;
+    max-height: none;
     display: grid;
     grid-template-columns: minmax(0, 280px) minmax(0, 1fr);
     align-items: start;
