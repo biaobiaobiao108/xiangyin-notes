@@ -483,6 +483,7 @@ export function BlockDragHandle({
   };
 
   const handleHandleKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (disabled || !activeBlockRef.current) return;
     if (menuOpen) {
       if (event.key === "Escape") {
@@ -514,6 +515,7 @@ export function BlockDragHandle({
   };
 
   const handleMenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();

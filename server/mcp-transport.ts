@@ -1,6 +1,7 @@
 import { createMcpHandler, type AuthInfo, type McpHttpHandler } from "@modelcontextprotocol/server";
 import {
   constantTimeEqual,
+  consumeFixedWindowRateLimit,
   digestHex,
   getPublicOrigin,
   jsonError,
@@ -90,46 +91,13 @@ function checkMcpRateLimit(
       .run(timestamp - 3600);
   }
 
-  return database
-    .transaction((): { retryAfter: number } | null => {
-      const row = database
-        .query("SELECT points, window_started_at FROM rate_limits WHERE action = ? AND key = ?")
-        .get(action, key) as { points: number; window_started_at: number } | null | undefined;
-
-      if (!row || timestamp - row.window_started_at >= MCP_RATE_LIMIT_WINDOW_SECONDS) {
-        database
-          .query(
-            `
-        INSERT INTO rate_limits (action, key, points, window_started_at, blocked_until, updated_at)
-        VALUES (?, ?, 1, ?, 0, ?)
-        ON CONFLICT(action, key) DO UPDATE SET
-          points = 1,
-          window_started_at = excluded.window_started_at,
-          blocked_until = 0,
-          updated_at = excluded.updated_at
-      `,
-          )
-          .run(action, key, timestamp, timestamp);
-        return null;
-      }
-
-      if (row.points >= maxRequests) {
-        return {
-          retryAfter: Math.max(
-            1,
-            row.window_started_at + MCP_RATE_LIMIT_WINDOW_SECONDS - timestamp,
-          ),
-        };
-      }
-
-      database
-        .query(
-          "UPDATE rate_limits SET points = points + 1, updated_at = ? WHERE action = ? AND key = ?",
-        )
-        .run(timestamp, action, key);
-      return null;
-    })
-    .immediate();
+  return consumeFixedWindowRateLimit(database, {
+    action,
+    key,
+    windowSeconds: MCP_RATE_LIMIT_WINDOW_SECONDS,
+    maxRequests,
+    timestamp,
+  });
 }
 
 function validateOrigin(request: Request, environment: Record<string, string | undefined>) {

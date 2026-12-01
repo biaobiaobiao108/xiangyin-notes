@@ -1,5 +1,5 @@
 import {
-  first,
+  consumeFixedWindowRateLimit,
   json,
   jsonError,
   NOTE_BODY_MAX_BYTES,
@@ -44,41 +44,17 @@ function importRateLimit(
     rateLimitClientAddress(request, environment, clientAddress).slice(0, 128) || "unknown";
   const timestamp = now();
   cleanupExpiredRateLimits(database, timestamp);
-  const blocked = database
-    .transaction(() => {
-      const row = first<{ points: number; window_started_at: number }>(
-        database,
-        "SELECT points, window_started_at FROM rate_limits WHERE action = 'memo-import' AND key = ?",
-        key,
-      );
-      if (!row || timestamp - row.window_started_at >= MEMO_IMPORT_RATE_LIMIT_WINDOW_SECONDS) {
-        database
-          .query(
-            `INSERT INTO rate_limits (action, key, points, window_started_at, blocked_until, updated_at)
-             VALUES ('memo-import', ?, 1, ?, 0, ?)
-             ON CONFLICT(action, key) DO UPDATE SET points = 1, window_started_at = excluded.window_started_at, blocked_until = 0, updated_at = excluded.updated_at`,
-          )
-          .run(key, timestamp, timestamp);
-        return null;
-      }
-      if (row.points >= MEMO_IMPORT_RATE_LIMIT_MAX_REQUESTS) {
-        return Math.max(
-          1,
-          row.window_started_at + MEMO_IMPORT_RATE_LIMIT_WINDOW_SECONDS - timestamp,
-        );
-      }
-      database
-        .query(
-          "UPDATE rate_limits SET points = points + 1, updated_at = ? WHERE action = 'memo-import' AND key = ?",
-        )
-        .run(timestamp, key);
-      return null;
-    })
-    .immediate();
+  const blocked = consumeFixedWindowRateLimit(database, {
+    action: "memo-import",
+    key,
+    windowSeconds: MEMO_IMPORT_RATE_LIMIT_WINDOW_SECONDS,
+    maxRequests: MEMO_IMPORT_RATE_LIMIT_MAX_REQUESTS,
+    timestamp,
+  });
   return blocked === null
     ? null
     : jsonError(429, "TOO_MANY_MEMO_IMPORTS", "随记写入过于频繁，请稍后再试", {
-        "Retry-After": String(blocked),
+        "Retry-After": String(blocked.retryAfter),
       });
 }
 

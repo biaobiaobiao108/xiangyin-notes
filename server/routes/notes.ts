@@ -411,12 +411,19 @@ export async function handleNotesRoute(
       isFavorite?: unknown;
       deleted?: unknown;
     }>(request, NOTE_BODY_MAX_BYTES);
-    if (!bodyResult.ok && bodyResult.reason === "too-large")
-      return jsonError(413, "NOTE_TOO_LARGE", "笔记正文超过大小限制");
-    const payload = bodyResult.ok ? bodyResult.value : null;
+    if (!bodyResult.ok) {
+      if (bodyResult.reason === "too-large")
+        return jsonError(413, "NOTE_TOO_LARGE", "笔记正文超过大小限制");
+      return jsonError(400, "INVALID_JSON", "请求体不是有效的 JSON");
+    }
+    const payload = bodyResult.value;
     const current = getNote(database, user.id, id);
     if (!current) return jsonError(404, "NOTE_NOT_FOUND", "笔记不存在");
-    if (!payload || !Number.isInteger(payload.version))
+    if (
+      typeof payload.version !== "number" ||
+      !Number.isSafeInteger(payload.version) ||
+      payload.version < 1
+    )
       return jsonError(400, "VERSION_REQUIRED", "保存笔记必须携带版本号");
     if (payload.version !== current.version)
       return json(

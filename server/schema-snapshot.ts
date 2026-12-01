@@ -17,6 +17,10 @@ const FTS_SHADOW_TABLES = new Set([
   "memos_fts_idx",
   "memos_fts_docsize",
   "memos_fts_config",
+  "memos_short_fts_data",
+  "memos_short_fts_idx",
+  "memos_short_fts_docsize",
+  "memos_short_fts_config",
 ]);
 
 export function snapshotSchema(database: Database) {

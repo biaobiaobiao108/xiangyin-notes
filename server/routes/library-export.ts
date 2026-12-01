@@ -147,7 +147,10 @@ export async function handleLibraryExport(ctx: RouteContext, user: UserRow): Pro
   };
   let streamOwnsSnapshot = false;
   try {
-    if (stageContent) database.exec("PRAGMA temp_store = FILE");
+    if (stageContent) {
+      database.exec("PRAGMA busy_timeout = 5000");
+      database.exec("PRAGMA temp_store = FILE");
+    }
     const deferContent = ctx.method === "HEAD" || stageContent;
     // Read synchronously before the first await so each table describes the same database state.
     const readSnapshot = () => ({

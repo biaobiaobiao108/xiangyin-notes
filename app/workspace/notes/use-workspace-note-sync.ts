@@ -366,7 +366,6 @@ export function useWorkspaceNoteSync({
 
   const requestConflictReload = useCallback(() => {
     requestConfirm({
-      eyebrow: "版本冲突",
       title: "重新载入最新版本？",
       description:
         "这篇笔记已在别处更新。重新载入会使用服务器上的最新内容替换当前编辑，本地尚未保存的修改将丢失。",

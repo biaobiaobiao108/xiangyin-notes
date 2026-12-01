@@ -1,3 +1,4 @@
+import { NOTE_ID_PATTERN } from "../../shared/note-id";
 import { extractMarkdownTasks, findMarkdownTaskMarker } from "../../shared/tasks";
 import {
   all,
@@ -6,7 +7,7 @@ import {
   json,
   jsonError,
   NOTE_CONTENT_MAX_LENGTH,
-  readJson,
+  readOptionalJson,
   toFullNote,
   type RouteContext,
   type UserRow,
@@ -18,7 +19,6 @@ const TASK_PAGE_SIZE = 100;
 const TASK_PAGE_MAX_SIZE = 200;
 // JSON can use six bytes per UTF-16 code unit, plus the task locator fields.
 const TASK_TOGGLE_MAX_BYTES = 6 * NOTE_CONTENT_MAX_LENGTH + 1024;
-const NOTE_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
 type TaskCursor = { sortCreatedAt: number; noteId: string; ordinal: number };
 
@@ -171,13 +171,15 @@ export async function handleTasksRoute(ctx: RouteContext, user: UserRow): Promis
   }
 
   if (resource === "tasks" && id === "toggle" && method === "POST") {
-    const payload = await readJson<{
+    const payloadResult = await readOptionalJson<{
       noteId?: unknown;
       version?: unknown;
       ordinal?: unknown;
       text?: unknown;
       completed?: unknown;
     }>(request, TASK_TOGGLE_MAX_BYTES);
+    if (!payloadResult.ok) return payloadResult.response;
+    const payload = payloadResult.value;
     if (
       !payload ||
       typeof payload.noteId !== "string" ||

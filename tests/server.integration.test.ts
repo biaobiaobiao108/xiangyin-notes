@@ -3759,4 +3759,84 @@ describe("Bun Server API", () => {
       await rm(`${tempDbPath}-shm`, { force: true });
     }
   });
+
+  test("allows trusted reverse proxy HTTPS origins without PUBLIC_URL and validates note/kanban edge cases", async () => {
+    const proxyEnv = {
+      ...environment,
+      TRUST_PROXY: "true",
+      TRUSTED_PROXY_ADDRESSES: "10.0.0.2",
+    };
+    const login = await request(
+      "/api/auth/login",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          username: environment.XIANGYING_USERNAME,
+          password: environment.XIANGYING_PASSWORD,
+        }),
+      },
+      undefined,
+      proxyEnv,
+    );
+    expect(login.response.status).toBe(200);
+
+    const proxiedCreate = await handleRequest(
+      new Request("http://127.0.0.1:3000/api/notes", {
+        method: "POST",
+        headers: {
+          Cookie: login.cookie ?? "",
+          Origin: "https://notes.example.com",
+          "X-Forwarded-Proto": "https",
+          "X-Forwarded-Host": "notes.example.com",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ title: "Proxy Note", contentMarkdown: "Hello" }),
+      }),
+      {
+        database,
+        environment: proxyEnv,
+        clientRoot: "dist/client",
+        assetRoot,
+        clientAddress: "10.0.0.2",
+      },
+    );
+    expect(proxiedCreate.status).toBe(201);
+    const created = (await proxiedCreate.json()) as { note: { id: string } };
+    const noteId = created.note.id;
+
+    // Malformed JSON on PATCH /api/notes/:id returns 400 INVALID_JSON instead of VERSION_REQUIRED
+    const malformedPatch = await request(
+      `/api/notes/${noteId}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: "{bad json",
+      },
+      login.cookie,
+    );
+    expect(malformedPatch.response.status).toBe(400);
+    expect(malformedPatch.body?.error.code).toBe("INVALID_JSON");
+
+    // Uppercase UUID export resolves cleanly
+    const uppercaseExport = await handleRequest(
+      new Request(`http://xiangying.test/api/notes/${noteId.toUpperCase()}/export`, {
+        headers: { Cookie: login.cookie ?? "" },
+      }),
+      { database, environment, clientRoot: "dist/client", assetRoot, clientAddress },
+    );
+    expect(uppercaseExport.status).toBe(200);
+    expect(await uppercaseExport.text()).toBe("Hello");
+
+    // Invalid sortOrder on POST /api/kanban/cards returns 400 INVALID_ARGUMENT
+    const badKanbanOrder = await request(
+      "/api/kanban/cards",
+      {
+        method: "POST",
+        body: JSON.stringify({ noteId, status: "inbox", sortOrder: "abc" }),
+      },
+      login.cookie,
+    );
+    expect(badKanbanOrder.response.status).toBe(400);
+    expect(badKanbanOrder.body?.error.code).toBe("INVALID_ARGUMENT");
+  });
 });

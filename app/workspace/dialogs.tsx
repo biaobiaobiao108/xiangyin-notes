@@ -11,7 +11,6 @@ import { errorMessage, notebookColorOptions, notebookIconOptions } from "./helpe
 
 export type ConfirmRequest = {
   id: number;
-  eyebrow?: string;
   title: string;
   description: string;
   confirmLabel: string;

@@ -1,4 +1,5 @@
 import {
+  consumeFixedWindowRateLimit,
   digestHex,
   first,
   getNote,
@@ -50,47 +51,13 @@ export function checkImportRateLimit(
   const timestamp = now();
   cleanupExpiredRateLimits(database, timestamp);
 
-  const blocked = database
-    .transaction((): { retryAfter: number } | null => {
-      const row = database
-        .query(
-          "SELECT points, window_started_at FROM rate_limits WHERE action = 'import' AND key = ?",
-        )
-        .get(key) as { points: number; window_started_at: number } | null | undefined;
-
-      if (!row || timestamp - row.window_started_at >= IMPORT_RATE_LIMIT_WINDOW_SECONDS) {
-        database
-          .query(
-            `
-        INSERT INTO rate_limits (action, key, points, window_started_at, blocked_until, updated_at)
-        VALUES ('import', ?, 1, ?, 0, ?)
-        ON CONFLICT(action, key) DO UPDATE SET
-          points = 1,
-          window_started_at = excluded.window_started_at,
-          blocked_until = 0,
-          updated_at = excluded.updated_at
-      `,
-          )
-          .run(key, timestamp, timestamp);
-        return null;
-      }
-
-      if (row.points >= IMPORT_RATE_LIMIT_MAX_REQUESTS) {
-        const retryAfter = Math.max(
-          1,
-          row.window_started_at + IMPORT_RATE_LIMIT_WINDOW_SECONDS - timestamp,
-        );
-        return { retryAfter };
-      }
-
-      database
-        .query(
-          "UPDATE rate_limits SET points = points + 1, updated_at = ? WHERE action = 'import' AND key = ?",
-        )
-        .run(timestamp, key);
-      return null;
-    })
-    .immediate();
+  const blocked = consumeFixedWindowRateLimit(database, {
+    action: "import",
+    key,
+    windowSeconds: IMPORT_RATE_LIMIT_WINDOW_SECONDS,
+    maxRequests: IMPORT_RATE_LIMIT_MAX_REQUESTS,
+    timestamp,
+  });
 
   if (blocked) {
     return jsonError(429, "TOO_MANY_IMPORTS", "导入请求过于频繁，请稍后再试", {

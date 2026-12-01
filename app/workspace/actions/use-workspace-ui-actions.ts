@@ -131,7 +131,6 @@ export function useWorkspaceUiActions({
   const handleDeleteNotebook = useCallback(
     (target: Notebook) =>
       requestConfirm({
-        eyebrow: "删除笔记本",
         title: `删除笔记本“${target.name}”？`,
         description: "笔记本中的笔记会自动移入收件箱，笔记内容不会被删除。",
         confirmLabel: "删除笔记本",

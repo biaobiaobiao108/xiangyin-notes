@@ -180,6 +180,7 @@ export function MoveKanbanCardSheet({
   useEffect(() => {
     closeButtonRef.current?.focus({ preventScroll: true });
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229) return;
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();

@@ -12,7 +12,7 @@ import {
   jsonError,
   NOTE_CONTENT_MAX_LENGTH,
   parseSearchTerms,
-  readJson,
+  readOptionalJson,
   type RouteContext,
   type SqlValue,
   type UserRow,
@@ -309,13 +309,15 @@ export async function handleNoteBacklinksRoute(
   }
 
   if (resource === "notes" && id && subresource === "link-mention" && method === "POST") {
-    const payload = await readJson<{
+    const payloadResult = await readOptionalJson<{
       sourceNoteId?: unknown;
       sourceVersion?: unknown;
       matchStart?: unknown;
       matchEnd?: unknown;
       matchText?: unknown;
     }>(request, 10_000);
+    if (!payloadResult.ok) return payloadResult.response;
+    const payload = payloadResult.value;
     if (
       !payload ||
       typeof payload.sourceNoteId !== "string" ||

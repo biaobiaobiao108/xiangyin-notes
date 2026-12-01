@@ -1,3 +1,4 @@
+import { normalizeNoteId } from "../../shared/note-id";
 import { first, jsonError, type RouteContext, type UserRow } from "../core";
 import { handleLibraryExport } from "./library-export";
 
@@ -43,10 +44,11 @@ export function handleExportRoute(
   )
     return null;
 
+  const noteId = normalizeNoteId(segments[1]);
   const note = first<ExportNoteRow>(
     options.database,
     "SELECT title, content_markdown FROM notes WHERE id = ? AND user_id = ?",
-    segments[1],
+    noteId,
     user.id,
   );
   if (!note) return jsonError(404, "NOTE_NOT_FOUND", "笔记不存在");

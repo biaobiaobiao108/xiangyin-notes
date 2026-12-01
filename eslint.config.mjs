@@ -93,7 +93,16 @@ export default [
         {
           patterns: [
             {
-              group: ["./workspace/*", "./workspace/**", "../workspace/*", "../workspace/**"],
+              group: [
+                "./workspace/*",
+                "./workspace/**",
+                "../workspace/*",
+                "../workspace/**",
+                "../../workspace/*",
+                "../../workspace/**",
+                "../../../workspace/*",
+                "../../../workspace/**",
+              ],
               message: "编辑器不得依赖工作区实现。",
             },
             {
@@ -113,7 +122,16 @@ export default [
         {
           patterns: [
             {
-              group: ["./editor/*", "./editor/**", "../editor/*", "../editor/**"],
+              group: [
+                "./editor/*",
+                "./editor/**",
+                "../editor/*",
+                "../editor/**",
+                "../../editor/*",
+                "../../editor/**",
+                "../../../editor/*",
+                "../../../editor/**",
+              ],
               message: "工作区不得依赖编辑器实现。",
             },
             {

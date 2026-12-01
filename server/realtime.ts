@@ -265,7 +265,9 @@ export async function upgradeRealtimeRequest(
     const requestUrl = new URL(request.url);
     const allowedOrigins = new Set([requestUrl.origin]);
     try {
-      allowedOrigins.add(getPublicOrigin(requestUrl, options.environment));
+      allowedOrigins.add(
+        getPublicOrigin(requestUrl, options.environment, request, options.clientAddress),
+      );
     } catch {}
     if (!allowedOrigins.has(origin)) {
       return jsonError(403, "FORBIDDEN_ORIGIN", "非法的实时连接来源");

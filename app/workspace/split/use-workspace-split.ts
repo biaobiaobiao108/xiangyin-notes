@@ -235,7 +235,6 @@ export function useWorkspaceSplit({
     (noteId: string) => {
       if (splitSelectedRef.current?.id !== noteId) return;
       requestConfirm({
-        eyebrow: "版本冲突",
         title: "重新载入最新版本？",
         description: "重新载入会使用服务器上的最新内容替换分栏中的内容，本地尚未保存的修改将丢失。",
         confirmLabel: "重新载入",

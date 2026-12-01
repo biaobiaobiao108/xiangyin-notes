@@ -1,7 +1,12 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { ChevronLeft } from "lucide-react";
-import type { OutlineItem } from "../editor-metrics";
 import { FloatingScrollbar } from "../floating-scrollbar";
+
+export type NoteOutlineItem = {
+  id: string;
+  level: 1 | 2 | 3 | 4 | 5 | 6;
+  title: string;
+};
 
 export function NoteOutlinePanel({
   outlineItems,
@@ -10,7 +15,7 @@ export function NoteOutlinePanel({
   onCloseOutline,
   isFloating = false,
 }: {
-  outlineItems: OutlineItem[];
+  outlineItems: NoteOutlineItem[];
   activeOutlineId: string | null;
   onScrollToOutlineItem: (id: string) => void;
   onCloseOutline: () => void;

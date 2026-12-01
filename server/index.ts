@@ -131,6 +131,7 @@ function invalidCookieMutationOrigin(
   request: Request,
   environment: Record<string, string | undefined>,
   requestUrl: URL,
+  clientAddress?: string,
 ) {
   if (request.method === "GET" || request.method === "HEAD" || request.method === "OPTIONS")
     return false;
@@ -142,7 +143,11 @@ function invalidCookieMutationOrigin(
   if (fetchSite === "same-site" || fetchSite === "cross-site") return true;
   const origin = request.headers.get("Origin");
   if (!origin) return false;
-  return origin !== requestUrl.origin && origin !== getPublicOrigin(requestUrl, environment);
+  const publicOrigin = getPublicOrigin(requestUrl, environment, request, clientAddress);
+  if (environment.PUBLIC_URL?.trim()) {
+    return origin !== publicOrigin;
+  }
+  return origin !== requestUrl.origin && origin !== publicOrigin;
 }
 
 function acceptsGzipEncoding(header: string | null) {
@@ -354,7 +359,7 @@ async function serveStatic(
 async function handleApi(request: Request, options: ServerOptions, requestUrl?: URL) {
   const { database, environment = {} } = options;
   const url = requestUrl ?? new URL(request.url);
-  if (invalidCookieMutationOrigin(request, environment, url))
+  if (invalidCookieMutationOrigin(request, environment, url, options.clientAddress))
     return jsonError(403, "FORBIDDEN_ORIGIN", "请求来源无效");
   const assetRoot = resolve(options.assetRoot ?? assetRootFromEnv(environment));
   const method = request.method.toUpperCase();
@@ -467,19 +472,18 @@ export async function handleRequest(request: Request, options: ServerOptions) {
     return secured;
   } catch (error) {
     console.error(`[request] ${request.method} ${redactSensitivePath(parsedUrl.pathname)}`, error);
-    if (parsedUrl.pathname.startsWith("/api/") || isMcpPath(parsedUrl.pathname))
-      return withSecurityHeaders(
-        jsonError(500, "INTERNAL_ERROR", "服务器暂时无法处理请求"),
-        options.environment,
-        request,
-        options.clientAddress,
-      );
-    return withSecurityHeaders(
-      new Response("Internal Server Error", { status: 500 }),
+    const errorResponse =
+      parsedUrl.pathname.startsWith("/api/") || isMcpPath(parsedUrl.pathname)
+        ? jsonError(500, "INTERNAL_ERROR", "服务器暂时无法处理请求")
+        : new Response("Internal Server Error", { status: 500 });
+    const secured = withSecurityHeaders(
+      errorResponse,
       options.environment,
       request,
       options.clientAddress,
     );
+    secured.headers.set("X-Request-Id", requestId);
+    return secured;
   }
 }
 

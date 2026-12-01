@@ -6,7 +6,7 @@ import {
   json,
   jsonError,
   now,
-  readJson,
+  readOptionalJson,
   type RouteContext,
   type SqliteDatabase,
   type UserRow,
@@ -97,7 +97,12 @@ export async function handleNotebooksRoute(
   if (resource !== "notebooks") return null;
 
   if (id === "reorder" && method === "PATCH") {
-    const payload = await readJson<{ ids?: unknown; expectedIds?: unknown }>(request, 64 * 1024);
+    const payloadResult = await readOptionalJson<{ ids?: unknown; expectedIds?: unknown }>(
+      request,
+      64 * 1024,
+    );
+    if (!payloadResult.ok) return payloadResult.response;
+    const payload = payloadResult.value;
     if (
       !payload ||
       !Array.isArray(payload.ids) ||
@@ -156,10 +161,13 @@ export async function handleNotebooksRoute(
   }
 
   if (!id && method === "POST") {
-    const payload = await readJson<{ name?: unknown; color?: unknown; icon?: unknown }>(
-      request,
-      64 * 1024,
-    );
+    const payloadResult = await readOptionalJson<{
+      name?: unknown;
+      color?: unknown;
+      icon?: unknown;
+    }>(request, 64 * 1024);
+    if (!payloadResult.ok) return payloadResult.response;
+    const payload = payloadResult.value;
     if (!payload || !validText(payload.name, 40) || !(payload.name as string).trim()) {
       return json(
         {
@@ -218,12 +226,14 @@ export async function handleNotebooksRoute(
   }
 
   if (id && !subresource && method === "PATCH") {
-    const payload = await readJson<{
+    const payloadResult = await readOptionalJson<{
       name?: unknown;
       color?: unknown;
       icon?: unknown;
       expectedUpdatedAt?: unknown;
     }>(request, 64 * 1024);
+    if (!payloadResult.ok) return payloadResult.response;
+    const payload = payloadResult.value;
     const expected = payload?.expectedUpdatedAt;
     if (typeof expected !== "number" || !Number.isSafeInteger(expected) || expected < 0) {
       return jsonError(400, "INVALID_NOTEBOOK_VERSION", "expectedUpdatedAt 必填且必须是非负整数");
@@ -301,12 +311,14 @@ export async function handleNotebooksRoute(
       user.id,
     );
     if (!inbox) return jsonError(500, "NO_INBOX", "找不到收件箱");
-    const payload = request.body
-      ? await readJson<{ expectedNoteCount?: unknown; trackedNoteIds?: unknown }>(
+    const payloadResult = request.body
+      ? await readOptionalJson<{ expectedNoteCount?: unknown; trackedNoteIds?: unknown }>(
           request,
           64 * 1024,
         )
       : null;
+    if (payloadResult && !payloadResult.ok) return payloadResult.response;
+    const payload = payloadResult?.value ?? null;
     if (request.body && (!payload || typeof payload !== "object" || Array.isArray(payload)))
       return jsonError(400, "INVALID_NOTEBOOK_DELETE_BODY", "删除笔记本的请求内容无效");
     const expectedNoteCount = payload?.expectedNoteCount;

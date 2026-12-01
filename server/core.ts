@@ -255,6 +255,22 @@ export function rateLimitClientAddress(
   );
 }
 
+function isTrustedProxyPeer(
+  environment: Record<string, string | undefined> = {},
+  clientAddress?: string,
+) {
+  if (environment.TRUST_PROXY !== "true") return false;
+  const peerAddress = normalizedIp(clientAddress);
+  if (!peerAddress) return false;
+  const trustedProxies = new Set(
+    (environment.TRUSTED_PROXY_ADDRESSES ?? "")
+      .split(",")
+      .map((value) => normalizedIp(value) ?? "")
+      .filter(Boolean),
+  );
+  return trustedProxies.has(peerAddress);
+}
+
 export function isSecureRequest(
   request: Request,
   environment: Record<string, string | undefined> = {},
@@ -265,20 +281,10 @@ export function isSecureRequest(
   if (configured === "false") return false;
   if (new URL(request.url).protocol === "https:") return true;
   // TLS terminated by a reverse proxy: honour X-Forwarded-Proto only when the proxy is trusted.
-  if (environment.TRUST_PROXY === "true") {
-    const peerAddress = normalizedIp(clientAddress);
-    if (!peerAddress) return false;
-    const trustedProxies = new Set(
-      (environment.TRUSTED_PROXY_ADDRESSES ?? "")
-        .split(",")
-        .map((value) => normalizedIp(value) ?? "")
-        .filter(Boolean),
+  if (isTrustedProxyPeer(environment, clientAddress)) {
+    return (
+      request.headers.get("X-Forwarded-Proto")?.split(",")[0]?.trim().toLowerCase() === "https"
     );
-    if (trustedProxies.has(peerAddress)) {
-      return (
-        request.headers.get("X-Forwarded-Proto")?.split(",")[0]?.trim().toLowerCase() === "https"
-      );
-    }
   }
   return false;
 }
@@ -288,22 +294,43 @@ let publicOriginWarningShown = false;
 export function getPublicOrigin(
   requestUrl: URL,
   environment: Record<string, string | undefined> = {},
+  request?: Request,
+  clientAddress?: string,
 ) {
   const configuredUrl = environment.PUBLIC_URL?.trim();
-  if (!configuredUrl) return requestUrl.origin;
-  try {
-    const publicUrl = new URL(configuredUrl);
-    if (publicUrl.protocol !== "http:" && publicUrl.protocol !== "https:")
-      throw new Error("PUBLIC_URL must use http or https");
-    return publicUrl.origin;
-  } catch (error) {
-    // A malformed PUBLIC_URL must not turn every write request into a 500.
-    if (!publicOriginWarningShown) {
-      publicOriginWarningShown = true;
-      console.warn("[config] PUBLIC_URL 无效，已回退为请求 origin", error);
+  if (configuredUrl) {
+    try {
+      const publicUrl = new URL(configuredUrl);
+      if (publicUrl.protocol !== "http:" && publicUrl.protocol !== "https:")
+        throw new Error("PUBLIC_URL must use http or https");
+      return publicUrl.origin;
+    } catch (error) {
+      // A malformed PUBLIC_URL must not turn every write request into a 500.
+      if (!publicOriginWarningShown) {
+        publicOriginWarningShown = true;
+        console.warn("[config] PUBLIC_URL 无效，已回退为请求 origin", error);
+      }
     }
-    return requestUrl.origin;
   }
+  if (request && isTrustedProxyPeer(environment, clientAddress)) {
+    const forwardedProto = request.headers
+      .get("X-Forwarded-Proto")
+      ?.split(",")[0]
+      ?.trim()
+      .toLowerCase();
+    const protocol =
+      forwardedProto === "http" || forwardedProto === "https"
+        ? `${forwardedProto}:`
+        : requestUrl.protocol;
+    const forwardedHost = request.headers.get("X-Forwarded-Host")?.split(",")[0]?.trim();
+    const host = forwardedHost || requestUrl.host;
+    try {
+      return new URL(`${protocol}//${host}`).origin;
+    } catch {
+      return requestUrl.origin;
+    }
+  }
+  return requestUrl.origin;
 }
 
 export function json(payload: unknown, status = 200, headers: HeadersInit = {}) {
@@ -399,6 +426,71 @@ async function readJsonResultImpl<T>(
 export async function readJson<T>(request: Request, maxBytes: number): Promise<T | null> {
   const result = await readJsonResult<T>(request, maxBytes);
   return result.ok ? result.value : null;
+}
+
+export async function readOptionalJson<T>(
+  request: Request,
+  maxBytes: number,
+  tooLargeMessage = "请求体超过大小限制",
+): Promise<{ ok: true; value: T | null } | { ok: false; response: Response }> {
+  const result = await readJsonResult<T>(request, maxBytes);
+  if (!result.ok && result.reason === "too-large") {
+    return { ok: false, response: jsonError(413, "PAYLOAD_TOO_LARGE", tooLargeMessage) };
+  }
+  return { ok: true, value: result.ok ? result.value : null };
+}
+
+export function consumeFixedWindowRateLimit(
+  database: SqliteDatabase,
+  options: {
+    action: string;
+    key: string;
+    windowSeconds: number;
+    maxRequests: number;
+    timestamp?: number;
+  },
+): { retryAfter: number } | null {
+  const timestamp = options.timestamp ?? now();
+  return database
+    .transaction((): { retryAfter: number } | null => {
+      const row = first<{ points: number; window_started_at: number }>(
+        database,
+        "SELECT points, window_started_at FROM rate_limits WHERE action = ? AND key = ?",
+        options.action,
+        options.key,
+      );
+
+      if (!row || timestamp - row.window_started_at >= options.windowSeconds) {
+        database
+          .query(
+            `
+        INSERT INTO rate_limits (action, key, points, window_started_at, blocked_until, updated_at)
+        VALUES (?, ?, 1, ?, 0, ?)
+        ON CONFLICT(action, key) DO UPDATE SET
+          points = 1,
+          window_started_at = excluded.window_started_at,
+          blocked_until = 0,
+          updated_at = excluded.updated_at
+      `,
+          )
+          .run(options.action, options.key, timestamp, timestamp);
+        return null;
+      }
+
+      if (row.points >= options.maxRequests) {
+        return {
+          retryAfter: Math.max(1, row.window_started_at + options.windowSeconds - timestamp),
+        };
+      }
+
+      database
+        .query(
+          "UPDATE rate_limits SET points = points + 1, updated_at = ? WHERE action = ? AND key = ?",
+        )
+        .run(timestamp, options.action, options.key);
+      return null;
+    })
+    .immediate();
 }
 
 export function parseSearchTerms(query: string) {

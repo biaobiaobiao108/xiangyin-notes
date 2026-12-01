@@ -7,7 +7,7 @@ import {
   NOTE_LIST_SELECT,
   now,
   parseIndexedTags,
-  readJson,
+  readOptionalJson,
   toNote,
   type NoteRow,
   type RouteContext,
@@ -408,11 +408,13 @@ export async function handleKanbanRoute(
 
   // POST /api/kanban/cards
   if ((!id || id === "cards") && method === "POST") {
-    const body = await readJson<{
+    const bodyResult = await readOptionalJson<{
       noteId?: unknown;
       status?: KanbanStatus;
       sortOrder?: number;
     }>(request, 64 * 1024);
+    if (!bodyResult.ok) return bodyResult.response;
+    const body = bodyResult.value;
 
     const noteId = typeof body?.noteId === "string" ? body.noteId.trim() : "";
     if (!noteId) {
@@ -435,7 +437,13 @@ export async function handleKanbanRoute(
         );
         if (!note) return jsonError(404, "NOT_FOUND", "笔记不存在或已删除");
         const requestedOrder = body?.sortOrder;
-        const sortOrder = Number.isFinite(requestedOrder) ? requestedOrder : undefined;
+        if (
+          requestedOrder !== undefined &&
+          (typeof requestedOrder !== "number" || !Number.isFinite(requestedOrder))
+        ) {
+          return jsonError(400, "INVALID_ARGUMENT", "排序值无效");
+        }
+        const sortOrder = requestedOrder;
         const inserted = insertKanbanCard(database, user.id, noteId, status, sortOrder);
         const card = getKanbanCard(database, user.id, noteId);
         if (!card) return jsonError(404, "NOT_FOUND", "看板卡片不存在");
@@ -453,13 +461,15 @@ export async function handleKanbanRoute(
   // PATCH /api/kanban/cards/:noteId
   if (id === "cards" && subId && method === "PATCH") {
     const noteId = subId;
-    const body = await readJson<{
+    const bodyResult = await readOptionalJson<{
       status?: KanbanStatus;
       sortOrder?: number;
       expectedUpdatedAt?: unknown;
       beforeNoteId?: unknown;
       afterNoteId?: unknown;
     }>(request, 64 * 1024);
+    if (!bodyResult.ok) return bodyResult.response;
+    const body = bodyResult.value;
 
     const expected = body?.expectedUpdatedAt;
     if (typeof expected !== "number" || !Number.isSafeInteger(expected) || expected < 0) {
@@ -502,7 +512,9 @@ export async function handleKanbanRoute(
   // DELETE /api/kanban/cards/:noteId
   if (id === "cards" && subId && method === "DELETE") {
     const noteId = subId;
-    const body = await readJson<{ expectedUpdatedAt?: unknown }>(request, 1024);
+    const bodyResult = await readOptionalJson<{ expectedUpdatedAt?: unknown }>(request, 1024);
+    if (!bodyResult.ok) return bodyResult.response;
+    const body = bodyResult.value;
     if (!Number.isSafeInteger(body?.expectedUpdatedAt) || (body!.expectedUpdatedAt as number) < 0)
       return jsonError(400, "INVALID_ARGUMENT", "expectedUpdatedAt 必填且必须是非负整数");
     // Keep the last token so a stale removal cannot affect a re-added card.

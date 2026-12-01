@@ -324,7 +324,6 @@ export function useTrashActions(options: UseTrashActionsOptions) {
     if (!ids.length || pendingTrashCount > 0 || emptyingTrashRef.current) return;
     if (view === "trash") {
       requestConfirm({
-        eyebrow: "不可撤销",
         title: `彻底删除 ${ids.length} 篇笔记？`,
         description: "这些笔记会从数据库永久移除，回收站不再保留。",
         confirmLabel: "彻底删除",
@@ -393,7 +392,6 @@ export function useTrashActions(options: UseTrashActionsOptions) {
     const current = selectedRef.current;
     if (!current) return;
     requestConfirm({
-      eyebrow: "不可撤销",
       title: `彻底删除“${current.title.trim() || "未命名笔记"}”？`,
       description: "这篇笔记会从数据库中永久移除，回收站不再保留。",
       confirmLabel: "彻底删除",
@@ -455,7 +453,6 @@ export function useTrashActions(options: UseTrashActionsOptions) {
         );
       } else {
         requestConfirm({
-          eyebrow: "不可撤销",
           title: `彻底删除“${note.title.trim() || "未命名笔记"}”？`,
           description: "这篇笔记会从数据库中永久移除，回收站不再保留。",
           confirmLabel: "彻底删除",
@@ -526,7 +523,6 @@ export function useTrashActions(options: UseTrashActionsOptions) {
   const emptyTrash = useCallback(() => {
     if (!totalNotes || pendingTrashCount || emptyingTrashRef.current) return;
     requestConfirm({
-      eyebrow: "不可撤销",
       title: "清空回收站？",
       description: `将永久删除回收站中的全部笔记（当前共 ${totalNotes} 篇），包括列表尚未显示的笔记。删除后无法恢复。`,
       confirmLabel: "清空回收站",
