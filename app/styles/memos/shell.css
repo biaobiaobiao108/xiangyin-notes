@@ -35,6 +35,7 @@
 
 .memo-layout {
   display: grid;
+  flex: none;
   width: min(1020px, calc(100% - 64px));
   margin: 0 auto;
   min-height: 100%;
