@@ -131,7 +131,7 @@ export function useEditorImageUpload({
                 height,
               },
             };
-            if (!isCurrentUpload() || !uploadPosition.insert(image)) {
+            if (!isCurrentUpload() || uploadLockedRef.current || !uploadPosition.insert(image)) {
               onDeferImage(uploadContext.noteId, image);
             }
           } catch {

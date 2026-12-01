@@ -89,6 +89,18 @@ describe("asynchronous image insertion", () => {
     });
   });
 
+  test("does not insert a completed upload while the editor is locked", () => {
+    withEditor("first", (editor) => {
+      const upload = createImageUploadPosition(editor);
+      editor.setEditable(false);
+      expect(upload.insert(image("locked"))).toBe(false);
+      expect(editor.state.doc.textContent).toBe("first");
+      editor.setEditable(true);
+      expect(upload.insert(image("unlocked"))).toBe(true);
+      upload.dispose();
+    });
+  });
+
   test("invalidates pending uploads on document switches or reloads", () => {
     withEditor("first", (editor) => {
       const upload = createImageUploadPosition(editor);

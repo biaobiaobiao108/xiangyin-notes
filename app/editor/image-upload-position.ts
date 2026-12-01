@@ -41,7 +41,7 @@ export function createImageUploadPosition(editor: Editor) {
   );
   return {
     insert(content: JSONContent) {
-      if (editor.isDestroyed) return false;
+      if (editor.isDestroyed || !editor.isEditable) return false;
       const position = uploadPositionsKey.getState(editor.state)?.get(token);
       if (position === undefined) return false;
       return editor
