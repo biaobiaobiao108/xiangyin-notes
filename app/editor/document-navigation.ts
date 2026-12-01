@@ -15,13 +15,7 @@ type DocumentScrollTarget = Pick<HTMLElement, "scrollHeight" | "clientHeight" | 
   scrollTo(options: { top: number; behavior: ScrollBehavior }): void;
 };
 
-export function scrollElementWithinContainer(
-  container: HTMLElement | null,
-  element: HTMLElement | null,
-  behavior: ScrollBehavior = "smooth",
-) {
-  if (!container || !element || !container.contains(element)) return false;
-
+export function computeElementScrollTop(container: HTMLElement, element: HTMLElement) {
   const containerRect = container.getBoundingClientRect();
   const elementRect = element.getBoundingClientRect();
   const targetTop =
@@ -31,8 +25,18 @@ export function scrollElementWithinContainer(
     container.clientTop -
     (container.clientHeight - elementRect.height) / 2;
   const maxScrollTop = Math.max(0, container.scrollHeight - container.clientHeight);
+  return Math.min(Math.max(0, targetTop), maxScrollTop);
+}
+
+export function scrollElementWithinContainer(
+  container: HTMLElement | null,
+  element: HTMLElement | null,
+  behavior: ScrollBehavior = "smooth",
+) {
+  if (!container || !element || !container.contains(element)) return false;
+
   container.scrollTo({
-    top: Math.min(Math.max(0, targetTop), maxScrollTop),
+    top: computeElementScrollTop(container, element),
     behavior,
   });
   return true;

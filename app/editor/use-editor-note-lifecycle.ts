@@ -14,7 +14,7 @@ import type { Note } from "../../shared/types";
 import { api } from "../api";
 import { playEntranceAnimation } from "../animation";
 import { countEditorText, type EditorStats, type OutlineItem } from "../editor-metrics";
-import { scrollElementWithinContainer } from "./document-navigation";
+import { computeElementScrollTop } from "./document-navigation";
 import { replaceEditorMarkdown } from "./document-content";
 import { prepareMarkdownForEditor } from "./prepare-markdown";
 import { findTaskPosition, taskNavigationPluginKey } from "./task-navigation";
@@ -419,11 +419,54 @@ export function useEditorNoteLifecycle({
     let initialScrollDone = false;
     let trackingLayoutShift = true;
     let lastDocHeight = editorDom.getBoundingClientRect().height;
-    const scrollToTask = (behavior: ScrollBehavior) => {
-      if (editor.isDestroyed) return;
+    let scrollAnimFrame = 0;
+    const cancelScrollAnim = () => {
+      if (scrollAnimFrame) {
+        cancelAnimationFrame(scrollAnimFrame);
+        scrollAnimFrame = 0;
+      }
+    };
+    const animateToTask = () => {
+      if (editor.isDestroyed || !scrollContainer) return;
       const node = editor.view.nodeDOM(position);
-      if (!(node instanceof HTMLElement)) return;
-      scrollElementWithinContainer(scrollContainer, node, behavior);
+      if (!(node instanceof HTMLElement) || !scrollContainer.contains(node)) return;
+      const initialTarget = computeElementScrollTop(scrollContainer, node);
+      const startTop = scrollContainer.scrollTop;
+      const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (prefersReducedMotion || Math.abs(initialTarget - startTop) < 2) {
+        cancelScrollAnim();
+        scrollContainer.scrollTop = initialTarget;
+        return;
+      }
+      if (scrollAnimFrame) return;
+      const duration = Math.min(
+        240,
+        Math.max(160, Math.round(Math.abs(initialTarget - startTop) * 0.08 + 140)),
+      );
+      const startTime = performance.now();
+      const easeOutQuart = (t: number) => 1 - Math.pow(1 - t, 4);
+      const step = (now: number) => {
+        if (editor.isDestroyed) {
+          scrollAnimFrame = 0;
+          return;
+        }
+        const currentNode = editor.view.nodeDOM(position);
+        if (!(currentNode instanceof HTMLElement) || !scrollContainer.contains(currentNode)) {
+          scrollAnimFrame = 0;
+          return;
+        }
+        const targetTop = computeElementScrollTop(scrollContainer, currentNode);
+        const progress = Math.min(1, (now - startTime) / duration);
+        const eased = easeOutQuart(progress);
+        scrollContainer.scrollTop = Math.round(startTop + (targetTop - startTop) * eased);
+        if (progress < 1) {
+          scrollAnimFrame = requestAnimationFrame(step);
+        } else {
+          scrollContainer.scrollTop = targetTop;
+          scrollAnimFrame = 0;
+        }
+      };
+      scrollAnimFrame = requestAnimationFrame(step);
     };
     let resizeObserver: ResizeObserver | null = null;
     const stopLayoutTracking = () => {
@@ -431,28 +474,29 @@ export function useEditorNoteLifecycle({
       trackingLayoutShift = false;
       resizeObserver?.disconnect();
     };
+    const handleUserScrollInput = () => {
+      cancelScrollAnim();
+      stopLayoutTracking();
+    };
     if (scrollContainer && typeof ResizeObserver !== "undefined") {
       resizeObserver = new ResizeObserver(() => {
         if (!trackingLayoutShift || !initialScrollDone || editor.isDestroyed) return;
         const nextHeight = editorDom.getBoundingClientRect().height;
         if (Math.abs(nextHeight - lastDocHeight) < 1) return;
         lastDocHeight = nextHeight;
-        scrollToTask("auto");
+        animateToTask();
       });
       resizeObserver.observe(editorDom);
-      scrollContainer.addEventListener("wheel", stopLayoutTracking, { passive: true });
-      scrollContainer.addEventListener("touchstart", stopLayoutTracking, { passive: true });
-      scrollContainer.addEventListener("pointerdown", stopLayoutTracking, { passive: true });
+      scrollContainer.addEventListener("wheel", handleUserScrollInput, { passive: true });
+      scrollContainer.addEventListener("touchstart", handleUserScrollInput, { passive: true });
+      scrollContainer.addEventListener("pointerdown", handleUserScrollInput, { passive: true });
     }
     const settleTimer = window.setTimeout(stopLayoutTracking, 2000);
     const frame = requestAnimationFrame(() => {
       if (editor.isDestroyed) return;
       lastDocHeight = editorDom.getBoundingClientRect().height;
       initialScrollDone = true;
-      const behavior: ScrollBehavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches
-        ? "auto"
-        : "smooth";
-      scrollToTask(behavior);
+      animateToTask();
     });
     const clearHighlight = () => {
       if (!editor.isDestroyed)
@@ -468,10 +512,11 @@ export function useEditorNoteLifecycle({
     }, 3900);
     return () => {
       cancelAnimationFrame(frame);
+      cancelScrollAnim();
       stopLayoutTracking();
-      scrollContainer?.removeEventListener("wheel", stopLayoutTracking);
-      scrollContainer?.removeEventListener("touchstart", stopLayoutTracking);
-      scrollContainer?.removeEventListener("pointerdown", stopLayoutTracking);
+      scrollContainer?.removeEventListener("wheel", handleUserScrollInput);
+      scrollContainer?.removeEventListener("touchstart", handleUserScrollInput);
+      scrollContainer?.removeEventListener("pointerdown", handleUserScrollInput);
       window.clearTimeout(settleTimer);
       window.clearTimeout(fadeTimer);
       window.clearTimeout(clearTimer);
