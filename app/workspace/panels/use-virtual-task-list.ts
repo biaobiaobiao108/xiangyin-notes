@@ -9,90 +9,31 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type RefObject,
 } from "react";
-import type { TaskSummary } from "../../../shared/types";
 import { stickyGroupOffset } from "./group-layout";
+import {
+  buildVisibleVirtualRows,
+  getCachedVirtualRowStyle,
+  getOrCreateVirtualRefCallback,
+  pruneRetainedVirtualRows,
+} from "../virtual-note-list-layout";
+import {
+  VIRTUALIZE_TASKS_AFTER,
+  VIRTUAL_TASK_OVERSCAN_PX,
+  createTaskRowsResizeObserver,
+  indexAtTaskOffset,
+  observeTaskListContainer,
+  offsetsForTaskRows,
+  resolveTaskTabFocusStep,
+  type TaskVirtualRow,
+} from "./virtual-task-list-layout";
 
-const VIRTUALIZE_AFTER = 140;
-const ESTIMATED_TASK_HEIGHT = 52;
-const OVERSCAN_PX = 640;
-
-export type TaskVirtualRow = {
-  id: string;
-  groupId: string;
-  kind: "group" | "task";
-  firstGroup?: boolean;
-  task: TaskSummary;
-};
-
-export function taskGroupRowId(groupId: string) {
-  return `group:${groupId}`;
-}
-
-export function taskRowId(task: TaskSummary) {
-  return `task:${task.noteId}:${task.ordinal}`;
-}
-
-export function flattenTaskGroups(groups: readonly (readonly TaskSummary[])[]) {
-  const rows: TaskVirtualRow[] = [];
-  for (const group of groups) {
-    const firstTask = group[0];
-    if (!firstTask) continue;
-    const groupId = firstTask.noteId;
-    rows.push({
-      id: taskGroupRowId(groupId),
-      groupId,
-      kind: "group",
-      firstGroup: rows.length === 0,
-      task: firstTask,
-    });
-    for (const task of group) rows.push({ id: taskRowId(task), groupId, kind: "task", task });
-  }
-  return rows;
-}
-
-export function taskGroupRowIds(groups: readonly (readonly TaskSummary[])[]) {
-  const ids = new Set<string>();
-  for (const group of groups) {
-    const firstTask = group[0];
-    if (!firstTask) continue;
-    ids.add(taskGroupRowId(firstTask.noteId));
-    for (const task of group) ids.add(taskRowId(task));
-  }
-  return ids;
-}
-
-function estimatedHeight(row: TaskVirtualRow, groupHeaderHeight: number) {
-  if (row.kind === "group") return row.firstGroup ? 0 : groupHeaderHeight;
-  return ESTIMATED_TASK_HEIGHT;
-}
-
-function offsetsForRows(
-  rows: readonly TaskVirtualRow[],
-  heights: Map<string, number>,
-  groupHeaderHeight: number,
-) {
-  const offsets = new Array<number>(rows.length + 1);
-  offsets[0] = 0;
-  for (let index = 0; index < rows.length; index += 1) {
-    const row = rows[index]!;
-    offsets[index + 1] =
-      offsets[index]! +
-      (row.firstGroup ? 0 : (heights.get(row.id) ?? estimatedHeight(row, groupHeaderHeight)));
-  }
-  return offsets;
-}
-
-function indexAtOffset(offsets: readonly number[], offset: number) {
-  const count = offsets.length - 1;
-  let low = 0;
-  let high = count;
-  while (low < high) {
-    const middle = (low + high) >>> 1;
-    if (offsets[middle + 1]! <= offset) low = middle + 1;
-    else high = middle;
-  }
-  return Math.min(low, count);
-}
+export {
+  flattenTaskGroups,
+  taskGroupRowId,
+  taskGroupRowIds,
+  taskRowId,
+  type TaskVirtualRow,
+} from "./virtual-task-list-layout";
 
 type Viewport = { top: number; height: number };
 type PendingFocus = { rowId: string; tabIndex: number };
@@ -121,15 +62,13 @@ export function useVirtualTaskList(
   indexByIdRef.current = indexById;
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
-  const offsets = useMemo(() => {
-    // Measurements live in a mutable ref; the revision deliberately invalidates this layout.
+  const layoutOffsets = useMemo(() => {
     void measurementRevision;
-    return offsetsForRows(rows, heightsRef.current, groupHeaderHeight);
+    return offsetsForTaskRows(rows, heightsRef.current, groupHeaderHeight);
   }, [groupHeaderHeight, measurementRevision, rows]);
-  const layoutOffsets = offsets;
-  const offsetsRef = useRef<readonly number[]>(offsets);
+  const offsetsRef = useRef<readonly number[]>(layoutOffsets);
   offsetsRef.current = layoutOffsets;
-  const isVirtualized = taskCount > VIRTUALIZE_AFTER && typeof ResizeObserver !== "undefined";
+  const isVirtualized = taskCount > VIRTUALIZE_TASKS_AFTER && typeof ResizeObserver !== "undefined";
 
   useLayoutEffect(() => {
     if (scopeRef.current === scope) return;
@@ -146,114 +85,43 @@ export function useVirtualTaskList(
   }, [scope, scrollRef]);
 
   useLayoutEffect(() => {
-    for (const rowId of heightsRef.current.keys()) {
-      if (!retainedRowIds.has(rowId)) heightsRef.current.delete(rowId);
-    }
-    for (const rowId of rowRefCallbacksRef.current.keys()) {
-      if (retainedRowIds.has(rowId)) continue;
-      const element = rowElementsRef.current.get(rowId);
-      if (element) observerRef.current?.unobserve(element);
-      rowElementsRef.current.delete(rowId);
-      rowRefCallbacksRef.current.delete(rowId);
-    }
+    pruneRetainedVirtualRows(
+      retainedRowIds,
+      heightsRef.current,
+      rowRefCallbacksRef.current,
+      rowElementsRef.current,
+      observerRef.current,
+    );
   }, [retainedRowIds]);
 
   useLayoutEffect(() => {
     const container = scrollRef.current;
     if (!container || !isVirtualized) return;
-
-    let scrollFrame = 0;
-    let viewportHeight = container.clientHeight || 800;
-    const updateViewport = () => {
-      setViewport((current) => {
-        const next = {
-          top: container.scrollTop - contentInsetRef.current,
-          height: viewportHeight,
-        };
-        return current.top === next.top && current.height === next.height ? current : next;
-      });
-    };
-    const updateGeometry = () => {
-      const header = container.querySelector<HTMLElement>(".tasks-virtual-sticky-header");
-      const inset = header?.getBoundingClientRect().height ?? 0;
-      contentInsetRef.current = inset;
-      if (inset > 0) {
-        setGroupHeaderHeight((current) => (Math.abs(current - inset) < 0.5 ? current : inset));
-      }
-      viewportHeight = container.clientHeight || viewportHeight;
-      updateViewport();
-    };
-    const onScroll = () => {
-      if (scrollFrame) return;
-      scrollFrame = requestAnimationFrame(() => {
-        scrollFrame = 0;
-        updateViewport();
-      });
-    };
-    const resizeObserver =
-      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(updateGeometry);
-    resizeObserver?.observe(container);
-    const header = container.querySelector<HTMLElement>(".tasks-virtual-sticky-header");
-    if (header) resizeObserver?.observe(header);
-    container.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("resize", updateGeometry, { passive: true });
-    updateGeometry();
-
-    return () => {
-      if (scrollFrame) cancelAnimationFrame(scrollFrame);
-      container.removeEventListener("scroll", onScroll);
-      window.removeEventListener("resize", updateGeometry);
-      resizeObserver?.disconnect();
-    };
+    return observeTaskListContainer({
+      container,
+      contentInsetRef,
+      onViewport: (next) =>
+        setViewport((current) =>
+          current.top === next.top && current.height === next.height ? current : next,
+        ),
+      onGroupHeaderHeight: (inset) =>
+        setGroupHeaderHeight((current) => (Math.abs(current - inset) < 0.5 ? current : inset)),
+    });
   }, [isVirtualized, scrollRef]);
 
   useLayoutEffect(() => {
-    if (!isVirtualized) return;
     const container = scrollRef.current;
-    if (!container) return;
-
-    const observer = new ResizeObserver((entries) => {
-      const oldOffsets = offsetsRef.current;
-      const anchorIndex = indexAtOffset(
-        oldOffsets,
-        Math.max(0, container.scrollTop - contentInsetRef.current),
-      );
-      let anchorAdjustment = 0;
-      let changed = false;
-
-      for (const entry of entries) {
-        const element = entry.target as HTMLLIElement;
-        const rowId = element.dataset.taskRowId;
-        if (!rowId) continue;
-        const index = indexByIdRef.current.get(rowId);
-        if (index === undefined) continue;
-        const borderBox = entry.borderBoxSize as unknown as
-          ResizeObserverSize | readonly ResizeObserverSize[] | undefined;
-        const measuredHeight = borderBox
-          ? "blockSize" in borderBox
-            ? borderBox.blockSize
-            : borderBox[0]?.blockSize
-          : undefined;
-        const nextHeight = measuredHeight ?? element.getBoundingClientRect().height;
-        if (!Number.isFinite(nextHeight) || nextHeight <= 0) continue;
-        const row = rowsRef.current[index]!;
-        const previousHeight =
-          heightsRef.current.get(rowId) ?? estimatedHeight(row, groupHeaderHeight);
-        if (Math.abs(previousHeight - nextHeight) < 0.75) continue;
-        heightsRef.current.set(rowId, nextHeight);
-        if (index < anchorIndex) anchorAdjustment += nextHeight - previousHeight;
-        changed = true;
-      }
-
-      if (!changed) return;
-      if (anchorAdjustment !== 0) {
-        container.scrollTop += anchorAdjustment;
-        setViewport((current) => ({
-          ...current,
-          top: container.scrollTop - contentInsetRef.current,
-        }));
-      }
-      setMeasurementRevision((revision) => revision + 1);
+    if (!isVirtualized || !container) return;
+    const observer = createTaskRowsResizeObserver({
+      container,
+      contentInsetRef,
+      offsetsRef,
+      indexByIdRef,
+      rowsRef,
+      heightsRef,
+      groupHeaderHeight,
+      onAdjustedViewportTop: (top) => setViewport((current) => ({ ...current, top })),
+      onMeasured: () => setMeasurementRevision((revision) => revision + 1),
     });
     observerRef.current = observer;
     for (const element of rowElementsRef.current.values()) observer.observe(element);
@@ -264,67 +132,49 @@ export function useVirtualTaskList(
   }, [groupHeaderHeight, isVirtualized, scope, scrollRef]);
 
   const startIndex = isVirtualized
-    ? indexAtOffset(layoutOffsets, Math.max(0, viewport.top - OVERSCAN_PX))
+    ? indexAtTaskOffset(layoutOffsets, Math.max(0, viewport.top - VIRTUAL_TASK_OVERSCAN_PX))
     : 0;
   const endIndex = isVirtualized
     ? Math.min(
         rows.length,
-        indexAtOffset(layoutOffsets, viewport.top + viewport.height + OVERSCAN_PX) + 1,
+        indexAtTaskOffset(
+          layoutOffsets,
+          viewport.top + viewport.height + VIRTUAL_TASK_OVERSCAN_PX,
+        ) + 1,
       )
     : rows.length;
-  const visibleRows = useMemo(() => {
-    const indices = new Set<number>();
-    for (let index = startIndex; index < endIndex; index += 1) indices.add(index);
-    const pinnedIndex = pinnedRowId ? indexById.get(pinnedRowId) : undefined;
-    if (pinnedIndex !== undefined) indices.add(pinnedIndex);
-    return [...indices]
-      .sort((left, right) => left - right)
-      .flatMap((index) => {
-        const row = rows[index];
-        return row ? [{ row, index, top: layoutOffsets[index]! }] : [];
-      });
-  }, [layoutOffsets, endIndex, indexById, pinnedRowId, rows, startIndex]);
+  const visibleRows = useMemo(
+    () =>
+      buildVisibleVirtualRows(
+        rows,
+        startIndex,
+        endIndex,
+        pinnedRowId ? indexById.get(pinnedRowId) : undefined,
+        layoutOffsets,
+      ),
+    [layoutOffsets, endIndex, indexById, pinnedRowId, rows, startIndex],
+  );
   const topVisibleIndex = rows.length
-    ? Math.min(indexAtOffset(layoutOffsets, viewport.top), rows.length - 1)
+    ? Math.min(indexAtTaskOffset(layoutOffsets, viewport.top), rows.length - 1)
     : -1;
   const nextGroupTop = visibleRows.find(
     ({ row, index }) => index > topVisibleIndex && row.kind === "group",
   )?.top;
 
-  const getRowRef = useCallback((rowId: string) => {
-    let callback = rowRefCallbacksRef.current.get(rowId);
-    if (!callback) {
-      callback = (element) => {
-        const previous = rowElementsRef.current.get(rowId);
-        if (previous && previous !== element) observerRef.current?.unobserve(previous);
-        if (!element) {
-          rowElementsRef.current.delete(rowId);
-          return;
-        }
-        rowElementsRef.current.set(rowId, element);
-        observerRef.current?.observe(element);
-      };
-      rowRefCallbacksRef.current.set(rowId, callback);
-    }
-    return callback;
-  }, []);
+  const getRowRef = useCallback(
+    (rowId: string) =>
+      getOrCreateVirtualRefCallback(
+        rowId,
+        rowRefCallbacksRef.current,
+        rowElementsRef.current,
+        observerRef,
+      ),
+    [],
+  );
 
   const rowStyle = useCallback(
-    (top: number, inset = 12) => {
-      if (!isVirtualized) return undefined;
-      const key = `${inset}:${top}`;
-      const cached = rowStylesRef.current.get(key);
-      if (cached) return cached;
-      const style = {
-        position: "absolute",
-        insetInline: inset,
-        top: 0,
-        transform: `translateY(${top}px)`,
-      } as CSSProperties;
-      if (rowStylesRef.current.size > 512) rowStylesRef.current.clear();
-      rowStylesRef.current.set(key, style);
-      return style;
-    },
+    (top: number, inset = 12) =>
+      isVirtualized ? getCachedVirtualRowStyle(rowStylesRef.current, top, inset) : undefined,
     [isVirtualized],
   );
 
@@ -359,46 +209,26 @@ export function useVirtualTaskList(
         !isVirtualized ||
         event.key !== "Tab" ||
         event.nativeEvent.isComposing ||
-        event.nativeEvent.keyCode === 229
+        event.nativeEvent.keyCode === 229 ||
+        !(event.target instanceof HTMLElement)
       )
         return;
-      const target = event.target;
-      if (!(target instanceof HTMLElement)) return;
-      const rowId = target.closest<HTMLElement>("[data-task-row-id]")?.dataset.taskRowId;
-      const currentIndex = rowId ? indexByIdRef.current.get(rowId) : undefined;
-      const currentRow = currentIndex === undefined ? undefined : rows[currentIndex];
-      if (!rowId || currentIndex === undefined || currentRow?.kind !== "task") return;
-      const currentTabIndex = Number(
-        target.closest<HTMLElement>("[data-task-tab-index]")?.dataset.taskTabIndex,
-      );
-      if (!Number.isInteger(currentTabIndex)) return;
-      if ((!event.shiftKey && currentTabIndex === 0) || (event.shiftKey && currentTabIndex === 1))
-        return;
-
-      const direction = event.shiftKey ? -1 : 1;
-      let nextIndex = currentIndex + direction;
-      while (nextIndex >= 0 && nextIndex < rows.length && rows[nextIndex]!.kind !== "task")
-        nextIndex += direction;
-      if (nextIndex < 0 || nextIndex >= rows.length) return;
-      const nextRow = rows[nextIndex]!;
-      const nextTabIndex = event.shiftKey ? 1 : 0;
       const container = scrollRef.current;
       if (!container) return;
-      const nextControl = container.querySelector<HTMLElement>(
-        `[data-task-row-id="${CSS.escape(nextRow.id)}"] [data-task-tab-index="${nextTabIndex}"]`,
-      );
-      if (nextControl) return;
-
+      const step = resolveTaskTabFocusStep({
+        rows,
+        indexById: indexByIdRef.current,
+        target: event.target,
+        shiftKey: event.shiftKey,
+        offsets: layoutOffsets,
+        container,
+      });
+      if (!step) return;
       event.preventDefault();
-      pendingFocusRef.current = { rowId: nextRow.id, tabIndex: nextTabIndex };
-      setPinnedRowId(nextRow.id);
-      const nextTop = layoutOffsets[nextIndex]!;
-      const nextHeight = layoutOffsets[nextIndex + 1]! - nextTop;
-      const targetTop = event.shiftKey
-        ? Math.max(0, nextTop - container.clientHeight + nextHeight + 80)
-        : Math.max(0, nextTop - 80);
-      container.scrollTop = targetTop + contentInsetRef.current;
-      setViewport({ top: targetTop, height: container.clientHeight || viewport.height });
+      pendingFocusRef.current = { rowId: step.rowId, tabIndex: step.tabIndex };
+      setPinnedRowId(step.rowId);
+      container.scrollTop = step.targetTop + contentInsetRef.current;
+      setViewport({ top: step.targetTop, height: container.clientHeight || viewport.height });
     },
     [isVirtualized, layoutOffsets, rows, scrollRef, viewport.height],
   );

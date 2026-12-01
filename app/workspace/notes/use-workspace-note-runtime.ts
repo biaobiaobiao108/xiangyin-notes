@@ -1,225 +1,132 @@
-import type { MutableRefObject } from "react";
-import type { NavigateFunction } from "react-router";
 import type { Note, NoteSummary, NoteView } from "../../../shared/types";
 import { noteMetadataSnapshot, toNoteSummary } from "../helpers";
-import type { useWorkspaceCollectionState } from "./use-workspace-collection-state";
-import type { useWorkspaceDialogs } from "../use-workspace-dialogs";
-import type { useWorkspaceEditorState } from "../use-workspace-editor-state";
 import { useWorkspaceListChanges } from "./use-workspace-list-changes";
 import { useWorkspaceNoteCreation } from "./use-workspace-note-creation";
 import { useWorkspaceNoteChange } from "./use-workspace-note-change";
 import { useWorkspaceNoteList } from "./use-workspace-note-list";
 import { useWorkspaceNoteSync } from "./use-workspace-note-sync";
-import type { useWorkspaceNotebookData } from "../use-workspace-notebook-data";
-import type { useNotices } from "../use-notices";
-import type { useWorkspacePersistence } from "../drafts/use-workspace-persistence";
-import type { useWorkspaceSplitState } from "../split/use-workspace-split-state";
-import type { useMobileNavigation } from "../use-mobile-navigation";
 import { useSelectedNoteLoader } from "./use-selected-note-loader";
+import {
+  buildNoteRuntimeSyncOptions,
+  type UseWorkspaceNoteRuntimeOptions,
+} from "./note-runtime-builders";
 
 const EMPTY_NOTE_LIST: NoteSummary[] = [];
 
-type Options = {
-  userId: string | null;
-  ready: boolean;
-  initialLinkedNoteId: string | null;
-  pendingLinkedNoteRef: MutableRefObject<string | null>;
-  navigate: NavigateFunction;
-  collection: ReturnType<typeof useWorkspaceCollectionState>;
-  editorState: ReturnType<typeof useWorkspaceEditorState>;
-  splitState: ReturnType<typeof useWorkspaceSplitState>;
-  notebookData: ReturnType<typeof useWorkspaceNotebookData>;
-  notices: ReturnType<typeof useNotices>;
-  mobile: ReturnType<typeof useMobileNavigation>;
-  persistence: ReturnType<typeof useWorkspacePersistence>;
-  dialogs: ReturnType<typeof useWorkspaceDialogs>;
-  setMemosOpen: (value: boolean) => void;
-  setCardEditingNoteId: React.Dispatch<React.SetStateAction<string | null>>;
-  flushEditorDraftRef: MutableRefObject<() => void>;
-  searchOriginRef: MutableRefObject<{ view: NoteView; notebookId?: string } | null>;
-};
-
 /** Owns note loading, list projection, draft persistence and remote reconciliation. */
-export function useWorkspaceNoteRuntime({
-  userId,
-  ready,
-  initialLinkedNoteId,
-  pendingLinkedNoteRef,
-  navigate,
-  collection,
-  editorState,
-  splitState,
-  notebookData,
-  notices,
-  mobile,
-  persistence,
-  dialogs,
-  setMemosOpen,
-  setCardEditingNoteId,
-  flushEditorDraftRef,
-  searchOriginRef,
-}: Options) {
+export function useWorkspaceNoteRuntime(options: UseWorkspaceNoteRuntimeOptions) {
   const {
-    view,
-    setView,
-    notebookId,
-    setNotebookId,
-    setQuery,
-    deferredQuery,
-    notes,
-    notesRef,
-    replaceList,
-    totalNotes,
-    setTotalNotes,
-    hasMoreNotes,
-    setHasMoreNotes,
-    notesReloadToken,
-    listTransitionToken,
-    playListTransition,
-    playPendingListTransition,
-    nextNotesCursorRef,
-    trashOperationsRef,
-    listScope,
-    listScopeRef,
-    clearNoteSelection,
-    pruneNoteSelectionTo,
-  } = collection;
-  const {
-    selectedId,
-    setSelectedId,
-    selectedIdRef,
-    setSelectedNote,
-    selectedRef,
-    activeNoteIdRef,
-    noteLoadRequestRef,
-    noteAbortRef,
-    noteOpeningRef,
-    setIsNoteLoading,
-    setNoteReloadToken,
-    setEditorFocusNoteId,
-    selectNote,
-  } = editorState;
-  const { openMobileNote } = mobile;
-  const { notifyError, notifyWarning } = notices;
-  const { notebooks, refreshNotebooks } = notebookData;
-  const {
-    splitNoteIdRef,
-    closeSplitRef,
-    setSplitSelectedNote,
-    splitSelectedRef,
-    splitNoteOpeningRef,
-    setSplitSaveState,
-    setSplitNoteReloadToken,
-    splitLoadRequestRef,
-    splitAbortRef,
-    splitMarkdownDirtyNoteRef,
-  } = splitState;
+    userId,
+    ready,
+    pendingLinkedNoteRef,
+    navigate,
+    collection,
+    editorState,
+    splitState,
+    notebookData,
+    notices,
+    mobile,
+    persistence,
+    setMemosOpen,
+    setCardEditingNoteId,
+    flushEditorDraftRef,
+    searchOriginRef,
+  } = options;
   const { editorDrafts, saveQueue, persistRef, isMissingDraft } = persistence;
-  const { editorMarkdownDirtyNoteRef, flushActiveEditorDraft } = editorDrafts;
-  const {
-    setSaveState,
-    pendingSavesRef,
-    failedSavesRef,
-    missingDraftNotes,
-    persist,
-    markNoteMissing,
-    clearPendingForNote,
-  } = saveQueue;
 
   const noteList = useWorkspaceNoteList({
     userId,
-    view,
-    notebookId,
-    deferredQuery,
-    listScope,
-    notebooks,
-    notesReloadToken,
+    view: collection.view,
+    notebookId: collection.notebookId,
+    deferredQuery: collection.deferredQuery,
+    listScope: collection.listScope,
+    notebooks: notebookData.notebooks,
+    notesReloadToken: collection.notesReloadToken,
     pendingTrashCount: collection.pendingTrashCount,
     emptyingTrash: collection.emptyingTrash,
     pendingLinkedNoteRef,
-    nextNotesCursorRef,
-    trashOperationsRef,
-    selectedRef,
-    selectedIdRef,
+    nextNotesCursorRef: collection.nextNotesCursorRef,
+    trashOperationsRef: collection.trashOperationsRef,
+    selectedRef: editorState.selectedRef,
+    selectedIdRef: editorState.selectedIdRef,
     isMissingDraft,
-    missingDraftNotes,
-    notesRef,
-    setHasMoreNotes,
-    setTotalNotes,
-    setSelectedId,
-    replaceList,
-    pruneNoteSelectionTo,
-    playPendingListTransition,
-    notifyError,
+    missingDraftNotes: saveQueue.missingDraftNotes,
+    notesRef: collection.notesRef,
+    setHasMoreNotes: collection.setHasMoreNotes,
+    setTotalNotes: collection.setTotalNotes,
+    setSelectedId: editorState.setSelectedId,
+    replaceList: collection.replaceList,
+    pruneNoteSelectionTo: collection.pruneNoteSelectionTo,
+    playPendingListTransition: collection.playPendingListTransition,
+    notifyError: notices.notifyError,
     navigate,
   });
 
   const listStatus: "loading" | "ready" | "error" =
-    deferredQuery !== collection.query
+    collection.deferredQuery !== collection.query
       ? "loading"
-      : noteList.loadedScope === listScope
+      : noteList.loadedScope === collection.listScope
         ? "ready"
-        : noteList.failedScope === listScope
+        : noteList.failedScope === collection.listScope
           ? "error"
           : "loading";
-  const visibleNotes = listStatus === "ready" ? notes : EMPTY_NOTE_LIST;
+  const visibleNotes = listStatus === "ready" ? collection.notes : EMPTY_NOTE_LIST;
 
   const listChanges = useWorkspaceListChanges({
-    notesRef,
-    replaceList,
-    setTotalNotes,
-    activeNoteIdRef,
-    selectNote,
+    notesRef: collection.notesRef,
+    replaceList: collection.replaceList,
+    setTotalNotes: collection.setTotalNotes,
+    activeNoteIdRef: editorState.activeNoteIdRef,
+    selectNote: editorState.selectNote,
     setCardEditingNoteId,
-    splitNoteIdRef,
-    closeSplitRef,
-    listScopeRef,
-    listScope,
-    nextNotesCursorRef,
+    splitNoteIdRef: splitState.splitNoteIdRef,
+    closeSplitRef: splitState.closeSplitRef,
+    listScopeRef: collection.listScopeRef,
+    listScope: collection.listScope,
+    nextNotesCursorRef: collection.nextNotesCursorRef,
     updatedPageBoundaryRef: noteList.updatedPageBoundaryRef,
-    notebooks,
-    view,
-    deferredQuery,
-    notebookId,
-    clearNoteSelection,
+    notebooks: notebookData.notebooks,
+    view: collection.view,
+    deferredQuery: collection.deferredQuery,
+    notebookId: collection.notebookId,
+    clearNoteSelection: collection.clearNoteSelection,
   });
-  const { removeFromList } = listChanges;
 
   useSelectedNoteLoader({
     userId,
     ready,
-    selectedId,
-    selectedRef,
-    activeNoteIdRef,
-    noteLoadRequestRef,
-    noteAbortRef,
-    noteOpeningRef,
-    pendingSavesRef,
-    failedSavesRef,
-    editorMarkdownDirtyNoteRef,
-    markNoteMissing,
-    trashOperationsRef,
+    selectedId: editorState.selectedId,
+    selectedRef: editorState.selectedRef,
+    activeNoteIdRef: editorState.activeNoteIdRef,
+    noteLoadRequestRef: editorState.noteLoadRequestRef,
+    noteAbortRef: editorState.noteAbortRef,
+    noteOpeningRef: editorState.noteOpeningRef,
+    pendingSavesRef: saveQueue.pendingSavesRef,
+    failedSavesRef: saveQueue.failedSavesRef,
+    editorMarkdownDirtyNoteRef: editorDrafts.editorMarkdownDirtyNoteRef,
+    markNoteMissing: saveQueue.markNoteMissing,
+    trashOperationsRef: collection.trashOperationsRef,
     persistRef,
     flushEditorDraftRef,
-    setEditorFocusNoteId,
-    setIsNoteLoading,
-    setNoteReloadToken,
-    setSaveState,
-    setSelectedNote,
-    setSelectedId,
+    setEditorFocusNoteId: editorState.setEditorFocusNoteId,
+    setIsNoteLoading: editorState.setIsNoteLoading,
+    setNoteReloadToken: editorState.setNoteReloadToken,
+    setSaveState: saveQueue.setSaveState,
+    setSelectedNote: editorState.setSelectedNote,
+    setSelectedId: editorState.setSelectedId,
     setCardEditingNoteId,
-    notifyWarning,
-    notifyError,
+    notifyWarning: notices.notifyWarning,
+    notifyError: notices.notifyError,
     navigate,
   });
 
   const onNoteChange = useWorkspaceNoteChange({
-    selectedRef,
-    notesRef,
-    trashOperationsRef,
-    replaceList,
-    setSelectedNote,
-    persist,
+    selectedRef: editorState.selectedRef,
+    notesRef: collection.notesRef,
+    trashOperationsRef: collection.trashOperationsRef,
+    replaceList: collection.replaceList,
+    setSelectedNote: editorState.setSelectedNote,
+    persist: saveQueue.persist,
   });
 
   const revealCreatedNote = (note: Note, target: { view: NoteView; notebookId?: string }) => {
@@ -228,97 +135,58 @@ export function useWorkspaceNoteRuntime({
     notebookData.invalidateNotebookRequests();
     noteList.invalidateAllNoteLists();
     searchOriginRef.current = null;
-    setView(target.view);
-    setNotebookId(target.notebookId);
-    setQuery("");
-    const alreadyInList = notesRef.current.some((currentNote) => currentNote.id === note.id);
-    replaceList([
+    collection.setView(target.view);
+    collection.setNotebookId(target.notebookId);
+    collection.setQuery("");
+    const alreadyInList = collection.notesRef.current.some(
+      (currentNote) => currentNote.id === note.id,
+    );
+    collection.replaceList([
       toNoteSummary(note),
-      ...notesRef.current.filter((currentNote) => currentNote.id !== note.id),
+      ...collection.notesRef.current.filter((currentNote) => currentNote.id !== note.id),
     ]);
-    if (!alreadyInList) setTotalNotes((value) => value + 1);
-    playListTransition();
-    setSelectedNote(noteMetadataSnapshot(note));
-    setIsNoteLoading(false);
-    selectedRef.current = note;
-    activeNoteIdRef.current = note.id;
-    clearPendingForNote(note.id);
-    setEditorFocusNoteId(note.id);
-    setSelectedId(note.id);
+    if (!alreadyInList) collection.setTotalNotes((value) => value + 1);
+    collection.playListTransition();
+    editorState.setSelectedNote(noteMetadataSnapshot(note));
+    editorState.setIsNoteLoading(false);
+    editorState.selectedRef.current = note;
+    editorState.activeNoteIdRef.current = note.id;
+    saveQueue.clearPendingForNote(note.id);
+    editorState.setEditorFocusNoteId(note.id);
+    editorState.setSelectedId(note.id);
     setCardEditingNoteId(note.id);
-    openMobileNote({ ...target, query: "", noteId: note.id, searchOrigin: null });
+    mobile.openMobileNote({ ...target, query: "", noteId: note.id, searchOrigin: null });
   };
 
-  const noteSync = useWorkspaceNoteSync({
-    userId,
-    ready,
-    initialLinkedNoteId,
-    pendingLinkedNoteRef,
-    selectedRef,
-    activeNoteIdRef,
-    noteAbortRef,
-    noteOpeningRef,
-    noteLoadRequestRef,
-    splitSelectedRef,
-    splitNoteIdRef,
-    splitAbortRef,
-    splitNoteOpeningRef,
-    splitLoadRequestRef,
-    pendingSavesRef,
-    failedSavesRef,
-    editorMarkdownDirtyNoteRef,
-    splitMarkdownDirtyNoteRef,
-    notesRef,
-    replaceList,
-    setSelectedNote,
-    setSplitSelectedNote,
-    setNoteReloadToken,
-    setSplitNoteReloadToken,
-    setSaveState,
-    setSplitSaveState,
-    setIsNoteLoading,
-    setView,
-    setNotebookId,
-    setQuery,
-    setCardEditingNoteId,
-    selectNote,
-    openMobileNote,
-    closeSplitRef,
-    markNoteMissing,
-    clearPendingForNote,
-    removeFromList,
-    invalidateCollections: notebookData.invalidateNotebookRequests,
-    reloadNotes: noteList.reloadNotes,
-    requestConfirm: dialogs.requestConfirm,
-    notifyWarning,
-    notifyError,
+  const noteSync = useWorkspaceNoteSync(
+    buildNoteRuntimeSyncOptions(options, noteList, listChanges.removeFromList),
+  );
+
+  const noteCreation = useWorkspaceNoteCreation({
+    view: collection.view,
+    notebookId: collection.notebookId,
+    notebooks: notebookData.notebooks,
+    revealCreatedNote,
+    flushEditorDraft: editorDrafts.flushActiveEditorDraft,
+    refreshNotebooks: notebookData.refreshNotebooks,
+    notifyError: notices.notifyError,
     navigate,
   });
 
-  const noteCreation = useWorkspaceNoteCreation({
-    view,
-    notebookId,
-    notebooks,
-    revealCreatedNote,
-    flushEditorDraft: flushActiveEditorDraft,
-    refreshNotebooks,
-    notifyError,
-    navigate,
-  });
   return {
     noteList: {
       visibleNotes,
       status: listStatus,
-      total: totalNotes,
-      hasMore: hasMoreNotes,
+      total: collection.totalNotes,
+      hasMore: collection.hasMoreNotes,
       loadMore: noteList.loadMoreNotes,
       loadMoreError: noteList.loadMoreError,
       isLoadingMore: noteList.isLoadingMore,
       reload: noteList.reloadNotes,
       invalidateInactiveNoteLists: noteList.invalidateInactiveNoteLists,
       invalidateAllNoteLists: noteList.invalidateAllNoteLists,
-      scope: listScope,
-      transitionToken: listTransitionToken,
+      scope: collection.listScope,
+      transitionToken: collection.listTransitionToken,
     },
     listChanges,
     onNoteChange,

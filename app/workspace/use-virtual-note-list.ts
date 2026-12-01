@@ -9,71 +9,30 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type RefObject,
 } from "react";
-import type { NoteSummary } from "../../shared/types";
-import type { NoteGroup } from "./helpers";
 import { stickyGroupOffset } from "./panels/group-layout";
+import {
+  VIRTUALIZE_NOTES_AFTER,
+  buildVisibleVirtualRows,
+  computeNoteRowScrollTarget,
+  computeVirtualNoteWindowIndices,
+  createNoteRowsResizeObserver,
+  getCachedVirtualRowStyle,
+  getOrCreateVirtualRefCallback,
+  observeNoteListContainer,
+  offsetsForRows,
+  pruneRetainedVirtualRows,
+  resolveNoteTabFocusStep,
+  type VirtualNoteListRow,
+} from "./virtual-note-list-layout";
 
-const VIRTUALIZE_AFTER = 140;
-const ESTIMATED_ROW_HEIGHT = 120;
-const GROUP_HEADER_HEIGHT = 30;
-const OVERSCAN_PX = 720;
-
-export type VirtualNoteListRow =
-  | { id: string; kind: "note"; note: NoteSummary; groupId?: string }
-  | { id: string; kind: "group"; group: NoteGroup; firstGroup: boolean };
-
-export function noteGroupRowId(groupId: string) {
-  return `group-marker:${groupId}`;
-}
-
-export function flattenNoteGroups(groups: readonly NoteGroup[]) {
-  const rows: VirtualNoteListRow[] = [];
-  for (const group of groups) {
-    if (group.notes.length === 0) continue;
-    rows.push({
-      id: noteGroupRowId(group.id),
-      kind: "group",
-      group,
-      firstGroup: rows.length === 0,
-    });
-    for (const note of group.notes)
-      rows.push({ id: note.id, kind: "note", note, groupId: group.id });
-  }
-  return rows;
-}
+export {
+  flattenNoteGroups,
+  noteGroupRowId,
+  offsetsForRows,
+  type VirtualNoteListRow,
+} from "./virtual-note-list-layout";
 
 type Viewport = { top: number; height: number };
-
-function estimatedRowHeight(row: VirtualNoteListRow) {
-  if (row.kind === "group") return row.firstGroup ? 0 : GROUP_HEADER_HEIGHT;
-  return ESTIMATED_ROW_HEIGHT;
-}
-
-export function offsetsForRows(rows: readonly VirtualNoteListRow[], heights: Map<string, number>) {
-  const baseOffsets = new Array<number>(rows.length + 1);
-  baseOffsets[0] = 0;
-  for (let index = 0; index < rows.length; index += 1) {
-    const row = rows[index]!;
-    baseOffsets[index + 1] =
-      baseOffsets[index]! +
-      (row.kind === "group" && row.firstGroup
-        ? 0
-        : (heights.get(row.id) ?? estimatedRowHeight(row)));
-  }
-  return baseOffsets;
-}
-
-function indexAtOffset(offsets: readonly number[], offset: number) {
-  const count = offsets.length - 1;
-  let low = 0;
-  let high = count;
-  while (low < high) {
-    const middle = (low + high) >>> 1;
-    if (offsets[middle + 1]! <= offset) low = middle + 1;
-    else high = middle;
-  }
-  return Math.min(low, count);
-}
 
 export function useVirtualNoteList(
   rows: readonly VirtualNoteListRow[],
@@ -91,7 +50,7 @@ export function useVirtualNoteList(
   const observerRef = useRef<ResizeObserver | null>(null);
   const rowElementsRef = useRef(new Map<string, HTMLLIElement>());
   const rowRefCallbacksRef = useRef(new Map<string, (element: HTMLLIElement | null) => void>());
-  const rowStylesRef = useRef(new Map<number, CSSProperties>());
+  const rowStylesRef = useRef(new Map<string, CSSProperties>());
   const pendingFocusIdRef = useRef<string | null>(null);
   const contentInsetRef = useRef(0);
   const indexById = useMemo(() => new Map(rows.map((row, index) => [row.id, index])), [rows]);
@@ -99,15 +58,13 @@ export function useVirtualNoteList(
   indexByIdRef.current = indexById;
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
-  const offsets = useMemo(() => {
-    // Measurements live in a mutable ref; the revision deliberately invalidates this layout.
+  const layoutOffsets = useMemo(() => {
     void measurementRevision;
     return offsetsForRows(rows, heightsRef.current);
   }, [rows, measurementRevision]);
-  const layoutOffsets = offsets;
   const offsetsRef = useRef<readonly number[]>(layoutOffsets);
   offsetsRef.current = layoutOffsets;
-  const isVirtualized = virtualizationCount > VIRTUALIZE_AFTER;
+  const isVirtualized = virtualizationCount > VIRTUALIZE_NOTES_AFTER;
   const hasGroupRows = rows[0]?.kind === "group";
 
   useLayoutEffect(() => {
@@ -120,111 +77,40 @@ export function useVirtualNoteList(
     setMeasurementRevision((revision) => revision + 1);
   }, [scope, scrollElement]);
 
-  // 同一 scope 内删除或移出笔记后，及时裁掉已不存在的测量值与 ref 回调，避免长期滞留。
   useLayoutEffect(() => {
-    const rowsRef = rowElementsRef.current;
-    for (const noteId of heightsRef.current.keys()) {
-      if (!retainedRowIds.has(noteId)) heightsRef.current.delete(noteId);
-    }
-    for (const noteId of rowRefCallbacksRef.current.keys()) {
-      if (retainedRowIds.has(noteId)) continue;
-      const element = rowsRef.get(noteId);
-      if (element) observerRef.current?.unobserve(element);
-      rowsRef.delete(noteId);
-      rowRefCallbacksRef.current.delete(noteId);
-    }
+    pruneRetainedVirtualRows(
+      retainedRowIds,
+      heightsRef.current,
+      rowRefCallbacksRef.current,
+      rowElementsRef.current,
+      observerRef.current,
+    );
   }, [retainedRowIds]);
 
   useLayoutEffect(() => {
-    const container = scrollElement;
-    if (!container || !isVirtualized) return;
-
-    let scrollFrame = 0;
-    let viewportHeight = container.clientHeight || 800;
-    const updateViewport = () => {
-      setViewport((current) => {
-        const next = {
-          top: Math.max(0, container.scrollTop - contentInsetRef.current),
-          height: viewportHeight,
-        };
-        return current.top === next.top && current.height === next.height ? current : next;
-      });
-    };
-    const updateGeometry = () => {
-      contentInsetRef.current = Number.parseFloat(getComputedStyle(container).paddingTop) || 0;
-      const header = container.querySelector<HTMLElement>(
-        ".note-list-group-header.is-virtual-sticky",
-      );
-      const headerHeight = header?.getBoundingClientRect().height ?? 0;
-      setStickyHeaderHeight((current) =>
-        Math.abs(current - headerHeight) < 0.5 ? current : headerHeight,
-      );
-      viewportHeight = container.clientHeight || viewportHeight;
-      updateViewport();
-    };
-    const onScroll = () => {
-      if (scrollFrame) return;
-      scrollFrame = requestAnimationFrame(() => {
-        scrollFrame = 0;
-        updateViewport();
-      });
-    };
-    const resizeObserver =
-      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(updateGeometry);
-    resizeObserver?.observe(container);
-    const header = container.querySelector<HTMLElement>(
-      ".note-list-group-header.is-virtual-sticky",
-    );
-    if (header) resizeObserver?.observe(header);
-    container.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("resize", updateGeometry, { passive: true });
-    updateGeometry();
-
-    return () => {
-      if (scrollFrame) cancelAnimationFrame(scrollFrame);
-      container.removeEventListener("scroll", onScroll);
-      window.removeEventListener("resize", updateGeometry);
-      resizeObserver?.disconnect();
-    };
+    if (!scrollElement || !isVirtualized) return;
+    return observeNoteListContainer({
+      container: scrollElement,
+      contentInsetRef,
+      onViewport: (next) =>
+        setViewport((current) =>
+          current.top === next.top && current.height === next.height ? current : next,
+        ),
+      onStickyHeaderHeight: (height) =>
+        setStickyHeaderHeight((current) => (Math.abs(current - height) < 0.5 ? current : height)),
+    });
   }, [hasGroupRows, isVirtualized, scrollElement, scrollRef]);
 
   useLayoutEffect(() => {
     if (!scrollElement || !isVirtualized || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver((entries) => {
-      const container = scrollElement;
-      const oldOffsets = offsetsRef.current;
-      const anchorIndex = container
-        ? indexAtOffset(oldOffsets, Math.max(0, container.scrollTop - contentInsetRef.current))
-        : 0;
-      let anchorAdjustment = 0;
-      let changed = false;
-
-      for (const entry of entries) {
-        const element = entry.target as HTMLLIElement;
-        const noteId = element.dataset.noteId;
-        if (!noteId) continue;
-        const index = indexByIdRef.current.get(noteId);
-        if (index === undefined) continue;
-        const borderBox = entry.borderBoxSize as unknown as
-          ResizeObserverSize | readonly ResizeObserverSize[] | undefined;
-        const measuredHeight = borderBox
-          ? "blockSize" in borderBox
-            ? borderBox.blockSize
-            : borderBox[0]?.blockSize
-          : undefined;
-        const nextHeight = measuredHeight ?? element.getBoundingClientRect().height;
-        if (!Number.isFinite(nextHeight) || nextHeight <= 0) continue;
-        const previousHeight =
-          heightsRef.current.get(noteId) ?? estimatedRowHeight(rowsRef.current[index]!);
-        if (Math.abs(previousHeight - nextHeight) < 0.75) continue;
-        heightsRef.current.set(noteId, nextHeight);
-        if (index < anchorIndex) anchorAdjustment += nextHeight - previousHeight;
-        changed = true;
-      }
-
-      if (!changed) return;
-      if (container && anchorAdjustment !== 0) container.scrollTop += anchorAdjustment;
-      setMeasurementRevision((revision) => revision + 1);
+    const observer = createNoteRowsResizeObserver({
+      container: scrollElement,
+      contentInsetRef,
+      offsetsRef,
+      indexByIdRef,
+      rowsRef,
+      heightsRef,
+      onMeasured: () => setMeasurementRevision((revision) => revision + 1),
     });
     observerRef.current = observer;
     for (const element of rowElementsRef.current.values()) observer.observe(element);
@@ -234,69 +120,36 @@ export function useVirtualNoteList(
     };
   }, [isVirtualized, scrollElement, scrollRef]);
 
-  const startIndex = isVirtualized
-    ? indexAtOffset(layoutOffsets, Math.max(0, viewport.top - OVERSCAN_PX))
-    : 0;
-  const topVisibleIndex = rows.length
-    ? Math.min(indexAtOffset(layoutOffsets, viewport.top - stickyHeaderHeight), rows.length - 1)
-    : -1;
-  const endIndex = isVirtualized
-    ? Math.min(
-        rows.length,
-        indexAtOffset(layoutOffsets, viewport.top + viewport.height + OVERSCAN_PX) + 1,
-      )
-    : rows.length;
-  const visibleRows = useMemo(() => {
-    const indices = new Set<number>();
-    for (let index = startIndex; index < endIndex; index += 1) indices.add(index);
-    if (pinnedIndex !== null && pinnedIndex >= 0 && pinnedIndex < rows.length)
-      indices.add(pinnedIndex);
-    const result: Array<{ row: VirtualNoteListRow; index: number; top: number }> = [];
-    for (const index of [...indices].sort((left, right) => left - right)) {
-      const row = rows[index];
-      if (row) result.push({ row, index, top: layoutOffsets[index]! });
-    }
-    return result;
-  }, [endIndex, layoutOffsets, pinnedIndex, rows, startIndex]);
+  const { startIndex, topVisibleIndex, endIndex } = computeVirtualNoteWindowIndices({
+    offsets: layoutOffsets,
+    viewportTop: viewport.top,
+    viewportHeight: viewport.height,
+    stickyHeaderHeight,
+    rowCount: rows.length,
+    isVirtualized,
+  });
+  const visibleRows = useMemo(
+    () => buildVisibleVirtualRows(rows, startIndex, endIndex, pinnedIndex, layoutOffsets),
+    [endIndex, layoutOffsets, pinnedIndex, rows, startIndex],
+  );
   const nextGroupTop = visibleRows.find(
     ({ row, index }) => index > topVisibleIndex && row.kind === "group",
   )?.top;
 
-  const getRowRef = useCallback((noteId: string) => {
-    let callback = rowRefCallbacksRef.current.get(noteId);
-    if (!callback) {
-      callback = (element) => {
-        const previous = rowElementsRef.current.get(noteId);
-        if (previous && previous !== element) observerRef.current?.unobserve(previous);
-        if (!element) {
-          rowElementsRef.current.delete(noteId);
-          return;
-        }
-        rowElementsRef.current.set(noteId, element);
-        observerRef.current?.observe(element);
-      };
-      rowRefCallbacksRef.current.set(noteId, callback);
-    }
-    return callback;
-  }, []);
+  const getRowRef = useCallback(
+    (noteId: string) =>
+      getOrCreateVirtualRefCallback(
+        noteId,
+        rowRefCallbacksRef.current,
+        rowElementsRef.current,
+        observerRef,
+      ),
+    [],
+  );
 
-  // 按 top 缓存样式对象：同一偏移复用同一引用，memo(NoteListRow) 的 rowStyle prop 才不会每次渲染都失效。
   const rowStyle = useCallback(
-    (top: number) => {
-      if (!isVirtualized) return undefined;
-      const cache = rowStylesRef.current;
-      const cached = cache.get(top);
-      if (cached) return cached;
-      const style = {
-        position: "absolute",
-        insetInline: 0,
-        top: 0,
-        transform: `translateY(${top}px)`,
-      } as CSSProperties;
-      if (cache.size > 512) cache.clear();
-      cache.set(top, style);
-      return style;
-    },
+    (top: number) =>
+      isVirtualized ? getCachedVirtualRowStyle(rowStylesRef.current, top, 0) : undefined,
     [isVirtualized],
   );
 
@@ -307,7 +160,6 @@ export function useVirtualNoteList(
   }, []);
   const onBlurCapture = useCallback((event: ReactFocusEvent<HTMLDivElement>) => {
     const nextTarget = event.relatedTarget;
-    // 同一列表内的下一次 focus 会更新 pin；在焦点交接期间重渲染会打断 Tab。
     if (nextTarget instanceof HTMLElement && nextTarget.closest("[data-note-id]")) return;
     setPinnedIndex(null);
   }, []);
@@ -330,54 +182,29 @@ export function useVirtualNoteList(
         !isVirtualized ||
         event.key !== "Tab" ||
         event.nativeEvent.isComposing ||
-        event.nativeEvent.keyCode === 229
+        event.nativeEvent.keyCode === 229 ||
+        !(event.target instanceof HTMLElement)
       )
         return;
-      const target = event.target;
-      if (!(target instanceof HTMLElement)) return;
-      const currentId = target.closest<HTMLElement>("[data-note-id]")?.dataset.noteId;
-      if (!currentId) return;
-      const currentIndex = indexByIdRef.current.get(currentId);
-      if (currentIndex === undefined) return;
-      const direction = event.shiftKey ? -1 : 1;
-      const isFocusableRow = (index: number) => rows[index]?.kind === "note";
-      let nextIndex = currentIndex + direction;
-      while (nextIndex >= 0 && nextIndex < rows.length && !isFocusableRow(nextIndex))
-        nextIndex += direction;
-      let boundaryIndex: number | null = null;
-      if (event.shiftKey) {
-        for (let index = startIndex; index < endIndex; index += 1) {
-          if (!isFocusableRow(index)) continue;
-          boundaryIndex = index;
-          break;
-        }
-      } else {
-        for (let index = endIndex - 1; index >= startIndex; index -= 1) {
-          if (!isFocusableRow(index)) continue;
-          boundaryIndex = index;
-          break;
-        }
-      }
-      const focusedOutsideWindow = currentIndex < startIndex || currentIndex >= endIndex;
-      if (
-        (!focusedOutsideWindow && currentIndex !== boundaryIndex) ||
-        nextIndex < 0 ||
-        nextIndex >= rows.length
-      )
-        return;
-
-      event.preventDefault();
+      const currentId = event.target.closest<HTMLElement>("[data-note-id]")?.dataset.noteId;
       const container = scrollRef.current;
-      if (!container) return;
-      pendingFocusIdRef.current = rows[nextIndex]!.id;
-      setPinnedIndex(nextIndex);
-      const nextTop = layoutOffsets[nextIndex]!;
-      const nextHeight = layoutOffsets[nextIndex + 1]! - nextTop;
-      const targetScrollTop = event.shiftKey
-        ? Math.max(0, nextTop - container.clientHeight + nextHeight + 80)
-        : Math.max(0, nextTop - 80);
-      container.scrollTop = targetScrollTop + contentInsetRef.current;
-      setViewport({ top: targetScrollTop, height: container.clientHeight || viewport.height });
+      if (!currentId || !container) return;
+      const step = resolveNoteTabFocusStep({
+        rows,
+        indexById: indexByIdRef.current,
+        currentId,
+        shiftKey: event.shiftKey,
+        startIndex,
+        endIndex,
+        offsets: layoutOffsets,
+        clientHeight: container.clientHeight,
+      });
+      if (!step) return;
+      event.preventDefault();
+      pendingFocusIdRef.current = step.focusId;
+      setPinnedIndex(step.nextIndex);
+      container.scrollTop = step.targetScrollTop + contentInsetRef.current;
+      setViewport({ top: step.targetScrollTop, height: container.clientHeight || viewport.height });
     },
     [endIndex, isVirtualized, layoutOffsets, rows, scrollRef, startIndex, viewport.height],
   );
@@ -385,20 +212,18 @@ export function useVirtualNoteList(
   const focusRow = useCallback(
     (noteId: string) => {
       const index = indexByIdRef.current.get(noteId);
-      if (index === undefined) return;
+      const container = scrollRef.current;
+      if (index === undefined || !container) return;
       pendingFocusIdRef.current = noteId;
       setPinnedIndex(index);
-      const container = scrollRef.current;
-      if (!container) return;
-      const top = offsetsRef.current[index] ?? 0;
-      const row = rowsRef.current[index];
-      const bottom =
-        offsetsRef.current[index + 1] ??
-        top + (row ? estimatedRowHeight(row) : ESTIMATED_ROW_HEIGHT);
-      const visibleTop = container.scrollTop - contentInsetRef.current;
-      const visibleBottom = visibleTop + container.clientHeight;
-      if (top >= visibleTop && bottom <= visibleBottom) return;
-      const target = Math.max(0, top - 80);
+      const target = computeNoteRowScrollTarget({
+        index,
+        offsets: offsetsRef.current,
+        rows: rowsRef.current,
+        container,
+        contentInset: contentInsetRef.current,
+      });
+      if (target === null) return;
       container.scrollTop = target + contentInsetRef.current;
       setViewport({ top: target, height: container.clientHeight || viewport.height });
     },

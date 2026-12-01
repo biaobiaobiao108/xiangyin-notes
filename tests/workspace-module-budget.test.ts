@@ -5,25 +5,8 @@ import { join, relative } from "node:path";
 const workspaceRoot = join(import.meta.dir, "../app/workspace");
 const lineBudget = 250;
 
-// Existing debt: keep these from growing. Split by responsibility when touched,
-// then remove the entry in the same change.
-const overBudget = new Map<string, number>([
-  ["actions/use-trash-actions.ts", 549],
-  ["split/use-workspace-split.ts", 454],
-  ["use-virtual-note-list.ts", 425],
-  ["panels/use-virtual-task-list.ts", 418],
-  ["use-virtual-card-masonry.ts", 395],
-  ["notes/use-workspace-note-sync.ts", 384],
-  ["actions/use-workspace-collection-actions.ts", 361],
-  ["notes/use-workspace-note-runtime.ts", 328],
-  ["use-notebook-reorder.ts", 325],
-  ["actions/use-workspace-ui-actions.ts", 321],
-  ["actions/use-workspace-shortcuts.ts", 300],
-  ["commands/use-workspace-navigation.ts", 295],
-  ["actions/use-workspace-content-actions.ts", 291],
-  ["actions/use-workspace-ui-bindings.ts", 279],
-  ["commands/use-workspace-commands.ts", 256],
-]);
+// All workspace use-* hooks must stay within the 250-line budget.
+const overBudget = new Map<string, number>();
 
 function walk(directory: string, files: string[] = []) {
   for (const entry of readdirSync(directory, { withFileTypes: true })) {

@@ -15,59 +15,30 @@ import {
   assignCardMasonryLanes,
   cardLaneConfig,
   positionCardMasonryLanes,
-  visibleCardIndexes,
-  type CardMasonryPlacement,
   type MeasuredCardHeight,
 } from "./card-masonry";
-
-const CARD_OVERSCAN_PX = 900;
-const TAB_STOP_SELECTOR =
-  "a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])";
-
-type ViewportMetrics = {
-  scrollTop: number;
-  paddingTop: number;
-  visibleHeight: number;
-  contentWidth: number;
-  viewportWidth: number;
-};
-
-type ScrollAnchor = { noteId: string; top: number };
-type PendingFocus = { noteId: string; backwards: boolean };
-
-function initialViewport(isMobileViewport: boolean): ViewportMetrics {
-  const viewportWidth = typeof window === "undefined" ? 1024 : window.innerWidth;
-  return {
-    scrollTop: 0,
-    paddingTop: isMobileViewport ? 76 : 28,
-    visibleHeight: typeof window === "undefined" ? 800 : window.innerHeight,
-    contentWidth: Math.max(1, viewportWidth - (isMobileViewport ? 28 : 64)),
-    viewportWidth,
-  };
-}
-
-function readMetrics(element: HTMLDivElement): ViewportMetrics {
-  const styles = getComputedStyle(element);
-  const paddingTop = Number.parseFloat(styles.paddingTop) || 0;
-  const paddingBottom = Number.parseFloat(styles.paddingBottom) || 0;
-  const paddingLeft = Number.parseFloat(styles.paddingLeft) || 0;
-  const paddingRight = Number.parseFloat(styles.paddingRight) || 0;
-  const viewportWidth = typeof window === "undefined" ? element.clientWidth : window.innerWidth;
-  return {
-    scrollTop: element.scrollTop,
-    paddingTop,
-    visibleHeight: Math.max(0, element.clientHeight - paddingTop - paddingBottom),
-    contentWidth: Math.max(1, element.clientWidth - paddingLeft - paddingRight),
-    viewportWidth,
-  };
-}
+import { getOrCreateVirtualRefCallback } from "./virtual-note-list-layout";
+import {
+  CARD_OVERSCAN_PX,
+  captureCardScrollAnchor,
+  computeMasonryVisibility,
+  initialMasonryViewport,
+  masonryViewportChanged,
+  observeCardMasonryContainer,
+  readMasonryViewportMetrics,
+  resolveCardMasonryTabIndex,
+  restoreMasonryScrollAndFocus,
+  type PendingFocus,
+  type ScrollAnchor,
+  type ViewportMetrics,
+} from "./virtual-card-masonry-dom";
 
 export function useVirtualCardMasonry(
   notes: NoteSummary[],
   scrollRootRef: RefObject<HTMLDivElement | null>,
   isMobileViewport: boolean,
 ) {
-  const [viewport, setViewport] = useState(() => initialViewport(isMobileViewport));
+  const [viewport, setViewport] = useState(() => initialMasonryViewport(isMobileViewport));
   const [measurementRevision, setMeasurementRevision] = useState(0);
   const [focusedNoteId, setFocusedNoteId] = useState<string | null>(null);
   const [focusRevision, setFocusRevision] = useState(0);
@@ -92,64 +63,28 @@ export function useVirtualCardMasonry(
     [config, isMobileViewport, notes],
   );
   const lanes = useMemo(() => {
-    // Measurements live in a mutable ref; the revision deliberately invalidates this layout.
     void measurementRevision;
     return positionCardMasonryLanes(assignments, measuredHeightsRef.current, widthKey, config.gap);
   }, [assignments, config.gap, measurementRevision, widthKey]);
-  const placements = useMemo(() => {
-    const result = new Array<CardMasonryPlacement>(notes.length);
-    for (const lane of lanes) for (const card of lane.cards) result[card.index] = card;
-    return result;
-  }, [lanes, notes.length]);
   const indexById = useMemo(() => new Map(notes.map((note, index) => [note.id, index])), [notes]);
   const virtualizationSupported = typeof ResizeObserver !== "undefined";
-
-  const visibleIndexes = useMemo(() => {
-    if (!virtualizationSupported) return new Set(notes.map((_, index) => index));
-    const top = Math.max(0, viewport.scrollTop - viewport.paddingTop - CARD_OVERSCAN_PX);
-    const bottom =
-      viewport.scrollTop - viewport.paddingTop + viewport.visibleHeight + CARD_OVERSCAN_PX;
-    const result = visibleCardIndexes(lanes, top, bottom);
-    const focusedIndex = focusedNoteId ? indexById.get(focusedNoteId) : undefined;
-    if (focusedIndex !== undefined) result.add(focusedIndex);
-    return result;
-  }, [
-    focusedNoteId,
-    indexById,
-    lanes,
-    notes,
-    viewport.paddingTop,
-    viewport.scrollTop,
-    viewport.visibleHeight,
-    virtualizationSupported,
-  ]);
-
-  const visibleCards = useMemo(
+  const { placements, visibleIndexes, visibleCards, totalHeight } = useMemo(
     () =>
-      [...visibleIndexes]
-        .sort((left, right) => left - right)
-        .map((index) => placements[index])
-        .filter((placement): placement is CardMasonryPlacement => Boolean(placement)),
-    [placements, visibleIndexes],
+      computeMasonryVisibility({
+        lanes,
+        noteCount: notes.length,
+        viewport,
+        focusedNoteId,
+        indexById,
+        virtualizationSupported,
+      }),
+    [focusedNoteId, indexById, lanes, notes.length, viewport, virtualizationSupported],
   );
-  const totalHeight = Math.max(0, ...lanes.map((lane) => lane.height));
 
-  const captureScrollAnchor = useCallback(() => {
-    const root = scrollRootRef.current;
-    if (!root) return null;
-    const rootRect = root.getBoundingClientRect();
-    let anchor: ScrollAnchor | null = null;
-    let anchorTop = Number.POSITIVE_INFINITY;
-    for (const [noteId, element] of cardNodesRef.current) {
-      const rect = element.getBoundingClientRect();
-      if (rect.bottom <= rootRect.top || rect.top >= rootRect.bottom) continue;
-      if (rect.top < anchorTop) {
-        anchor = { noteId, top: rect.top };
-        anchorTop = rect.top;
-      }
-    }
-    return anchor;
-  }, [scrollRootRef]);
+  const captureAnchor = useCallback(
+    () => captureCardScrollAnchor(scrollRootRef.current, cardNodesRef.current),
+    [scrollRootRef],
+  );
 
   const applyViewport = useCallback(
     (next: ViewportMetrics) => {
@@ -157,25 +92,17 @@ export function useVirtualCardMasonry(
       const widthChanged =
         Math.abs(current.contentWidth - next.contentWidth) >= 1 ||
         current.viewportWidth !== next.viewportWidth;
-      if (widthChanged) scrollAnchorRef.current ??= captureScrollAnchor();
-      if (
-        Math.abs(current.scrollTop - next.scrollTop) < 1 &&
-        Math.abs(current.paddingTop - next.paddingTop) < 1 &&
-        Math.abs(current.visibleHeight - next.visibleHeight) < 1 &&
-        Math.abs(current.contentWidth - next.contentWidth) < 1 &&
-        current.viewportWidth === next.viewportWidth
-      )
-        return;
+      if (widthChanged) scrollAnchorRef.current ??= captureAnchor();
+      if (!masonryViewportChanged(current, next)) return;
       viewportRef.current = next;
       setViewport(next);
     },
-    [captureScrollAnchor],
+    [captureAnchor],
   );
 
   const refreshViewport = useCallback(() => {
     const root = scrollRootRef.current;
-    if (!root) return;
-    applyViewport(readMetrics(root));
+    if (root) applyViewport(readMasonryViewportMetrics(root));
   }, [applyViewport, scrollRootRef]);
 
   const scheduleViewportRefresh = useCallback(() => {
@@ -189,62 +116,23 @@ export function useVirtualCardMasonry(
   useEffect(() => {
     const root = scrollRootRef.current;
     if (!root) return;
-    const resizeObserver =
-      typeof ResizeObserver === "undefined"
-        ? null
-        : new ResizeObserver((entries) => {
-            for (const entry of entries) {
-              if (entry.target === root) {
-                scheduleViewportRefresh();
-                continue;
-              }
-              const noteId = (entry.target as HTMLElement).dataset.cardMasonryNoteId;
-              if (!noteId) continue;
-              const borderBox = entry.borderBoxSize as unknown as
-                ResizeObserverSize | readonly ResizeObserverSize[] | undefined;
-              const borderBoxBlockSize = Array.isArray(borderBox)
-                ? borderBox[0]?.blockSize
-                : (borderBox as ResizeObserverSize | undefined)?.blockSize;
-              const height =
-                typeof borderBoxBlockSize === "number" && borderBoxBlockSize > 0
-                  ? borderBoxBlockSize
-                  : (entry.target as HTMLElement).getBoundingClientRect().height;
-              if (!height || !Number.isFinite(height)) continue;
-              const previous = measuredHeightsRef.current.get(noteId);
-              if (previous?.widthKey === widthKey && Math.abs(previous.height - height) < 0.75)
-                continue;
-              pendingMeasurementsRef.current.set(noteId, height);
-            }
-
-            if (!pendingMeasurementsRef.current.size || measurementFrameRef.current) return;
-            measurementFrameRef.current = requestAnimationFrame(() => {
-              measurementFrameRef.current = 0;
-              if (!pendingMeasurementsRef.current.size) return;
-              scrollAnchorRef.current ??= captureScrollAnchor();
-              for (const [noteId, height] of pendingMeasurementsRef.current)
-                measuredHeightsRef.current.set(noteId, { widthKey, height });
-              pendingMeasurementsRef.current.clear();
-              setMeasurementRevision((revision) => revision + 1);
-            });
-          });
-    resizeObserverRef.current = resizeObserver;
-    resizeObserver?.observe(root);
-    for (const node of cardNodesRef.current.values()) resizeObserver?.observe(node);
-    root.addEventListener("scroll", scheduleViewportRefresh, { passive: true });
-    window.addEventListener("resize", scheduleViewportRefresh, { passive: true });
-    refreshViewport();
-    return () => {
-      root.removeEventListener("scroll", scheduleViewportRefresh);
-      window.removeEventListener("resize", scheduleViewportRefresh);
-      resizeObserver?.disconnect();
-      if (resizeObserverRef.current === resizeObserver) resizeObserverRef.current = null;
-      if (measurementFrameRef.current) cancelAnimationFrame(measurementFrameRef.current);
-      if (viewportFrameRef.current) cancelAnimationFrame(viewportFrameRef.current);
-      measurementFrameRef.current = 0;
-      viewportFrameRef.current = 0;
-    };
+    return observeCardMasonryContainer({
+      root,
+      widthKey,
+      cardNodesRef,
+      measuredHeightsRef,
+      pendingMeasurementsRef,
+      resizeObserverRef,
+      measurementFrameRef,
+      viewportFrameRef,
+      scrollAnchorRef,
+      captureAnchor,
+      refreshViewport,
+      scheduleViewportRefresh,
+      onMeasured: () => setMeasurementRevision((revision) => revision + 1),
+    });
   }, [
-    captureScrollAnchor,
+    captureAnchor,
     isMobileViewport,
     refreshViewport,
     scheduleViewportRefresh,
@@ -252,25 +140,17 @@ export function useVirtualCardMasonry(
     widthKey,
   ]);
 
-  const getCardRef = useCallback((noteId: string): RefCallback<HTMLDivElement> => {
-    const cached = cardRefCallbacksRef.current.get(noteId);
-    if (cached) return cached;
-    const callback: RefCallback<HTMLDivElement> = (element) => {
-      const previous = cardNodesRef.current.get(noteId);
-      if (element) {
-        if (previous !== element) {
-          cardNodesRef.current.set(noteId, element);
-          resizeObserverRef.current?.observe(element);
-        }
-      } else if (previous) {
-        resizeObserverRef.current?.unobserve(previous);
-        cardNodesRef.current.delete(noteId);
-        cardRefCallbacksRef.current.delete(noteId);
-      }
-    };
-    cardRefCallbacksRef.current.set(noteId, callback);
-    return callback;
-  }, []);
+  const getCardRef = useCallback(
+    (noteId: string): RefCallback<HTMLDivElement> =>
+      getOrCreateVirtualRefCallback(
+        noteId,
+        cardRefCallbacksRef.current,
+        cardNodesRef.current,
+        resizeObserverRef,
+        true,
+      ),
+    [],
+  );
 
   const onFocusCapture = useCallback((event: ReactFocusEvent<HTMLDivElement>) => {
     const slot =
@@ -313,33 +193,17 @@ export function useVirtualCardMasonry(
         event.nativeEvent.isComposing ||
         event.nativeEvent.keyCode === 229 ||
         !(event.target instanceof Element)
-      )
+      ) {
         return;
-      const slot = event.target.closest<HTMLElement>("[data-card-masonry-note-id]");
-      const noteId = slot?.dataset.cardMasonryNoteId;
-      if (!noteId) return;
-      const currentIndex = indexById.get(noteId);
-      if (currentIndex === undefined) return;
-      const article = slot.querySelector<HTMLElement>(".note-card");
-      if (!article) return;
-      const tabStops = [
-        ...(article.tabIndex >= 0 ? [article] : []),
-        ...Array.from(article.querySelectorAll<HTMLElement>(TAB_STOP_SELECTOR)).filter(
-          (element) => element.tabIndex >= 0 && !element.closest("[inert]"),
-        ),
-      ];
-      const targetIndex = tabStops.indexOf(event.target as HTMLElement);
-      const crossesCardBoundary =
-        tabStops.length > 0 &&
-        (event.shiftKey ? targetIndex === 0 : targetIndex === tabStops.length - 1);
-      if (!crossesCardBoundary) return;
-      const nextIndex = currentIndex + (event.shiftKey ? -1 : 1);
-      if (
-        nextIndex < 0 ||
-        nextIndex >= notes.length ||
-        cardNodesRef.current.has(notes[nextIndex].id)
-      )
-        return;
+      }
+      const nextIndex = resolveCardMasonryTabIndex({
+        target: event.target,
+        shiftKey: event.shiftKey,
+        indexById,
+        notes,
+        cardNodes: cardNodesRef.current,
+      });
+      if (nextIndex === null) return;
       event.preventDefault();
       focusCardAtIndex(nextIndex, event.shiftKey);
     },
@@ -347,31 +211,14 @@ export function useVirtualCardMasonry(
   );
 
   useLayoutEffect(() => {
-    const anchor = scrollAnchorRef.current;
-    if (anchor) {
-      const root = scrollRootRef.current;
-      const element = cardNodesRef.current.get(anchor.noteId);
-      if (root && element) {
-        const delta = element.getBoundingClientRect().top - anchor.top;
-        if (Math.abs(delta) > 0.5 && (root.scrollTop > 1 || delta < 0)) root.scrollTop += delta;
-      }
-      scrollAnchorRef.current = null;
-    }
-
-    const pendingFocus = pendingFocusRef.current;
-    if (!pendingFocus || !visibleIndexes.has(indexById.get(pendingFocus.noteId) ?? -1)) return;
-    const slot = cardNodesRef.current.get(pendingFocus.noteId);
-    const article = slot?.querySelector<HTMLElement>(".note-card");
-    if (!article) return;
-    const tabStops = [
-      ...(article.tabIndex >= 0 ? [article] : []),
-      ...Array.from(article.querySelectorAll<HTMLElement>(TAB_STOP_SELECTOR)).filter(
-        (element) => element.tabIndex >= 0 && !element.closest("[inert]"),
-      ),
-    ];
-    const target = pendingFocus.backwards ? tabStops.at(-1) : tabStops[0];
-    target?.focus({ preventScroll: true });
-    pendingFocusRef.current = null;
+    restoreMasonryScrollAndFocus({
+      scrollAnchorRef,
+      pendingFocusRef,
+      root: scrollRootRef.current,
+      cardNodes: cardNodesRef.current,
+      visibleIndexes,
+      indexById,
+    });
   }, [focusRevision, indexById, lanes, scrollRootRef, visibleIndexes]);
 
   useLayoutEffect(() => {
