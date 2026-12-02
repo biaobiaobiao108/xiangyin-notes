@@ -8,6 +8,34 @@ export function getOutlineHeadingElements(root: HTMLElement): HTMLElement[] {
   );
 }
 
+export type OutlineScrollAnchor = {
+  heading: HTMLElement;
+  targetTop: number;
+  scrollTop: number;
+};
+
+export function getOutlineHeadingScrollTop(root: HTMLElement, heading: HTMLElement): number {
+  const headingTop = root.scrollTop + heading.getBoundingClientRect().top;
+  const maxScrollTop = Math.max(0, root.scrollHeight - root.clientHeight);
+  return Math.min(maxScrollTop, Math.max(0, headingTop - root.getBoundingClientRect().top - 24));
+}
+
+// 布局推移标题时重新定位。目标位置稳定时，外部滚动接管大纲高亮。
+export function reconcileOutlineScrollAnchor(
+  root: HTMLElement,
+  anchor: OutlineScrollAnchor,
+): boolean {
+  if (!root.contains(anchor.heading)) return false;
+  const targetTop = getOutlineHeadingScrollTop(root, anchor.heading);
+  if (Math.abs(targetTop - anchor.targetTop) >= 1) {
+    root.scrollTop = targetTop;
+    anchor.targetTop = targetTop;
+    anchor.scrollTop = root.scrollTop;
+    return true;
+  }
+  return Math.abs(root.scrollTop - anchor.scrollTop) < 1;
+}
+
 /** Resolves the active outline heading from the current editor selection when mapped in DOM. */
 export function syncEditorActiveOutline(
   instance: Editor,

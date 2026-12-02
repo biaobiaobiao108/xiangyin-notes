@@ -1,19 +1,25 @@
 import { useCallback, useEffect } from "react";
 import type { Editor } from "@tiptap/core";
 import { shouldUpdateActiveOutlineFromViewport, type OutlineItem } from "../editor-metrics";
-
-import { getOutlineHeadingElements, OUTLINE_HEADING_SELECTOR } from "./outline-headings";
+import {
+  getOutlineHeadingElements,
+  getOutlineHeadingScrollTop,
+  OUTLINE_HEADING_SELECTOR,
+  reconcileOutlineScrollAnchor,
+  type OutlineScrollAnchor,
+} from "./outline-headings";
 
 type Ref<T> = { current: T };
 
 export function useEditorOutlineNavigation({
   editor,
   editorScrollRef,
+  documentRef,
   outlineFallbackSyncRef,
   outlineItemsRef,
   outlineHeadingElementsRef,
   outlineSelectionSynchronizedRef,
-  outlineNavigationTopRef,
+  outlineScrollAnchorRef,
   outlineScrollAnimRef,
   outlineItems,
   outlineStructureKey,
@@ -22,11 +28,12 @@ export function useEditorOutlineNavigation({
 }: {
   editor: Editor | null;
   editorScrollRef: Ref<HTMLDivElement | null>;
+  documentRef: Ref<HTMLDivElement | null>;
   outlineFallbackSyncRef: Ref<(() => void) | null>;
   outlineItemsRef: Ref<OutlineItem[]>;
   outlineHeadingElementsRef: Ref<Map<string, HTMLElement>>;
   outlineSelectionSynchronizedRef: Ref<boolean>;
-  outlineNavigationTopRef: Ref<number | null>;
+  outlineScrollAnchorRef: Ref<OutlineScrollAnchor | null>;
   outlineScrollAnimRef: Ref<number | null>;
   outlineItems: OutlineItem[];
   outlineStructureKey: string;
@@ -60,12 +67,10 @@ export function useEditorOutlineNavigation({
       return headings;
     };
     const updateActiveHeading = () => {
-      if (
-        outlineScrollAnimRef.current !== null ||
-        root.scrollTop === outlineNavigationTopRef.current
-      )
-        return;
-      outlineNavigationTopRef.current = null;
+      if (outlineScrollAnimRef.current !== null) return;
+      const anchor = outlineScrollAnchorRef.current;
+      if (anchor && reconcileOutlineScrollAnchor(root, anchor)) return;
+      outlineScrollAnchorRef.current = null;
       const editorFocused = Boolean(editor && !editor.isDestroyed && editor.view.hasFocus());
       if (
         !shouldUpdateActiveOutlineFromViewport(
@@ -101,7 +106,7 @@ export function useEditorOutlineNavigation({
     outlineFallbackSyncRef.current = scheduleActiveHeading;
 
     const handleUserScroll = (event?: Event) => {
-      if (outlineScrollAnimRef.current !== null) cancelOutlineSmoothScroll();
+      cancelOutlineSmoothScroll();
       if (
         event?.type === "pointerdown" &&
         event.target instanceof Element &&
@@ -123,6 +128,11 @@ export function useEditorOutlineNavigation({
     for (const element of getCurrentHeadings().values()) {
       observer?.observe(element);
     }
+    const documentObserver = new ResizeObserver(() => {
+      if (outlineScrollAnchorRef.current) scheduleActiveHeading();
+    });
+    documentObserver.observe(root);
+    if (documentRef.current) documentObserver.observe(documentRef.current);
     root.addEventListener("scroll", scheduleActiveHeading, { passive: true });
     root.addEventListener("wheel", handleUserScroll, { passive: true });
     root.addEventListener("touchstart", handleUserScroll, { passive: true });
@@ -130,6 +140,7 @@ export function useEditorOutlineNavigation({
     scheduleActiveHeading();
     return () => {
       observer?.disconnect();
+      documentObserver.disconnect();
       root.removeEventListener("scroll", scheduleActiveHeading);
       root.removeEventListener("wheel", handleUserScroll);
       root.removeEventListener("touchstart", handleUserScroll);
@@ -141,6 +152,7 @@ export function useEditorOutlineNavigation({
     };
   }, [
     cancelOutlineSmoothScroll,
+    documentRef,
     editor,
     editorScrollRef,
     onOutlineActiveChange,
@@ -149,7 +161,7 @@ export function useEditorOutlineNavigation({
     outlineItemsRef,
     outlineSelectionSynchronizedRef,
     outlineStructureKey,
-    outlineNavigationTopRef,
+    outlineScrollAnchorRef,
     outlineScrollAnimRef,
   ]);
 
@@ -167,34 +179,28 @@ export function useEditorOutlineNavigation({
 
       cancelOutlineSmoothScroll();
 
-      const rootRect = scrollRoot.getBoundingClientRect();
-      const elementRect = element.getBoundingClientRect();
-      const maxScrollTop = Math.max(0, scrollRoot.scrollHeight - scrollRoot.clientHeight);
-      const targetTop = Math.min(
-        maxScrollTop,
-        Math.max(0, scrollRoot.scrollTop + elementRect.top - rootRect.top - 24),
-      );
-
       onOutlineActiveChange(id);
 
       const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       const startTop = scrollRoot.scrollTop;
+      const targetTop = getOutlineHeadingScrollTop(scrollRoot, element);
       const distance = targetTop - startTop;
 
-      const finishScroll = () => {
-        scrollRoot.scrollTop = targetTop;
+      const finishScroll = (top: number) => {
+        scrollRoot.scrollTop = top;
         outlineScrollAnimRef.current = null;
-        // 文末标题可能无法到达激活线，延迟送达的滚动事件应保留点击的标题。
-        outlineNavigationTopRef.current = scrollRoot.scrollTop;
+        outlineScrollAnchorRef.current = {
+          heading: element,
+          targetTop: top,
+          scrollTop: scrollRoot.scrollTop,
+        };
       };
 
       if (prefersReducedMotion || Math.abs(distance) < 2) {
-        finishScroll();
+        finishScroll(targetTop);
         return;
       }
 
-      // 参照搜索导航的平滑过渡动画，并针对大纲跳转场景进行速度加快与敏捷调校（160ms ~ 240ms），
-      // 配合 quartic ease-out 缓动曲线，比浏览器原生固定约 400~600ms 的平滑滚动更加轻快且视觉连贯。
       const duration = Math.min(240, Math.max(160, Math.round(Math.abs(distance) * 0.08 + 140)));
       const startTime = performance.now();
       const easeOutQuart = (t: number) => 1 - Math.pow(1 - t, 4);
@@ -202,13 +208,13 @@ export function useEditorOutlineNavigation({
       const step = (now: number) => {
         const elapsed = now - startTime;
         const progress = Math.min(1, elapsed / duration);
-        const eased = easeOutQuart(progress);
-        scrollRoot.scrollTop = Math.round(startTop + distance * eased);
+        const top = getOutlineHeadingScrollTop(scrollRoot, element);
 
         if (progress < 1) {
+          scrollRoot.scrollTop = Math.round(startTop + (top - startTop) * easeOutQuart(progress));
           outlineScrollAnimRef.current = requestAnimationFrame(step);
         } else {
-          finishScroll();
+          finishScroll(top);
         }
       };
 
@@ -221,7 +227,7 @@ export function useEditorOutlineNavigation({
       outlineHeadingElementsRef,
       outlineItems,
       outlineScrollAnimRef,
-      outlineNavigationTopRef,
+      outlineScrollAnchorRef,
     ],
   );
 

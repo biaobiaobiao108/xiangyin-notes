@@ -24,7 +24,7 @@ import { type WikiLinkTitleSearch } from "./editor/wiki-link-suggestion";
 import { TableScrollbars } from "./editor/table-scrollbars";
 import { CardOutline } from "./editor/card-outline";
 import { MobileEditorFooter, MobileEditorOutline } from "./editor/mobile-editor-controls";
-import { syncEditorActiveOutline } from "./editor/outline-headings";
+import { syncEditorActiveOutline, type OutlineScrollAnchor } from "./editor/outline-headings";
 import { useEditorOutlineNavigation } from "./editor/use-editor-outline-navigation";
 import { prepareMarkdownForEditor } from "./editor/prepare-markdown";
 import { BlockDragHandle } from "./editor/block-drag-handle";
@@ -190,13 +190,13 @@ export function NoteEditor({
   }
 
   const outlineScrollAnimRef = useRef<number | null>(null);
-  const outlineNavigationTopRef = useRef<number | null>(null);
+  const outlineScrollAnchorRef = useRef<OutlineScrollAnchor | null>(null);
   const cancelOutlineSmoothScroll = useCallback(() => {
     if (outlineScrollAnimRef.current !== null) {
       cancelAnimationFrame(outlineScrollAnimRef.current);
       outlineScrollAnimRef.current = null;
     }
-    outlineNavigationTopRef.current = null;
+    outlineScrollAnchorRef.current = null;
   }, []);
   const [editorStats, setEditorStats] = useState<EditorStats>(() => countEditorText(""));
   const editorScrollEdges = useScrollEdges(
@@ -393,11 +393,12 @@ export function NoteEditor({
   const scrollToOutlineItem = useEditorOutlineNavigation({
     editor,
     editorScrollRef,
+    documentRef,
     outlineFallbackSyncRef,
     outlineItemsRef,
     outlineHeadingElementsRef,
     outlineSelectionSynchronizedRef,
-    outlineNavigationTopRef,
+    outlineScrollAnchorRef,
     outlineScrollAnimRef,
     outlineItems,
     outlineStructureKey,
@@ -570,6 +571,7 @@ export function NoteEditor({
                 : "smooth";
               if (scrollNoteNavigation(event.nativeEvent, event.currentTarget, behavior)) {
                 event.stopPropagation();
+                cancelOutlineSmoothScroll();
                 if (typewriterAnimRef.current !== null) cancelTypewriterAnimation();
               }
             }
