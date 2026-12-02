@@ -133,7 +133,7 @@ export async function handleLibraryExport(ctx: RouteContext, user: UserRow): Pro
     return jsonError(400, "INVALID_TIME_ZONE", "导出时区无效");
   }
   const originalDatabase = ctx.options.database;
-  const stageContent = ctx.method !== "HEAD" && originalDatabase.filename !== ":memory:";
+  const stageContent = originalDatabase.filename !== ":memory:";
   const database = stageContent
     ? new Database(originalDatabase.filename, { readonly: true })
     : originalDatabase;
@@ -151,7 +151,6 @@ export async function handleLibraryExport(ctx: RouteContext, user: UserRow): Pro
       database.exec("PRAGMA busy_timeout = 5000");
       database.exec("PRAGMA temp_store = FILE");
     }
-    const deferContent = ctx.method === "HEAD" || stageContent;
     // Read synchronously before the first await so each table describes the same database state.
     const readSnapshot = () => ({
       notebooks: all<{
@@ -170,21 +169,14 @@ export async function handleLibraryExport(ctx: RouteContext, user: UserRow): Pro
       ),
       notes: all<LibraryNote>(
         database,
-        `SELECT id, notebook_id, title, ${deferContent ? "''" : "content_markdown"} AS content_markdown, is_favorite, deleted_at, version, created_at, updated_at FROM notes WHERE user_id = ? ORDER BY id`,
+        `SELECT id, notebook_id, title, ${stageContent ? "''" : "content_markdown"} AS content_markdown, is_favorite, deleted_at, version, created_at, updated_at FROM notes WHERE user_id = ? ORDER BY id`,
         user.id,
       ),
       memos: all<LibraryMemo>(
         database,
-        `SELECT id, ${deferContent ? "''" : "content_markdown"} AS content_markdown, version, created_at, updated_at FROM memos WHERE user_id = ? ORDER BY created_at, id`,
+        `SELECT id, ${stageContent ? "''" : "content_markdown"} AS content_markdown, version, created_at, updated_at FROM memos WHERE user_id = ? ORDER BY created_at, id`,
         user.id,
       ),
-      textBytes: database
-        .query(
-          `SELECT
-      COALESCE((SELECT SUM(length(CAST(content_markdown AS BLOB))) FROM notes WHERE user_id = ?), 0) +
-      COALESCE((SELECT SUM(length(CAST(content_markdown AS BLOB))) FROM memos WHERE user_id = ?), 0) AS total`,
-        )
-        .get(user.id, user.id) as { total: number },
       kanban: all<{
         note_id: string;
         status: string;
@@ -199,7 +191,6 @@ export async function handleLibraryExport(ctx: RouteContext, user: UserRow): Pro
     });
     const snapshot = database.transaction(() => {
       const snapshot = readSnapshot();
-      if (Math.ceil(snapshot.textBytes.total * 1.15) >= 0xffffffff) return null;
       const bodies = database
         .query<{ content_markdown: string }, [string, string]>(
           "SELECT content_markdown FROM notes WHERE user_id = ? UNION ALL SELECT content_markdown FROM memos WHERE user_id = ?",
@@ -234,14 +225,11 @@ export async function handleLibraryExport(ctx: RouteContext, user: UserRow): Pro
       }
       return { ...snapshot, assets, missingAssetIds: references };
     })();
-    if (!snapshot)
-      return jsonError(413, "EXPORT_TOO_LARGE", "整库内容超过 ZIP 导出大小限制，请使用数据库备份");
     const root = ctx.options.assetRoot ?? assetRootFromEnv(ctx.options.environment);
-    if (ctx.method !== "HEAD")
-      releaseAssets = retainExportAssets(
-        root,
-        snapshot.assets.map((asset) => asset.storage_path),
-      );
+    releaseAssets = retainExportAssets(
+      root,
+      snapshot.assets.map((asset) => asset.storage_path),
+    );
     const assetNames = new Map<string, string>();
     const missingAssets: Array<{ id: string; reason: "missing-record" | "unavailable-file" }> =
       Array.from(snapshot.missingAssetIds, (id) => ({ id, reason: "missing-record" }));
@@ -322,49 +310,30 @@ export async function handleLibraryExport(ctx: RouteContext, user: UserRow): Pro
           "SELECT content_markdown FROM temp.export_memos WHERE id = ?",
         )
       : null;
-    // HEAD cannot inspect deferred bodies; use the conservative estimate there.
-    // GET below measures the rewritten text and ZIP framing exactly.
-    const estimatedSize =
-      files.reduce((sum, file) => sum + file.size + 1024, 0) +
-      Math.ceil(snapshot.textBytes.total * 1.15) +
-      [...folders.values()].reduce(
-        (sum, path) => sum + 2 * encoder.encode(`${path}/`).length + 128,
-        0,
-      ) +
-      noteEntries.reduce((sum, note) => sum + 2 * encoder.encode(note.file).length + 128, 0) +
-      snapshot.memos.length * 128 +
-      memoMonths.size * 1024 +
-      encoder.encode(metadata).length +
-      encoder.encode(readme).length +
-      encoder.encode(missingAssetNotice).length +
-      4096;
-    let exportSize = estimatedSize;
-    if (ctx.method !== "HEAD") {
-      let textBytes = encoder.encode(readme + missingAssetNotice).length;
-      textBytes += encoder.encode(metadata).length;
-      for (const folder of folders.values()) textBytes += encoder.encode(`${folder}/`).length;
-      for (let index = 0; index < noteEntries.length; index += 1) {
-        const note = notes[index]!;
-        const body = noteBody ? noteBody.get(note.id)!.content_markdown : note.content_markdown;
-        textBytes += encoder.encode(portableMarkdown(body, assetNames, "../../附件")).length;
-      }
-      for (const [month, items] of memoMonths)
-        textBytes += memoEntryBytes(month, items, memoBody, assetNames, encoder);
-      textBytes += files.reduce((sum, file) => sum + file.size, 0);
-      exportSize =
-        textBytes +
-        zipOverheadBytes(
-          [
-            "说明.txt",
-            "metadata.json",
-            ...Array.from(folders.values(), (folder) => `${folder}/`),
-            ...noteEntries.map((note) => note.file),
-            ...Array.from(memoMonths.keys(), (month) => `随记/${month}.md`),
-            ...files.map((file) => `附件/${file.name}`),
-          ],
-          encoder,
-        );
+    let textBytes =
+      encoder.encode(readme + missingAssetNotice).length + encoder.encode(metadata).length;
+    for (let index = 0; index < noteEntries.length; index += 1) {
+      const note = notes[index]!;
+      const body = noteBody ? noteBody.get(note.id)!.content_markdown : note.content_markdown;
+      textBytes += encoder.encode(portableMarkdown(body, assetNames, "../../附件")).length;
     }
+    for (const [month, items] of memoMonths)
+      textBytes += memoEntryBytes(month, items, memoBody, assetNames, encoder);
+    const attachmentBytes = files.reduce((sum, file) => sum + file.size, 0);
+    const exportSize =
+      textBytes +
+      attachmentBytes +
+      zipOverheadBytes(
+        [
+          "说明.txt",
+          "metadata.json",
+          ...Array.from(folders.values(), (folder) => `${folder}/`),
+          ...noteEntries.map((note) => note.file),
+          ...Array.from(memoMonths.keys(), (month) => `随记/${month}.md`),
+          ...files.map((file) => `附件/${file.name}`),
+        ],
+        encoder,
+      );
     if (entriesCount >= 0xffff || exportSize >= 0xffffffff)
       return jsonError(413, "EXPORT_TOO_LARGE", "整库内容超过 ZIP 导出大小限制，请使用数据库备份");
     const headers = {

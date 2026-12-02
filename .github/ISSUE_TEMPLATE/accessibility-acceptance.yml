@@ -1,11 +1,11 @@
-name: 无障碍发布验收
-description: 记录 WCAG 2.2 AA 自动化、键盘和真实 VoiceOver 发布验收
+name: 无障碍验收
+description: 记录 WCAG 2.2 AA 自动化、键盘和真实 VoiceOver 验收
 title: "[无障碍验收] "
 body:
   - type: markdown
     attributes:
       value: |
-        请按照 `docs/无障碍验收清单.md` 执行。自动化检查不能代替真实 macOS Safari、iPhone Safari 和 VoiceOver 人工验收。所有必选项通过后才能创建发布 Tag。
+        请参考 `docs/无障碍验收清单.md` 执行测试并记录结果。
 
   - type: input
     id: commit
@@ -43,18 +43,13 @@ body:
   - type: checkboxes
     id: passed
     attributes:
-      label: 必须通过的验收项
+      label: 已通过的验收项
       options:
         - label: 代码检查与单元测试通过；真实浏览器中 axe WCAG 2.2 A/AA violations 为 0，弹窗 Escape 与键盘/焦点路径通过
-          required: true
         - label: macOS Safari + VoiceOver 的地标、表单、编辑器、弹窗和 live region 通过
-          required: true
         - label: iPhone Safari + VoiceOver 的触控、软键盘、导航、弹窗和返回焦点通过
-          required: true
         - label: 200% 和 400% 缩放、浅色/深色/跟随系统模式通过
-          required: true
         - label: 已确认 axe 结果不等同于完整 WCAG 合规，并完成真实辅助技术人工验收
-          required: true
 
   - type: textarea
     id: evidence

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, mkdir, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, truncate } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
 import { inflateRawSync } from "node:zlib";
@@ -180,6 +180,21 @@ test("exports only saved references and reports both missing attachment files an
     await assertPartialExport("unavailable-file");
     database.query("DELETE FROM image_assets WHERE id = ?").run(id);
     await assertPartialExport("missing-record");
+
+    const small = (await exportLibrary("GET"))!;
+    const originalZipSize = (await small.arrayBuffer()).byteLength;
+    const path = join(root, unpublishedPath);
+    // A sparse file exercises the ZIP32 boundary without generating a multi-GiB archive.
+    const fittingSize = 0xffffffff - originalZipSize + 11 - 256;
+    await truncate(path, fittingSize);
+    expect((await exportLibrary("HEAD"))?.status).toBe(200);
+    const fitting = (await exportLibrary("GET"))!;
+    expect(fitting.status).toBe(200);
+    await fitting.body?.cancel();
+
+    await truncate(path, fittingSize + 256);
+    expect((await exportLibrary("HEAD"))?.status).toBe(413);
+    expect((await exportLibrary("GET"))?.status).toBe(413);
   } finally {
     database.close();
     await rm(root, { recursive: true, force: true });

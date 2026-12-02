@@ -20,6 +20,7 @@ import {
   selectedDayCreateTime,
 } from "./memo-date";
 import { hasMemoEditDraft, readMemoEditDraft } from "./memo-edit-draft";
+import { beginMemoCreationDraft, type MemoSubmission } from "./memo-creation-draft";
 
 type MemoWorkspaceValue = {
   queryDraft: string;
@@ -73,39 +74,6 @@ export function memoConflictCurrent(reason: unknown): Memo | null {
   )
     return null;
   return current as Memo;
-}
-
-const MEMO_SUBMISSION_FORMAT = "xiangying.memo-submission.v1";
-
-type MemoSubmission = {
-  id: string;
-  markdown: string;
-  createdAt?: number;
-};
-
-function readDraft(key: string): { markdown: string; submission?: MemoSubmission } {
-  let markdown: string;
-  try {
-    markdown = localStorage.getItem(key) ?? "";
-  } catch {
-    return { markdown: "" };
-  }
-  // Existing drafts are stored as plain Markdown.
-  if (markdown.startsWith(`{"format":"${MEMO_SUBMISSION_FORMAT}",`)) {
-    try {
-      const record = JSON.parse(markdown) as Partial<MemoSubmission>;
-      if (
-        typeof record.id === "string" &&
-        typeof record.markdown === "string" &&
-        (record.createdAt === undefined || Number.isSafeInteger(record.createdAt))
-      ) {
-        return { markdown: record.markdown, submission: record as MemoSubmission };
-      }
-    } catch {
-      return { markdown };
-    }
-  }
-  return { markdown };
 }
 
 export function invalidateMemoListRequest(
@@ -189,8 +157,8 @@ export function MemoWorkspaceProvider({
   const [moreError, setMoreError] = useState<string | null>(null);
   const [refreshToken, setRefreshToken] = useState(0);
   const [facetRefreshToken, setFacetRefreshToken] = useState(0);
-  const draftKey = `xiangying:memo-draft:${userKey || "default"}`;
-  const [draft, setDraftState] = useState(() => readDraft(draftKey).markdown);
+  const draftSession = useMemo(() => beginMemoCreationDraft(userKey), [userKey]);
+  const [draft, setDraftState] = useState(draftSession.initial.markdown);
   const [draftStorageError, setDraftStorageError] = useState<string | null>(null);
   const draftRevisionRef = useRef(0);
   const submissionRef = useRef<MemoSubmission | undefined>(undefined);
@@ -201,7 +169,8 @@ export function MemoWorkspaceProvider({
   const loadMoreBusyRef = useRef(false);
   const listRequestPendingRef = useRef(false);
   const preserveLoadedPagesRef = useRef(false);
-  const loadedListScopeRef = useRef("");
+  const requestedListScopeRef = useRef("");
+  const [dataScope, setDataScope] = useState("");
   const currentListScopeRef = useRef("");
   const scopeCacheRef = useRef(new Map<string, CachedMemoScope>());
   const memosRef = useRef<Memo[]>([]);
@@ -220,10 +189,26 @@ export function MemoWorkspaceProvider({
 
   useEffect(() => {
     draftRevisionRef.current += 1;
-    const recovered = readDraft(draftKey);
+    const recovered = draftSession.initial;
     submissionRef.current = recovered.submission;
     setDraftState(recovered.markdown);
-  }, [draftKey]);
+
+    const setDraftClosed = (closed: boolean) => {
+      try {
+        draftSession.setClosed(closed);
+      } catch (error) {
+        console.warn("[memos] 无法更新随记草稿状态", error);
+      }
+    };
+    const closeDraft = () => setDraftClosed(true);
+    const reopenDraft = () => setDraftClosed(false);
+    window.addEventListener("pagehide", closeDraft);
+    window.addEventListener("pageshow", reopenDraft);
+    return () => {
+      window.removeEventListener("pagehide", closeDraft);
+      window.removeEventListener("pageshow", reopenDraft);
+    };
+  }, [draftSession]);
 
   const setDraft = useCallback(
     (markdown: string) => {
@@ -232,15 +217,14 @@ export function MemoWorkspaceProvider({
       if (submissionRef.current?.markdown === markdown) return;
       submissionRef.current = undefined;
       try {
-        if (markdown) localStorage.setItem(draftKey, markdown);
-        else localStorage.removeItem(draftKey);
+        draftSession.write(markdown);
         setDraftStorageError(null);
       } catch (error) {
         console.warn("[memos] 无法将随记草稿写入本地存储", error);
         setDraftStorageError("本地存储不可用，随记草稿可能无法恢复；请保持页面打开并尽快提交。");
       }
     },
-    [draftKey],
+    [draftSession],
   );
 
   useEffect(() => {
@@ -319,11 +303,12 @@ export function MemoWorkspaceProvider({
     const requestId = ++listRequestRef.current;
     listRequestPendingRef.current = true;
     loadMoreBusyRef.current = false;
-    const scopeChanged = loadedListScopeRef.current !== listScope;
-    loadedListScopeRef.current = listScope;
+    const scopeChanged = requestedListScopeRef.current !== listScope;
+    requestedListScopeRef.current = listScope;
     if (scopeChanged) {
       preserveLoadedPagesRef.current = false;
       const cached = scopeCacheRef.current.get(listScope);
+      setDataScope(cached ? listScope : "");
       if (cached) {
         setMemos(cached.memos);
         setNextCursor(cached.nextCursor);
@@ -348,7 +333,8 @@ export function MemoWorkspaceProvider({
         { signal: controller.signal },
       )
       .then((result) => {
-        if (requestId !== listRequestRef.current) return;
+        if (controller.signal.aborted || requestId !== listRequestRef.current) return;
+        setDataScope(listScope);
         const preserveLoadedPages =
           preserveLoadedPagesRef.current && !scopeChanged && !query && !tag;
         preserveLoadedPagesRef.current = false;
@@ -382,9 +368,9 @@ export function MemoWorkspaceProvider({
   }, [active, listBounds, listScope, query, tag, refreshToken, unauthorized]);
 
   useEffect(() => {
-    if (!active || loading || error || loadedListScopeRef.current !== listScope) return;
+    if (!active || loading || error || dataScope !== listScope) return;
     writeMemoScopeCache(scopeCacheRef.current, listScope, { memos, nextCursor });
-  }, [active, error, listScope, loading, memos, nextCursor]);
+  }, [active, dataScope, error, listScope, loading, memos, nextCursor]);
 
   useEffect(() => {
     if (!active || externalRevision === 0) return;
@@ -392,7 +378,15 @@ export function MemoWorkspaceProvider({
   }, [active, externalRevision, refresh]);
 
   const loadMore = useCallback(async () => {
-    if (!nextCursor || loadingMore || loadMoreBusyRef.current || !activeRef.current) return;
+    if (
+      dataScope !== listScope ||
+      !nextCursor ||
+      loading ||
+      loadingMore ||
+      loadMoreBusyRef.current ||
+      !activeRef.current
+    )
+      return;
     loadMoreBusyRef.current = true;
     const requestId = listRequestRef.current;
     setLoadingMore(true);
@@ -418,13 +412,22 @@ export function MemoWorkspaceProvider({
         loadMoreBusyRef.current = false;
       }
     }
-  }, [listBounds, loadingMore, nextCursor, query, tag, unauthorized]);
+  }, [
+    dataScope,
+    listBounds,
+    listScope,
+    loading,
+    loadingMore,
+    nextCursor,
+    query,
+    tag,
+    unauthorized,
+  ]);
 
   const createMemo = useCallback(
     async (contentMarkdown: string, date?: string | null) => {
       const scopeAtStart = listScope;
       const revisionAtStart = draftRevisionRef.current;
-      const stored = readDraft(draftKey).submission;
       const matchesRequestedDate = (candidate: { createdAt?: number } | undefined) => {
         if (!candidate) return false;
         if (!date) return candidate.createdAt === undefined;
@@ -432,9 +435,7 @@ export function MemoWorkspaceProvider({
       };
       const cached = matchesRequestedDate(submissionRef.current)
         ? submissionRef.current
-        : stored?.markdown === contentMarkdown && matchesRequestedDate(stored)
-          ? stored
-          : undefined;
+        : undefined;
       // The editor may normalize a draft on reload. An edit clears this ref in setDraft.
       const submission = cached ?? {
         id: createUuid(),
@@ -444,10 +445,7 @@ export function MemoWorkspaceProvider({
       submissionRef.current = submission;
       // Persist the exact payload before sending it so refresh can retry the same creation.
       try {
-        localStorage.setItem(
-          draftKey,
-          JSON.stringify({ format: MEMO_SUBMISSION_FORMAT, ...submission }),
-        );
+        draftSession.write(submission.markdown, submission);
       } catch (error) {
         console.warn("[memos] 无法将提交记录写入本地草稿", error);
       }
@@ -461,16 +459,10 @@ export function MemoWorkspaceProvider({
         const shouldReload = invalidateListRequest();
         if (draftRevisionRef.current === revisionAtStart) {
           setDraftState("");
-          const current = readDraft(draftKey);
-          if (
-            current.submission?.id === submission.id ||
-            (!current.submission && current.markdown === submission.markdown)
-          ) {
-            try {
-              localStorage.removeItem(draftKey);
-            } catch (error) {
-              console.warn("[memos] 无法清除已提交的本地草稿", error);
-            }
+          try {
+            draftSession.complete(submission);
+          } catch (error) {
+            console.warn("[memos] 无法清除已提交的本地草稿", error);
           }
         }
         if (scopeAtStart !== currentListScopeRef.current) {
@@ -492,7 +484,7 @@ export function MemoWorkspaceProvider({
       }
     },
     [
-      draftKey,
+      draftSession,
       invalidateListRequest,
       listBounds,
       listScope,
@@ -584,6 +576,7 @@ export function MemoWorkspaceProvider({
     [invalidateListRequest, query, tag, refresh, refreshFacets, unauthorized],
   );
 
+  const switchingScope = active && requestedListScopeRef.current !== listScope;
   const value: MemoWorkspaceValue = {
     queryDraft,
     setQueryDraft,
@@ -598,10 +591,10 @@ export function MemoWorkspaceProvider({
     tagCounts,
     facetsLoading,
     facetsError,
-    memos,
-    loading,
-    error,
-    hasMore: nextCursor !== null,
+    memos: switchingScope ? [] : memos,
+    loading: switchingScope || loading,
+    error: switchingScope ? null : error,
+    hasMore: !switchingScope && nextCursor !== null,
     loadingMore,
     moreError,
     draft,

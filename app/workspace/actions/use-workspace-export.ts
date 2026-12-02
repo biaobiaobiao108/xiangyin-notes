@@ -65,6 +65,10 @@ export function useWorkspaceExport({
       });
       const exportUrl = `/api/export/library?${params}`;
       const response = await fetch(exportUrl, { method: "HEAD" });
+      if (response.status === 413) {
+        notifyError("整库内容超过 ZIP 导出大小限制，请使用数据库备份");
+        return;
+      }
       if (!response.ok) throw new Error(`Export check failed: ${response.status}`);
       const missingAssets = Number(response.headers.get("X-Xiangyin-Missing-Assets"));
       if (missingAssets > 0)
