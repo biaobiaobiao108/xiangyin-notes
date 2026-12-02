@@ -15,6 +15,21 @@ type ActiveScrollIntent = {
 const activeIntents = new WeakMap<HTMLElement, ActiveScrollIntent>();
 const MIN_DURATION = 160;
 const MAX_DURATION = 240;
+const MODIFIER_KEYS = new Set([
+  "Shift",
+  "Control",
+  "Alt",
+  "Meta",
+  "CapsLock",
+  "Fn",
+  "FnLock",
+  "Hyper",
+  "Super",
+  "Symbol",
+  "SymbolLock",
+  "OS",
+  "AltGraph",
+]);
 
 function prefersReducedMotion() {
   return (
@@ -81,10 +96,8 @@ export function startScrollIntent({
     animationFrame = null;
     applyFrame = null;
     observer?.disconnect();
-    if (typeof document !== "undefined") {
-      for (const [type, listener] of inputListeners)
-        document.removeEventListener(type, listener, true);
-    }
+    for (const [type, listener] of inputListeners)
+      container.removeEventListener(type, listener, true);
     if (activeIntents.get(container)?.cancel === cancel) activeIntents.delete(container);
   };
 
@@ -150,11 +163,16 @@ export function startScrollIntent({
   if (content && content !== container) observer?.observe(content);
 
   const onUserInput = () => cancel();
+  const onKeyDown = (event: Event) => {
+    const key = (event as KeyboardEvent).key;
+    if (key && MODIFIER_KEYS.has(key)) return;
+    cancel();
+  };
   const attachInputListeners = () => {
-    if (disposed || typeof document === "undefined") return;
+    if (disposed) return;
     for (const type of ["wheel", "touchstart", "pointerdown", "keydown"]) {
-      const listener = onUserInput as EventListener;
-      document.addEventListener(type, listener, { capture: true, passive: true });
+      const listener = (type === "keydown" ? onKeyDown : onUserInput) as EventListener;
+      container.addEventListener(type, listener, { capture: true, passive: true });
       inputListeners.push([type, listener]);
     }
   };

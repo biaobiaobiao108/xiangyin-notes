@@ -3,6 +3,7 @@ import React from "react";
 import { renderToString } from "react-dom/server";
 import {
   AutoReadingHUD,
+  advanceAutoReadingFrame,
   clampPresetIndex,
   handleReadingKeyDown,
   presetIndexForDrag,
@@ -53,6 +54,95 @@ function mockTarget(matcher: (selector: string) => boolean) {
     closest: (selector: string) => (matcher(selector) ? ({} as Element) : null),
   } as unknown as EventTarget;
 }
+
+describe("auto reading frame", () => {
+  it("starts the bottom timer once and stops after it stays stable", () => {
+    let frame = advanceAutoReadingFrame({
+      scrollTop: 100,
+      subpixel: 0,
+      bottom: null,
+      maxScroll: 100,
+      pxToMove: 1.5,
+      timestamp: 1000,
+      pendingLayout: false,
+    });
+    expect(frame).toMatchObject({
+      scrollTop: 100,
+      stop: false,
+      bottom: { maxScroll: 100, since: 1000 },
+    });
+
+    frame = advanceAutoReadingFrame({
+      ...frame,
+      maxScroll: 100,
+      pendingLayout: false,
+      timestamp: 1200,
+      pxToMove: 1.5,
+    });
+    expect(frame.stop).toBe(false);
+    expect(frame.bottom).toEqual({ maxScroll: 100, since: 1000 });
+
+    frame = advanceAutoReadingFrame({
+      ...frame,
+      maxScroll: 100,
+      pendingLayout: false,
+      timestamp: 1320,
+      pxToMove: 1.5,
+    });
+    expect(frame.stop).toBe(true);
+  });
+
+  it("waits for pending diagrams and restarts when the bottom moves", () => {
+    const pending = advanceAutoReadingFrame({
+      scrollTop: 100,
+      subpixel: 0,
+      bottom: { maxScroll: 100, since: 0 },
+      maxScroll: 100,
+      pxToMove: 1.5,
+      timestamp: 500,
+      pendingLayout: true,
+    });
+    expect(pending.bottom).toBeNull();
+    expect(pending.stop).toBe(false);
+
+    const moved = advanceAutoReadingFrame({
+      scrollTop: 100,
+      subpixel: 0,
+      bottom: null,
+      maxScroll: 600,
+      pxToMove: 1.5,
+      timestamp: 600,
+      pendingLayout: false,
+    });
+    expect(moved.scrollTop).toBe(101);
+    expect(moved.bottom).toBeNull();
+    expect(moved.stop).toBe(false);
+  });
+
+  it("advances with subpixel accumulation away from the bottom", () => {
+    const first = advanceAutoReadingFrame({
+      scrollTop: 0,
+      subpixel: 0,
+      bottom: null,
+      maxScroll: 500,
+      pxToMove: 0.75,
+      timestamp: 0,
+      pendingLayout: false,
+    });
+    expect(first.scrollTop).toBe(0);
+    expect(first.subpixel).toBe(0.75);
+
+    const second = advanceAutoReadingFrame({
+      ...first,
+      maxScroll: 500,
+      pendingLayout: false,
+      pxToMove: 0.75,
+      timestamp: 16,
+    });
+    expect(second.scrollTop).toBe(1);
+    expect(second.subpixel).toBe(0.5);
+  });
+});
 
 describe("AutoReadingHUD component", () => {
   it("renders correctly in initial paused state with controls, dial wheel, and pure numbers", () => {

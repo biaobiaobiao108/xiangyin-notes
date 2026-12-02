@@ -9,12 +9,14 @@ type ScrollProbe = {
   scrollLeft: number;
   scrollWidth: number;
   clientWidth: number;
+  addEventListener(type: string, listener: EventListenerOrEventListenerObject): void;
+  removeEventListener(type: string, listener: EventListenerOrEventListenerObject): void;
+  dispatch(type: string, event?: { key?: string }): void;
 };
 
 const originalFrame = globalThis.requestAnimationFrame;
 const originalCancelFrame = globalThis.cancelAnimationFrame;
 const originalResizeObserver = globalThis.ResizeObserver;
-const originalDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
 const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
 
 let frames: FrameRequest[] = [];
@@ -41,26 +43,6 @@ class FakeResizeObserver {
   }
 }
 
-class FakeDocument {
-  private listeners = new Map<string, Set<EventListener>>();
-
-  addEventListener(type: string, listener: EventListenerOrEventListenerObject) {
-    const set = this.listeners.get(type) ?? new Set<EventListener>();
-    if (typeof listener === "function") set.add(listener);
-    this.listeners.set(type, set);
-  }
-
-  removeEventListener(type: string, listener: EventListenerOrEventListenerObject) {
-    if (typeof listener === "function") this.listeners.get(type)?.delete(listener);
-  }
-
-  dispatch(type: string) {
-    for (const listener of this.listeners.get(type) ?? []) listener({} as Event);
-  }
-}
-
-let fakeDocument: FakeDocument;
-
 function flushFrames(timestamp = 1000) {
   const pending = frames;
   frames = [];
@@ -72,6 +54,7 @@ function triggerResize() {
 }
 
 function makeScroller(scrollHeight = 200, clientHeight = 100) {
+  const listeners = new Map<string, Set<EventListener>>();
   return {
     scrollHeight,
     clientHeight,
@@ -79,6 +62,17 @@ function makeScroller(scrollHeight = 200, clientHeight = 100) {
     scrollLeft: 0,
     scrollWidth: 0,
     clientWidth: 0,
+    addEventListener(type: string, listener: EventListenerOrEventListenerObject) {
+      const set = listeners.get(type) ?? new Set<EventListener>();
+      if (typeof listener === "function") set.add(listener);
+      listeners.set(type, set);
+    },
+    removeEventListener(type: string, listener: EventListenerOrEventListenerObject) {
+      if (typeof listener === "function") listeners.get(type)?.delete(listener);
+    },
+    dispatch(type: string, event: { key?: string } = {}) {
+      for (const listener of listeners.get(type) ?? []) listener(event as Event);
+    },
   };
 }
 
@@ -90,7 +84,6 @@ beforeEach(() => {
   frames = [];
   frameId = 0;
   FakeResizeObserver.instances = [];
-  fakeDocument = new FakeDocument();
   globalThis.requestAnimationFrame = (callback) => {
     frameId += 1;
     frames.push({ id: frameId, callback });
@@ -100,18 +93,12 @@ beforeEach(() => {
     frames = frames.filter((frame) => frame.id !== id);
   };
   globalThis.ResizeObserver = FakeResizeObserver as unknown as typeof ResizeObserver;
-  Object.defineProperty(globalThis, "document", {
-    configurable: true,
-    value: fakeDocument,
-  });
 });
 
 afterEach(() => {
   globalThis.requestAnimationFrame = originalFrame;
   globalThis.cancelAnimationFrame = originalCancelFrame;
   globalThis.ResizeObserver = originalResizeObserver;
-  if (originalDocument) Object.defineProperty(globalThis, "document", originalDocument);
-  else delete (globalThis as { document?: Document }).document;
   if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow);
 });
 
@@ -167,7 +154,7 @@ describe("scroll intent", () => {
     expect(hasScrollIntent(asElement(container))).toBe(true);
 
     await Promise.resolve();
-    fakeDocument.dispatch("wheel");
+    container.dispatch("wheel");
     expect(hasScrollIntent(asElement(container))).toBe(false);
 
     container.scrollHeight = 600;
@@ -206,11 +193,35 @@ describe("scroll intent", () => {
       resolveTop: () => 40,
     });
 
-    fakeDocument.dispatch("keydown");
+    container.dispatch("keydown", { key: "End" });
     expect(hasScrollIntent(asElement(container))).toBe(true);
 
     await Promise.resolve();
-    fakeDocument.dispatch("keydown");
+    container.dispatch("keydown", { key: "ArrowDown" });
     expect(hasScrollIntent(asElement(container))).toBe(false);
+  });
+
+  test("modifier keys and other scroll containers do not take over", async () => {
+    const note = makeScroller();
+    const otherPane = makeScroller();
+    startScrollIntent({
+      container: asElement(note),
+      content: asElement(note),
+      behavior: "auto",
+      resolveTop: () => note.scrollHeight - note.clientHeight,
+    });
+    startScrollIntent({
+      container: asElement(otherPane),
+      content: asElement(otherPane),
+      behavior: "auto",
+      resolveTop: () => otherPane.scrollHeight - otherPane.clientHeight,
+    });
+    await Promise.resolve();
+
+    note.dispatch("keydown", { key: "Shift" });
+    otherPane.dispatch("keydown", { key: "ArrowDown" });
+
+    expect(hasScrollIntent(asElement(note))).toBe(true);
+    expect(hasScrollIntent(asElement(otherPane))).toBe(false);
   });
 });

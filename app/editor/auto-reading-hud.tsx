@@ -126,6 +126,54 @@ export function updateFocalElement(container: HTMLElement | null, enabled: boole
   }
 }
 
+export type AutoReadingBottomState = { maxScroll: number; since: number } | null;
+
+export function advanceAutoReadingFrame({
+  scrollTop,
+  subpixel,
+  bottom,
+  maxScroll,
+  pxToMove,
+  timestamp,
+  pendingLayout,
+}: {
+  scrollTop: number;
+  subpixel: number;
+  bottom: AutoReadingBottomState;
+  maxScroll: number;
+  pxToMove: number;
+  timestamp: number;
+  pendingLayout: boolean;
+}) {
+  if (scrollTop >= maxScroll - 1) {
+    if (pendingLayout) return { scrollTop: maxScroll, subpixel, bottom: null, stop: false };
+    if (!bottom || bottom.maxScroll !== maxScroll) {
+      return {
+        scrollTop: maxScroll,
+        subpixel,
+        bottom: { maxScroll, since: timestamp },
+        stop: false,
+      };
+    }
+    return {
+      scrollTop: maxScroll,
+      subpixel,
+      bottom,
+      stop: timestamp - bottom.since >= 320,
+    };
+  }
+
+  const nextSubpixel = subpixel + pxToMove;
+  if (nextSubpixel < 1) return { scrollTop, subpixel: nextSubpixel, bottom: null, stop: false };
+  const step = Math.floor(nextSubpixel);
+  return {
+    scrollTop: Math.min(maxScroll, scrollTop + step),
+    subpixel: nextSubpixel - step,
+    bottom: null,
+    stop: false,
+  };
+}
+
 export type AutoReadingHUDProps = {
   scrollTargetRef: React.RefObject<HTMLElement | null>;
   onExit?: () => void;
@@ -234,7 +282,7 @@ export function AutoReadingHUD({ scrollTargetRef, onExit }: AutoReadingHUDProps)
   const subpixelRef = useRef(0);
   const lastTimeRef = useRef<number | null>(null);
   const animFrameRef = useRef<number | null>(null);
-  const bottomStableRef = useRef<{ maxScroll: number; since: number } | null>(null);
+  const bottomStableRef = useRef<AutoReadingBottomState>(null);
 
   const handleSpeedDown = useCallback(() => {
     setPresetIndex((prev) => {
@@ -393,43 +441,28 @@ export function AutoReadingHUD({ scrollTargetRef, onExit }: AutoReadingHUDProps)
       const elapsed = Math.min(100, timestamp - lastTimeRef.current);
       lastTimeRef.current = timestamp;
 
-      const pxToMove = (speedRef.current * elapsed) / 1000;
-      subpixelRef.current += pxToMove;
-
       const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
+      const atBottom = container.scrollTop >= maxScroll - 1;
+      const frame = advanceAutoReadingFrame({
+        scrollTop: container.scrollTop,
+        subpixel: subpixelRef.current,
+        bottom: bottomStableRef.current,
+        maxScroll,
+        pxToMove: (speedRef.current * elapsed) / 1000,
+        timestamp,
+        pendingLayout: atBottom && Boolean(container.querySelector('[data-layout-pending="true"]')),
+      });
+      container.scrollTop = frame.scrollTop;
+      subpixelRef.current = frame.subpixel;
+      bottomStableRef.current = frame.bottom;
 
-      if (container.scrollTop >= maxScroll - 1) {
-        const pendingLayout = container.querySelector('[data-layout-pending="true"]');
-        if (pendingLayout) {
-          bottomStableRef.current = null;
-          container.scrollTop = maxScroll;
-        } else {
-          const stable = bottomStableRef.current;
-          if (!stable || stable.maxScroll !== maxScroll) {
-            bottomStableRef.current = { maxScroll, since: timestamp };
-            container.scrollTop = maxScroll;
-          } else if (timestamp - stable.since >= 320) {
-            setIsPlaying(false);
-            isPlayingRef.current = false;
-            lastTimeRef.current = null;
-            bottomStableRef.current = null;
-            updateFocalElement(container, focusReadingRef.current);
-            return;
-          } else {
-            container.scrollTop = maxScroll;
-          }
-        }
-      } else {
+      if (frame.stop) {
+        setIsPlaying(false);
+        isPlayingRef.current = false;
+        lastTimeRef.current = null;
         bottomStableRef.current = null;
-      }
-
-      if (subpixelRef.current >= 1) {
-        const step = Math.floor(subpixelRef.current);
-        subpixelRef.current -= step;
-        const targetTop = Math.min(maxScroll, container.scrollTop + step);
-        container.scrollTop = targetTop;
-
-        if (targetTop >= maxScroll) bottomStableRef.current = null;
+        updateFocalElement(container, focusReadingRef.current);
+        return;
       }
 
       animFrameRef.current = requestAnimationFrame(loop);
