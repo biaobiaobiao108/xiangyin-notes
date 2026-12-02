@@ -4,7 +4,7 @@
   flex-direction: column;
   min-height: 0;
 }
-.note-list-body {
+.note-list-body:not([hidden]) {
   display: flex;
   flex: 1 1 0;
   flex-direction: column;

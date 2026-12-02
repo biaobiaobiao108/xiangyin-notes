@@ -123,21 +123,23 @@ export const NoteListPanel = memo(function NoteListPanel({
     isMobileViewport && !inert,
     virtualizationScope,
   );
-  const mountedRef = useRef(false);
+  const previousPanelViewRef = useRef({ outlineOpen, transitionToken });
 
   useLayoutEffect(() => {
-    // 首次渲染由页面入场动效负责，这里只处理面板保持挂载时的视图切换。
-    if (!mountedRef.current) {
-      mountedRef.current = true;
-      return;
-    }
-    if (transitionToken === 0 || !panelRef.current) return;
-    const panel = panelRef.current;
-    const content = panel.querySelector<HTMLElement>(".note-list-content");
+    const previousView = previousPanelViewRef.current;
+    previousPanelViewRef.current = { outlineOpen, transitionToken };
+    const outlineChanged = previousView.outlineOpen !== outlineOpen;
+    const collectionChanged =
+      transitionToken !== 0 && previousView.transitionToken !== transitionToken;
+    if (!outlineChanged && !collectionChanged) return;
+    const content = panelRef.current?.querySelector<HTMLElement>(".note-list-content");
     if (!content) return;
-    const animation = playEntranceAnimation(content, "page-content-in");
+    const animation = playEntranceAnimation(
+      content,
+      outlineChanged ? "note-fade-in" : "page-content-in",
+    );
     return () => animation?.cancel();
-  }, [transitionToken]);
+  }, [outlineOpen, transitionToken]);
 
   const [draggingNoteIds, setDraggingNoteIds] = useState<ReadonlySet<string> | null>(null);
   const dragFrameRef = useRef<number | null>(null);

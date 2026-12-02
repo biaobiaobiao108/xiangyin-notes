@@ -24,10 +24,8 @@ import { type WikiLinkTitleSearch } from "./editor/wiki-link-suggestion";
 import { TableScrollbars } from "./editor/table-scrollbars";
 import { CardOutline } from "./editor/card-outline";
 import { MobileEditorFooter, MobileEditorOutline } from "./editor/mobile-editor-controls";
-import {
-  syncEditorActiveOutline,
-  useEditorOutlineNavigation,
-} from "./editor/use-editor-outline-navigation";
+import { syncEditorActiveOutline } from "./editor/outline-headings";
+import { useEditorOutlineNavigation } from "./editor/use-editor-outline-navigation";
 import { prepareMarkdownForEditor } from "./editor/prepare-markdown";
 import { BlockDragHandle } from "./editor/block-drag-handle";
 import { useEditorContextMenu } from "./editor/use-editor-context-menu";
@@ -192,13 +190,13 @@ export function NoteEditor({
   }
 
   const outlineScrollAnimRef = useRef<number | null>(null);
-  const programmaticOutlineScrollIdRef = useRef<string | null>(null);
+  const outlineNavigationTopRef = useRef<number | null>(null);
   const cancelOutlineSmoothScroll = useCallback(() => {
     if (outlineScrollAnimRef.current !== null) {
       cancelAnimationFrame(outlineScrollAnimRef.current);
       outlineScrollAnimRef.current = null;
     }
-    programmaticOutlineScrollIdRef.current = null;
+    outlineNavigationTopRef.current = null;
   }, []);
   const [editorStats, setEditorStats] = useState<EditorStats>(() => countEditorText(""));
   const editorScrollEdges = useScrollEdges(
@@ -326,15 +324,18 @@ export function NoteEditor({
   }, [flushMarkdownChange, onSaveNow]);
 
   const syncActiveOutlineFromSelection = useCallback(
-    (instance: Editor) =>
-      syncEditorActiveOutline(
+    (instance: Editor) => {
+      const synchronized = syncEditorActiveOutline(
         instance,
         editorScrollRef.current,
         outlineItemsRef.current,
         outlineHeadingElementsRef.current,
         onOutlineActiveChange,
-      ),
-    [onOutlineActiveChange, outlineItemsRef],
+      );
+      if (synchronized) cancelOutlineSmoothScroll();
+      return synchronized;
+    },
+    [cancelOutlineSmoothScroll, onOutlineActiveChange, outlineItemsRef],
   );
 
   const { backlinkCount, setBacklinkCount, deferredLoading } = useEditorNoteLifecycle({
@@ -396,7 +397,7 @@ export function NoteEditor({
     outlineItemsRef,
     outlineHeadingElementsRef,
     outlineSelectionSynchronizedRef,
-    programmaticOutlineScrollIdRef,
+    outlineNavigationTopRef,
     outlineScrollAnimRef,
     outlineItems,
     outlineStructureKey,
