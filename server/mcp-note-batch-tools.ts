@@ -1,5 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { readNote } from "./note-query";
 import {
   noteTagsSchema,
   validMcpTags,
@@ -7,8 +8,7 @@ import {
   compactConflictNote,
   conciseWriteNote,
   normalizeMcpError,
-  notesRoute,
-  updateNoteRoute,
+  updateMcpNote,
   resolveNotebook,
   type McpToolContext,
 } from "./mcp-helpers";
@@ -67,23 +67,14 @@ export function registerMcpNoteBatchTools(
         })
         .strict(),
     },
-    async ({
-      notes,
-      notebookId,
-      notebookName,
-      isFavorite,
-      deleted,
-      tags,
-      removeTags,
-      replaceTags,
-    }) => {
+    ({ notes, notebookId, notebookName, isFavorite, deleted, tags, removeTags, replaceTags }) => {
       if (!user)
         return responseValue(
           { error: { code: "UNAUTHENTICATED", message: "MCP 请求未通过认证" } },
           true,
         );
       if (notebookId === undefined && notebookName !== undefined) {
-        const resolved = await resolveNotebook(options, user, { notebookName });
+        const resolved = resolveNotebook(options, user, { notebookName });
         if (resolved.error) return responseValue({ error: resolved.error }, true);
         notebookId = resolved.notebook!.id;
       }
@@ -137,21 +128,11 @@ export function registerMcpNoteBatchTools(
       const results: Record<string, unknown>[] = [];
       for (const note of notes) {
         let version = note.expectedVersion;
-        let currentNote: Record<string, unknown> | undefined;
+        let currentNote;
         if (version === undefined) {
-          const current = await notesRoute(
-            options,
-            user,
-            "GET",
-            ["notes", note.noteId],
-            `/api/notes/${encodeURIComponent(note.noteId)}`,
-          );
-          if (current.status !== 200) {
-            const rawError =
-              current.body.error && typeof current.body.error === "object"
-                ? (current.body.error as Record<string, unknown>)
-                : { code: "MCP_OPERATION_FAILED", message: "读取笔记版本失败" };
-            const error = normalizeMcpError(rawError);
+          const current = readNote(options.database, user.id, note.noteId);
+          if ("error" in current) {
+            const error = normalizeMcpError(current.error);
             results.push({
               noteId: note.noteId,
               ok: false,
@@ -163,24 +144,10 @@ export function registerMcpNoteBatchTools(
             });
             continue;
           }
-          const fetched = current.body.note as Record<string, unknown> | undefined;
-          if (
-            !fetched ||
-            typeof fetched !== "object" ||
-            Array.isArray(fetched) ||
-            typeof fetched.version !== "number"
-          ) {
-            results.push({
-              noteId: note.noteId,
-              ok: false,
-              error: { code: "NOTE_READ_FAILED", message: "读取笔记版本失败" },
-            });
-            continue;
-          }
-          currentNote = fetched;
-          version = fetched.version;
+          currentNote = current.note;
+          version = current.note.version;
         }
-        const result = await updateNoteRoute(options, user, {
+        const result = updateMcpNote(options, user, {
           noteId: note.noteId,
           version,
           currentNote,
@@ -191,9 +158,9 @@ export function registerMcpNoteBatchTools(
           removeTags,
           replaceTags,
         });
-        if (result.status === 200) {
-          const updatedNote = result.body.note as Record<string, unknown> | undefined;
-          const noop = updatedNote !== undefined && updatedNote.version === version;
+        if (!("error" in result)) {
+          const updatedNote = result.note;
+          const noop = updatedNote?.version === version;
           results.push({
             noteId: note.noteId,
             ok: true,
@@ -201,11 +168,7 @@ export function registerMcpNoteBatchTools(
             ...(noop ? { noop: true } : {}),
           });
         } else {
-          const rawError =
-            result.body.error && typeof result.body.error === "object"
-              ? (result.body.error as Record<string, unknown>)
-              : { code: "MCP_OPERATION_FAILED", message: "笔记更新失败" };
-          const error = normalizeMcpError(rawError);
+          const error = normalizeMcpError(result.error);
           results.push({
             noteId: note.noteId,
             ok: false,

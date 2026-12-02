@@ -1,8 +1,8 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { first, NOTE_CONTENT_MAX_LENGTH } from "./core";
-import { KANBAN_STATUSES } from "./routes/kanban";
-import { VALID_NOTEBOOK_ICONS } from "./routes/notebooks";
+import { KANBAN_STATUSES } from "./kanban";
+import { VALID_NOTEBOOK_ICONS } from "./notebooks";
 import { getMarkdownOutline, locateMarkdownSection } from "./mcp-sections";
 import {
   noteTagsSchema,
@@ -11,13 +11,14 @@ import {
   withSaveLock,
   appendMarkdownTags,
   conciseWriteNote,
-  routeError,
+  mcpOperationError,
   isDeletedNote,
   noteInTrashError,
   noteWriteError,
-  notesRoute,
-  notebooksRoute,
-  updateNoteRoute,
+  readMcpNote,
+  saveMcpNotebook,
+  createMcpNote,
+  updateMcpNote,
   noteByTitle,
   resolveNotebook,
   type McpToolContext,
@@ -42,22 +43,22 @@ export function registerMcpContentTools(
         })
         .strict(),
     },
-    async ({ name, color, icon }) => {
+    ({ name, color, icon }) => {
       if (!user)
         return responseValue(
           { error: { code: "UNAUTHENTICATED", message: "MCP 请求未通过认证" } },
           true,
         );
-      const existing = await resolveNotebook(options, user, { notebookName: name });
+      const existing = resolveNotebook(options, user, { notebookName: name });
       if (existing.notebook) return responseValue({ notebook: existing.notebook, created: false });
-      const created = await notebooksRoute(options, user, "POST", { name, color, icon });
-      if (created.status === 201) return responseValue({ ...created.body, created: true });
-      if ((created.body.error as Record<string, unknown>)?.code === "NOTEBOOK_EXISTS") {
-        const existing = await resolveNotebook(options, user, { notebookName: name });
+      const created = saveMcpNotebook(options, user, { name, color, icon });
+      if (!("error" in created)) return responseValue({ ...created, created: true });
+      if (created.error.code === "NOTEBOOK_EXISTS") {
+        const existing = resolveNotebook(options, user, { notebookName: name });
         if (existing.notebook)
           return responseValue({ notebook: existing.notebook, created: false });
       }
-      return routeError(created);
+      return mcpOperationError(created.error);
     },
   );
 
@@ -103,7 +104,7 @@ export function registerMcpContentTools(
         })
         .strict(),
     },
-    async ({
+    ({
       title,
       contentMarkdown = "",
       notebook,
@@ -141,8 +142,8 @@ export function registerMcpContentTools(
           { error: { code: "INVALID_NOTEBOOK_SELECTOR", message: "upsert 必须指定笔记本" } },
           true,
         );
-      return withSaveLock(options.database, async () => {
-        const resolved = await resolveNotebook(options, user, notebook ?? {});
+      return withSaveLock(options.database, () => {
+        const resolved = resolveNotebook(options, user, notebook ?? {});
         if (resolved.error) return responseValue({ error: resolved.error }, true);
         const notebookId =
           resolved.notebook?.id ??
@@ -159,7 +160,7 @@ export function registerMcpContentTools(
         const match =
           mode === "create" && allowDuplicateTitle
             ? undefined
-            : await noteByTitle(options, user, title, false, notebookId);
+            : noteByTitle(options, user, title, false, notebookId);
         if (mode === "create" && match && ("noteId" in match || match.error.code !== "NOT_FOUND")) {
           const candidates = "noteId" in match ? match.matches : match.error.matches;
           return responseValue(
@@ -190,42 +191,35 @@ export function registerMcpContentTools(
                 },
                 true,
               );
-            const result = await updateNoteRoute(options, user, {
+            const result = updateMcpNote(options, user, {
               noteId: match.noteId!,
               version: expectedVersion,
               title,
               contentMarkdown: markdown,
               includeContent,
             });
-            return result.status === 200
-              ? responseValue({ ...result.body, created: false }, false, {
+            return !("error" in result)
+              ? responseValue({ ...result, created: false }, false, {
                   writeResult: true,
                   includeContent,
                 })
-              : noteWriteError(result);
+              : noteWriteError(result.error);
           }
           if (match.error.code !== "NOT_FOUND")
             return responseValue({ error: { ...match.error, code: "AMBIGUOUS_NOTE" } }, true);
         }
-        const result = await notesRoute(
+        const result = createMcpNote(
           options,
           user,
-          "POST",
-          ["notes"],
-          `/api/notes${includeContent ? "" : "?response=summary"}`,
-          {
-            title,
-            contentMarkdown: markdown,
-            notebookId,
-            ...(kanbanStatus === undefined ? {} : { kanbanStatus }),
-          },
+          { title, contentMarkdown: markdown, notebookId, kanbanStatus },
+          includeContent,
         );
-        return result.status === 201
-          ? responseValue({ ...result.body, created: true }, false, {
+        return !("error" in result)
+          ? responseValue({ ...result, created: true }, false, {
               writeResult: true,
               includeContent,
             })
-          : noteWriteError(result);
+          : noteWriteError(result.error);
       });
     },
   );
@@ -252,22 +246,16 @@ export function registerMcpContentTools(
         .object({ noteId: sectionSelector.noteId, includeStats: includeStatsOption })
         .strict(),
     },
-    async ({ noteId, includeStats = true }) => {
+    ({ noteId, includeStats = true }) => {
       if (!user)
         return responseValue(
           { error: { code: "UNAUTHENTICATED", message: "MCP 请求未通过认证" } },
           true,
         );
-      const result = await notesRoute(
-        options,
-        user,
-        "GET",
-        ["notes", noteId],
-        `/api/notes/${encodeURIComponent(noteId)}`,
-      );
-      if (result.status !== 200) return routeError(result);
-      const note = result.body.note as Record<string, unknown>;
-      const headings = getMarkdownOutline(note.contentMarkdown as string);
+      const result = readMcpNote(options, user, noteId);
+      if ("error" in result) return mcpOperationError(result.error);
+      const note = result.note;
+      const headings = getMarkdownOutline(note.contentMarkdown);
       return responseValue({
         note: conciseWriteNote(note, includeStats),
         version: note.version,
@@ -288,22 +276,16 @@ export function registerMcpContentTools(
         "按 sectionId 或精确 heading 读取章节，包含标题和子章节；重复标题用 occurrence 指定。局部编辑时可用 includeStats=false。",
       inputSchema: z.object({ ...sectionSelector, includeStats: includeStatsOption }).strict(),
     },
-    async ({ noteId, includeStats = true, ...selector }) => {
+    ({ noteId, includeStats = true, ...selector }) => {
       if (!user)
         return responseValue(
           { error: { code: "UNAUTHENTICATED", message: "MCP 请求未通过认证" } },
           true,
         );
-      const result = await notesRoute(
-        options,
-        user,
-        "GET",
-        ["notes", noteId],
-        `/api/notes/${encodeURIComponent(noteId)}`,
-      );
-      if (result.status !== 200) return routeError(result);
-      const note = result.body.note as Record<string, unknown>;
-      const body = note.contentMarkdown as string;
+      const result = readMcpNote(options, user, noteId);
+      if ("error" in result) return mcpOperationError(result.error);
+      const note = result.note;
+      const body = note.contentMarkdown;
       const located = locateMarkdownSection(body, selector);
       if ("error" in located) return responseValue({ error: located.error }, true);
       const { start, end, ...section } = located.section;
@@ -330,7 +312,7 @@ export function registerMcpContentTools(
         })
         .strict(),
     },
-    async ({
+    ({
       noteId,
       contentMarkdown,
       expectedVersion: version,
@@ -343,15 +325,9 @@ export function registerMcpContentTools(
           { error: { code: "UNAUTHENTICATED", message: "MCP 请求未通过认证" } },
           true,
         );
-      const current = await notesRoute(
-        options,
-        user,
-        "GET",
-        ["notes", noteId],
-        `/api/notes/${encodeURIComponent(noteId)}`,
-      );
-      if (current.status !== 200) return routeError(current);
-      const note = current.body.note as Record<string, unknown>;
+      const current = readMcpNote(options, user, noteId);
+      if ("error" in current) return mcpOperationError(current.error);
+      const note = current.note;
       if (version !== undefined && version !== note.version)
         return responseValue(
           {
@@ -383,7 +359,7 @@ export function registerMcpContentTools(
         return count;
       };
 
-      const body = note.contentMarkdown as string;
+      const body = note.contentMarkdown;
       const located = locateMarkdownSection(body, selector);
       if ("error" in located) return responseValue({ error: located.error }, true);
       const { start, end } = located.section;
@@ -396,16 +372,16 @@ export function registerMcpContentTools(
           ? `${contentMarkdown}${lineBreak.repeat(Math.max(0, 2 - trailingBreaks))}`
           : contentMarkdown;
       const markdown = `${body.slice(0, start)}${addition}${body.slice(end)}`;
-      const result = await updateNoteRoute(options, user, {
+      const result = updateMcpNote(options, user, {
         noteId,
-        version: note.version as number,
+        version: note.version,
         contentMarkdown: markdown,
         includeContent,
         includeStats,
       });
-      return result.status === 200
-        ? responseValue(result.body, false, { writeResult: true, includeContent, includeStats })
-        : noteWriteError(result, includeStats);
+      return !("error" in result)
+        ? responseValue(result, false, { writeResult: true, includeContent, includeStats })
+        : noteWriteError(result.error, includeStats);
     },
   );
 }

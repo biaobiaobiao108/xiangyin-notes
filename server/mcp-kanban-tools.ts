@@ -1,8 +1,15 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { KanbanCard } from "../shared/types";
-import { kanbanRoute, routeError, type McpToolContext } from "./mcp-helpers";
-import { KANBAN_STATUSES } from "./routes/kanban";
+import { mcpOperationError, type McpToolContext } from "./mcp-helpers";
+import {
+  addKanbanCard,
+  KANBAN_STATUSES,
+  listKanbanCards,
+  removeKanbanCard,
+  updateKanbanCard,
+} from "./kanban";
+import { publishWorkspaceChange } from "./realtime";
 
 const idSchema = z.string().trim().min(1).max(200);
 const statusSchema = z.enum(KANBAN_STATUSES);
@@ -54,22 +61,17 @@ export function registerMcpKanbanTools(
           .describe("沿用筛选条件并传入上一页 nextCursor"),
       }),
     },
-    async ({ status, notebookId, noteId, limit = 20, cursor }) => {
+    ({ status, notebookId, noteId, limit = 20, cursor }) => {
       if (!user) return unauthenticated();
-      const query = new URLSearchParams({ limit: String(limit) });
-      if (status !== undefined) query.set("status", status);
-      if (notebookId !== undefined) query.set("notebookId", notebookId);
-      if (noteId !== undefined) query.set("noteId", noteId);
-      if (cursor !== undefined) query.set("cursor", cursor);
-      const result = await kanbanRoute(options, user, "GET", { query });
-      if (result.status !== 200) return routeError(result);
-      const { cards, total, hasMore, nextCursor } = result.body;
-      return responseValue({
-        cards: (cards as KanbanCard[]).map(cardSummary),
-        total,
-        hasMore,
-        nextCursor,
+      const result = listKanbanCards(options.database, user.id, {
+        status,
+        notebookId,
+        noteId,
+        limit,
+        cursor,
       });
+      if ("error" in result) return mcpOperationError(result.error);
+      return responseValue({ ...result, cards: result.cards.map(cardSummary) });
     },
   );
 
@@ -92,7 +94,7 @@ export function registerMcpKanbanTools(
           .describe("move 和 remove 必填，使用卡片的 updatedAt"),
       }),
     },
-    async (input) => {
+    (input) => {
       if (!user) return unauthenticated();
       const parsed = actionSchema.safeParse(input);
       if (!parsed.success) {
@@ -109,41 +111,32 @@ export function registerMcpKanbanTools(
       }
 
       const { action, noteId } = parsed.data;
+      const { database } = options;
+      const notify = () => publishWorkspaceChange(options, user.id, { resource: "notes", noteId });
       if (action === "add") {
-        const result = await kanbanRoute(options, user, "POST", {
-          payload: { noteId, status: parsed.data.status },
-        });
-        if (
-          result.status === 201 ||
-          (result.body.error as { code?: string })?.code === "KANBAN_CARD_EXISTS"
-        ) {
-          return responseValue({
-            card: cardSummary(result.body.card as KanbanCard),
-            created: result.status === 201,
-          });
-        }
-        return routeError(result);
+        const result = addKanbanCard(database, user.id, { noteId, status: parsed.data.status });
+        if ("error" in result) return mcpOperationError(result.error);
+        if (result.created) notify();
+        return responseValue({ card: cardSummary(result.card), created: result.created });
       }
 
       const { expectedUpdatedAt } = parsed.data;
       if (action === "remove") {
-        const result = await kanbanRoute(options, user, "DELETE", {
-          noteId,
-          payload: { expectedUpdatedAt },
-        });
-        return result.status === 200
-          ? responseValue({ noteId, removed: true })
-          : routeError(result);
+        const result = removeKanbanCard(database, user.id, noteId, { expectedUpdatedAt });
+        if ("error" in result) return mcpOperationError(result.error);
+        notify();
+        return responseValue({ noteId, removed: true });
       }
 
       const { status, beforeNoteId } = parsed.data;
-      const result = await kanbanRoute(options, user, "PATCH", {
-        noteId,
-        payload: { status, beforeNoteId: beforeNoteId ?? null, expectedUpdatedAt },
+      const result = updateKanbanCard(database, user.id, noteId, {
+        status,
+        beforeNoteId: beforeNoteId ?? null,
+        expectedUpdatedAt,
       });
-      return result.status === 200
-        ? responseValue({ card: cardSummary(result.body.card as KanbanCard) })
-        : routeError(result);
+      if ("error" in result) return mcpOperationError(result.error);
+      notify();
+      return responseValue({ card: cardSummary(result.card!) });
     },
   );
 }

@@ -69,13 +69,6 @@ export function findTextMatches(
   return { matchCount, matches, truncated: matchCount > matches.length, selectedOffset };
 }
 
-export type RouteResult = {
-  status: number;
-  body: Record<string, unknown>;
-};
-
-// Serialize convenience saves so concurrent title upserts do not both create a note.
-
 const BUSINESS_RECOVERY_ACTIONS: Record<string, string> = {
   NOTE_EXISTS:
     "使用候选 version 作为 expectedVersion 并在指定笔记本内 upsert；多个候选请按 noteId 操作，或使用新标题。",
@@ -359,13 +352,8 @@ export function invalidMcpTagsError(tags: readonly string[]) {
   );
 }
 
-export function routeError(result: RouteResult, includeStats = true) {
-  const error = result.body.error;
-  const normalizedError =
-    error && typeof error === "object"
-      ? (error as Record<string, unknown>)
-      : { code: "MCP_OPERATION_FAILED", message: "笔记操作失败" };
-  return responseValue({ error: normalizeMcpError(normalizedError) }, true, { includeStats });
+export function mcpOperationError(error: Record<string, unknown>, includeStats = true) {
+  return responseValue({ error: normalizeMcpError(error) }, true, { includeStats });
 }
 
 export function normalizeMcpError(error: Record<string, unknown>): Record<string, unknown> {
@@ -398,17 +386,12 @@ export function noteInTrashError() {
   );
 }
 
-export function noteWriteError(result: RouteResult, includeStats = true) {
-  const error = result.body.error;
-  if (
-    error &&
-    typeof error === "object" &&
-    (error as Record<string, unknown>).code === "INVALID_ASSET"
-  ) {
+export function noteWriteError(error: Record<string, unknown>, includeStats = true) {
+  if (error.code === "INVALID_ASSET") {
     return responseValue(
       {
         error: {
-          ...(error as Record<string, unknown>),
+          ...error,
           message:
             "该图片引用无法写入：MCP 不提供图片上传；请使用 HTTPS 图片地址，或当前用户已上传且可用于此笔记的附件引用。",
         },
@@ -416,22 +399,18 @@ export function noteWriteError(result: RouteResult, includeStats = true) {
       true,
     );
   }
-  if (
-    error &&
-    typeof error === "object" &&
-    (error as Record<string, unknown>).code === "NOTE_TOO_LARGE"
-  ) {
+  if (error.code === "NOTE_TOO_LARGE") {
     return responseValue(
       {
         error: {
-          ...(error as Record<string, unknown>),
+          ...error,
           message: `笔记标题或正文超出长度限制（正文最多 ${NOTE_CONTENT_MAX_LENGTH.toLocaleString("en-US")} 个 UTF-16 code units）；请缩短正文或使用 replace_in_note 修正局部内容。分段追加不能突破单篇笔记的正文上限。`,
         },
       },
       true,
     );
   }
-  return routeError(result, includeStats);
+  return mcpOperationError(error, includeStats);
 }
 
 export type McpToolContext = {

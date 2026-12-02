@@ -1,12 +1,5 @@
 import type { NoteSort, NoteSummary, NoteView } from "../../shared/types";
-import {
-  json,
-  NOTE_LIST_SELECT,
-  parseIndexedTags,
-  toNote,
-  type NoteRow,
-  type SqlValue,
-} from "../core";
+import { NOTE_LIST_SELECT, parseIndexedTags, toNote, type NoteRow, type SqlValue } from "../core";
 import type { SqliteDatabase } from "../db";
 import { shortSearchToken } from "../note-search";
 import { buildFtsMatchQuery, normalizeSearchTitle, searchContains } from "../search-text";
@@ -302,7 +295,7 @@ export function buildOptimizedNoteListPlan(input: {
   return { sql, params };
 }
 
-export function respondNoteList(
+export function buildNoteListPage(
   rows: (NoteRow & { tags_json: string; relevance_score: number; match_snippet?: string })[],
   pageLimit: number,
   sort: SearchSort,
@@ -351,9 +344,9 @@ export function respondNoteList(
           ...(revision !== undefined ? { revision } : {}),
         })
       : undefined;
-  return json({
+  return {
     notes,
     ...(includeTotal ? { total: total ?? 0 } : {}),
     ...(hasMore ? { hasMore: true, nextCursor } : {}),
-  });
+  };
 }

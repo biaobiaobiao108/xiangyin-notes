@@ -375,7 +375,7 @@ async function handleApi(request: Request, options: ServerOptions, requestUrl?: 
   }
 
   const ctx: RouteContext = { request, url, method, segments, options };
-  if (segments[0] === "v1") return handleVersionedApiRoute(ctx, assetRoot);
+  if (segments[0] === "v1") return handleVersionedApiRoute(ctx);
   if (!API_RESOURCES.has(segments[0] ?? "")) return jsonError(404, "NOT_FOUND", "接口不存在");
   if (segments[0] === "export" && url.pathname !== "/api/export/library")
     return jsonError(404, "NOT_FOUND", "接口不存在");

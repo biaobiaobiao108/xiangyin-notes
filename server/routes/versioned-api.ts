@@ -1,15 +1,9 @@
-import { json, jsonError, type RouteContext } from "../core";
+import { json, jsonError, toFullNote, type RouteContext } from "../core";
 import { requireApiToken } from "../api-token";
+import { listNotes, readNote } from "../note-query";
 import { ensureEnvironmentUser, getAuthCredentials } from "./auth";
-import { handleNotesRoute } from "./notes";
+import { noteListInput, operationErrorResponse } from "./operation-response";
 import type { Note, NoteSummary } from "../../shared/types";
-
-type NotesListResponse = {
-  notes: NoteSummary[];
-  total?: number;
-  hasMore?: boolean;
-  nextCursor?: string;
-};
 
 function toApiNoteSummary(note: NoteSummary) {
   return {
@@ -31,10 +25,7 @@ function toApiNote(note: Note) {
   return { ...toApiNoteSummary(note), contentMarkdown: note.contentMarkdown };
 }
 
-export async function handleVersionedApiRoute(
-  ctx: RouteContext,
-  assetRoot: string,
-): Promise<Response> {
+export async function handleVersionedApiRoute(ctx: RouteContext): Promise<Response> {
   const { request, url, method, segments, options } = ctx;
   if (segments[1] !== "notes" || (segments.length !== 2 && segments.length !== 3))
     return jsonError(404, "NOT_FOUND", "接口不存在");
@@ -53,31 +44,14 @@ export async function handleVersionedApiRoute(
     );
 
   const user = await ensureEnvironmentUser(options.database, credentials, options.realtime);
-  const notePath = segments.slice(1).map(encodeURIComponent).join("/");
-  const internalUrl = new URL(url);
-  internalUrl.pathname = `/api/${notePath}`;
-  if (segments.length === 3) internalUrl.searchParams.delete("response");
-  const internalRequest = new Request(internalUrl, request);
-  const internalContext: RouteContext = {
-    ...ctx,
-    request: internalRequest,
-    url: internalUrl,
-    segments: segments.slice(1),
-  };
-  const internalResponse = await handleNotesRoute(internalContext, user, assetRoot);
-  if (!internalResponse) return jsonError(404, "NOT_FOUND", "接口不存在");
-  if (!internalResponse.ok) return internalResponse;
-
   if (segments.length === 2) {
-    const page = (await internalResponse.json()) as NotesListResponse;
-    return json({
-      notes: page.notes.map(toApiNoteSummary),
-      ...(page.total === undefined ? {} : { total: page.total }),
-      ...(page.hasMore === undefined ? {} : { hasMore: page.hasMore }),
-      ...(page.nextCursor === undefined ? {} : { nextCursor: page.nextCursor }),
-    });
+    const page = listNotes(options.database, user.id, noteListInput(url.searchParams));
+    if ("error" in page) return operationErrorResponse(page);
+    return json({ ...page, notes: page.notes.map(toApiNoteSummary) });
   }
 
-  const detail = (await internalResponse.json()) as { note: Note };
-  return json({ note: toApiNote(detail.note) });
+  const detail = readNote(options.database, user.id, segments[2]);
+  return "error" in detail
+    ? operationErrorResponse(detail)
+    : json({ note: toApiNote(toFullNote(detail.note)) });
 }

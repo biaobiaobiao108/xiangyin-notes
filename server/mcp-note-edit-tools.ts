@@ -4,13 +4,13 @@ import { NOTE_CONTENT_MAX_LENGTH } from "./core";
 import {
   countUnicodeCharacters,
   findTextMatches,
-  routeError,
+  mcpOperationError,
   isDeletedNote,
   noteInTrashError,
   noteWriteError,
-  notesRoute,
+  readMcpNote,
   appendToMarkdown,
-  updateNoteRoute,
+  updateMcpNote,
   type McpToolContext,
 } from "./mcp-helpers";
 
@@ -65,7 +65,7 @@ export function registerMcpNoteEditTools(
         })
         .strict(),
     },
-    async ({
+    ({
       noteId,
       oldText,
       newText,
@@ -92,21 +92,9 @@ export function registerMcpNoteEditTools(
             true,
           );
         }
-        const current = await notesRoute(
-          options,
-          user,
-          "GET",
-          ["notes", noteId],
-          `/api/notes/${encodeURIComponent(noteId)}`,
-        );
-        if (current.status !== 200) return routeError(current);
-        const note = current.body.note as Record<string, unknown> | undefined;
-        if (typeof note?.contentMarkdown !== "string" || typeof note.version !== "number") {
-          return responseValue(
-            { error: { code: "NOTE_READ_FAILED", message: "读取笔记正文或版本失败" } },
-            true,
-          );
-        }
+        const current = readMcpNote(options, user, noteId);
+        if ("error" in current) return mcpOperationError(current.error);
+        const note = current.note;
         if (version !== undefined && version !== note.version && !applyToLatest) {
           return responseValue(
             {
@@ -190,18 +178,18 @@ export function registerMcpNoteEditTools(
         const updatedBody = replaceAll
           ? body.replaceAll(oldText, () => newText)
           : `${body.slice(0, firstMatch)}${newText}${body.slice(firstMatch + oldText.length)}`;
-        const result = await updateNoteRoute(options, user, {
+        const result = updateMcpNote(options, user, {
           noteId,
           version: note.version,
           contentMarkdown: updatedBody,
           includeContent,
         });
-        return result.status === 200
-          ? responseValue({ ...result.body, replacedCount }, false, {
+        return !("error" in result)
+          ? responseValue({ ...result, replacedCount }, false, {
               writeResult: true,
               includeContent,
             })
-          : noteWriteError(result);
+          : noteWriteError(result.error);
       } catch (error) {
         console.error("[MCP] replace_in_note failed", error);
         return responseValue(
@@ -246,26 +234,15 @@ export function registerMcpNoteEditTools(
         })
         .strict(),
     },
-    async ({ noteId, expectedVersion: version, contentMarkdown, includeContent = false }) => {
+    ({ noteId, expectedVersion: version, contentMarkdown, includeContent = false }) => {
       if (!user)
         return responseValue(
           { error: { code: "UNAUTHENTICATED", message: "MCP 请求未通过认证" } },
           true,
         );
-      const current = await notesRoute(
-        options,
-        user,
-        "GET",
-        ["notes", noteId],
-        `/api/notes/${encodeURIComponent(noteId)}`,
-      );
-      if (current.status !== 200) return routeError(current);
-      const note = current.body.note as Record<string, unknown> | undefined;
-      if (typeof note?.contentMarkdown !== "string" || typeof note.version !== "number")
-        return responseValue(
-          { error: { code: "NOTE_READ_FAILED", message: "读取笔记正文或版本失败" } },
-          true,
-        );
+      const current = readMcpNote(options, user, noteId);
+      if ("error" in current) return mcpOperationError(current.error);
+      const note = current.note;
       if (version !== undefined && version !== note.version) {
         return responseValue(
           { error: { code: "VERSION_CONFLICT", message: "这篇笔记已在别处更新", current: note } },
@@ -274,15 +251,15 @@ export function registerMcpNoteEditTools(
       }
       if (isDeletedNote(note)) return noteInTrashError();
       const updatedBody = appendToMarkdown(note.contentMarkdown, contentMarkdown);
-      const result = await updateNoteRoute(options, user, {
+      const result = updateMcpNote(options, user, {
         noteId,
         version: version ?? note.version,
         contentMarkdown: updatedBody,
         includeContent,
       });
-      return result.status === 200
-        ? responseValue(result.body, false, { writeResult: true, includeContent })
-        : noteWriteError(result);
+      return !("error" in result)
+        ? responseValue(result, false, { writeResult: true, includeContent })
+        : noteWriteError(result.error);
     },
   );
 }

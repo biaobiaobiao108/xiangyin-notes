@@ -1,5 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { listNotes } from "./note-query";
 import {
   all,
   NOTE_CONTENT_MAX_LENGTH,
@@ -14,10 +15,11 @@ import {
   withPreviewLimit,
   withoutNotePreview,
   conciseWriteNote,
-  routeError,
+  mcpOperationError,
   noteWriteError,
-  notesRoute,
-  updateNoteRoute,
+  readMcpNote,
+  readMcpNoteSummary,
+  updateMcpNote,
   noteByTitle,
   resolveNotebook,
   type McpToolContext,
@@ -64,7 +66,7 @@ export function registerMcpNoteTools(
         })
         .strict(),
     },
-    async ({
+    ({
       query,
       tags,
       tagMode,
@@ -81,39 +83,28 @@ export function registerMcpNoteTools(
           { error: { code: "UNAUTHENTICATED", message: "MCP 请求未通过认证" } },
           true,
         );
-      const resolved = await resolveNotebook(options, user, { notebookId, notebookName });
+      const resolved = resolveNotebook(options, user, { notebookId, notebookName });
       if (resolved.error) return responseValue({ error: resolved.error }, true);
       notebookId = resolved.notebook?.id;
 
-      const url = new URL("/api/notes", "http://xiangying-notes.internal");
       if (tags && !validMcpTags(tags)) return invalidMcpTagsError(tags);
-      for (const value of tags ?? []) url.searchParams.append("tags", value);
-      if (tagMode) url.searchParams.set("tagMode", tagMode);
-      url.searchParams.set(
-        "sort",
-        sort === "created_desc" ? "created" : sort === "updated_desc" ? "updated" : "relevance",
-      );
-      url.searchParams.set("includeMatch", "1");
-      if (query) url.searchParams.set("query", query);
-      if (notebookId) url.searchParams.set("notebookId", notebookId);
-      if (view) url.searchParams.set("view", view);
-      if (cursor) url.searchParams.set("cursor", cursor);
-      // Counting every page doubles the query cost of a paginated search; hasMore
-      // and nextCursor already describe whether more results exist.
-      if (cursor) url.searchParams.set("includeTotal", "0");
-      url.searchParams.set("limit", String(limit));
-      const result = await notesRoute(
-        options,
-        user,
-        "GET",
-        ["notes"],
-        `${url.pathname}${url.search}`,
-      );
-      if (result.status !== 200) return routeError(result);
-      const notes = Array.isArray(result.body.notes)
-        ? (result.body.notes as Record<string, unknown>[])
-        : [];
-      return responseValue({ ...result.body, notes: withPreviewLimit(notes, previewLength) });
+      const result = listNotes(options.database, user.id, {
+        tags,
+        tagMode,
+        sort:
+          sort === "created_desc" ? "created" : sort === "updated_desc" ? "updated" : "relevance",
+        includeMatch: true,
+        // Match the UTF-8 normalization of the former query-string path.
+        query: query === undefined ? undefined : Buffer.from(query).toString("utf8"),
+        notebookId,
+        view,
+        cursor,
+        // Counting every page doubles the query cost. The cursor already signals more results.
+        includeTotal: !cursor,
+        limit,
+      });
+      if ("error" in result) return mcpOperationError(result.error);
+      return responseValue({ ...result, notes: withPreviewLimit(result.notes, previewLength) });
     },
   );
 
@@ -142,7 +133,7 @@ export function registerMcpNoteTools(
         })
         .strict(),
     },
-    async ({
+    ({
       noteId,
       title,
       notebookId,
@@ -167,33 +158,18 @@ export function registerMcpNoteTools(
         );
       }
       if (title !== undefined) {
-        const resolved = await resolveNotebook(options, user, { notebookId, notebookName });
+        const resolved = resolveNotebook(options, user, { notebookId, notebookName });
         if (resolved.error) return responseValue({ error: resolved.error }, true);
-        const match = await noteByTitle(
-          options,
-          user,
-          title,
-          includeDeleted,
-          resolved.notebook?.id,
-        );
+        const match = noteByTitle(options, user, title, includeDeleted, resolved.notebook?.id);
         if ("error" in match) return responseValue(match, true);
         noteId = match.noteId;
       }
-      const result = await notesRoute(
-        options,
-        user,
-        "GET",
-        ["notes", noteId as string],
-        `/api/notes/${encodeURIComponent(noteId as string)}${includeContent ? "" : "?response=summary"}`,
-      );
-      if (result.status !== 200) return routeError(result);
-      const body = includeContent ? withoutNotePreview(result.body) : result.body;
-      if (includeContent) return responseValue(body);
-      const note =
-        body.note && typeof body.note === "object" && !Array.isArray(body.note)
-          ? (body.note as Record<string, unknown>)
-          : undefined;
-      return responseValue({ ...body, ...(note ? { note: conciseWriteNote(note) } : {}) });
+      const result = includeContent
+        ? readMcpNote(options, user, noteId!)
+        : readMcpNoteSummary(options, user, noteId!);
+      if ("error" in result) return mcpOperationError(result.error);
+      if (includeContent) return responseValue(withoutNotePreview(result));
+      return responseValue({ note: conciseWriteNote(result.note) });
     },
   );
 
@@ -387,13 +363,7 @@ export function registerMcpNoteTools(
         })
         .strict(),
     },
-    async ({
-      noteId,
-      expectedVersion: version,
-      title,
-      contentMarkdown,
-      includeContent = false,
-    }) => {
+    ({ noteId, expectedVersion: version, title, contentMarkdown, includeContent = false }) => {
       if (!user)
         return responseValue(
           { error: { code: "UNAUTHENTICATED", message: "MCP 请求未通过认证" } },
@@ -415,16 +385,16 @@ export function registerMcpNoteTools(
           },
           true,
         );
-      const result = await updateNoteRoute(options, user, {
+      const result = updateMcpNote(options, user, {
         noteId,
         version,
         title,
         contentMarkdown,
         includeContent,
       });
-      return result.status === 200
-        ? responseValue(result.body, false, { writeResult: true, includeContent })
-        : noteWriteError(result);
+      return !("error" in result)
+        ? responseValue(result, false, { writeResult: true, includeContent })
+        : noteWriteError(result.error);
     },
   );
 }

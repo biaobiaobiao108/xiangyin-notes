@@ -1,7 +1,18 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { VALID_NOTEBOOK_ICONS } from "./routes/notebooks";
-import { routeError, notebooksRoute, resolveNotebook, type McpToolContext } from "./mcp-helpers";
+import {
+  deleteNotebook,
+  listNotebooks,
+  notebookDeletionTarget,
+  VALID_NOTEBOOK_ICONS,
+} from "./notebooks";
+import { publishWorkspaceChange } from "./realtime";
+import {
+  mcpOperationError,
+  saveMcpNotebook,
+  resolveNotebook,
+  type McpToolContext,
+} from "./mcp-helpers";
 
 export function registerMcpNotebookTools(
   server: McpServer,
@@ -14,14 +25,13 @@ export function registerMcpNotebookTools(
       description: "列出笔记本；count 不含回收站，totalCount 包含回收站，可用于删除确认。",
       inputSchema: z.object({}).strict(),
     },
-    async () => {
+    () => {
       if (!user)
         return responseValue(
           { error: { code: "UNAUTHENTICATED", message: "MCP 请求未通过认证" } },
           true,
         );
-      const result = await notebooksRoute(options, user);
-      return result.status === 200 ? responseValue(result.body) : routeError(result);
+      return responseValue(listNotebooks(options.database, user.id));
     },
   );
 
@@ -59,13 +69,13 @@ export function registerMcpNotebookTools(
         })
         .strict(),
     },
-    async ({ notebookId, notebookName, name, color, icon, expectedUpdatedAt }) => {
+    ({ notebookId, notebookName, name, color, icon, expectedUpdatedAt }) => {
       if (!user)
         return responseValue(
           { error: { code: "UNAUTHENTICATED", message: "MCP 请求未通过认证" } },
           true,
         );
-      const resolved = await resolveNotebook(options, user, { notebookId, notebookName });
+      const resolved = resolveNotebook(options, user, { notebookId, notebookName });
       if (resolved.error) return responseValue({ error: resolved.error }, true);
       notebookId = resolved.notebook?.id;
       if (!notebookId)
@@ -91,8 +101,8 @@ export function registerMcpNotebookTools(
         ...(icon === undefined ? {} : { icon }),
         expectedUpdatedAt,
       };
-      const result = await notebooksRoute(options, user, "PATCH", payload, notebookId);
-      return result.status === 200 ? responseValue(result.body) : routeError(result);
+      const result = saveMcpNotebook(options, user, payload, notebookId);
+      return "error" in result ? mcpOperationError(result.error) : responseValue(result);
     },
   );
 
@@ -119,13 +129,13 @@ export function registerMcpNotebookTools(
         })
         .strict(),
     },
-    async ({ notebookId, notebookName, expectedNoteCount, confirm, dryRun = false }) => {
+    ({ notebookId, notebookName, expectedNoteCount, confirm, dryRun = false }) => {
       if (!user)
         return responseValue(
           { error: { code: "UNAUTHENTICATED", message: "MCP 请求未通过认证" } },
           true,
         );
-      const resolved = await resolveNotebook(options, user, { notebookId, notebookName });
+      const resolved = resolveNotebook(options, user, { notebookId, notebookName });
       if (resolved.error) return responseValue({ error: resolved.error }, true);
       notebookId = resolved.notebook?.id;
       if (!notebookId)
@@ -154,14 +164,13 @@ export function registerMcpNotebookTools(
           { error: { code: "CONFIRMATION_REQUIRED", message: "正式删除必须传 confirm=true" } },
           true,
         );
-      const result = await notebooksRoute(
-        options,
-        user,
-        "DELETE",
-        expectedNoteCount === undefined ? undefined : { expectedNoteCount },
-        notebookId,
-      );
-      return result.status === 200 ? responseValue(result.body) : routeError(result);
+      const target = notebookDeletionTarget(options.database, user.id, notebookId);
+      if ("error" in target) return mcpOperationError(target.error);
+      const result = deleteNotebook(options.database, user.id, target, { expectedNoteCount });
+      if ("error" in result) return mcpOperationError(result.error);
+      publishWorkspaceChange(options, user.id, { resource: "notebooks" });
+      if (result.movedCount) publishWorkspaceChange(options, user.id, { resource: "notes" });
+      return responseValue(result);
     },
   );
 }
