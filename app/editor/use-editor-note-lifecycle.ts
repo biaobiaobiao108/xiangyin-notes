@@ -14,6 +14,7 @@ import type { Note } from "../../shared/types";
 import { api } from "../api";
 import { playEntranceAnimation } from "../animation";
 import { countEditorText, type EditorStats, type OutlineItem } from "../editor-metrics";
+import { cancelScrollIntent, startScrollIntent } from "../ui/scroll-intent";
 import { computeElementScrollTop } from "./document-navigation";
 import { replaceEditorMarkdown } from "./document-content";
 import { prepareMarkdownForEditor } from "./prepare-markdown";
@@ -297,6 +298,7 @@ export function useEditorNoteLifecycle({
     leakedCandidateRef.current = null;
     composingRef.current = false;
     cancelOutlineSmoothScroll();
+    cancelScrollIntent(editorScrollRef.current);
     onCloseOutline();
     onOutlineItemsChange([]);
     onOutlineActiveChange(null);
@@ -415,88 +417,19 @@ export function useEditorNoteLifecycle({
     }
     editor.view.dispatch(editor.state.tr.setMeta(taskNavigationPluginKey, position));
     const scrollContainer = editorScrollRef.current;
-    const editorDom = editor.view.dom;
-    let initialScrollDone = false;
-    let trackingLayoutShift = true;
-    let lastDocHeight = editorDom.getBoundingClientRect().height;
-    let scrollAnimFrame = 0;
-    const cancelScrollAnim = () => {
-      if (scrollAnimFrame) {
-        cancelAnimationFrame(scrollAnimFrame);
-        scrollAnimFrame = 0;
-      }
-    };
-    const animateToTask = () => {
-      if (editor.isDestroyed || !scrollContainer) return;
-      const node = editor.view.nodeDOM(position);
-      if (!(node instanceof HTMLElement) || !scrollContainer.contains(node)) return;
-      const initialTarget = computeElementScrollTop(scrollContainer, node);
-      const startTop = scrollContainer.scrollTop;
-      const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      if (prefersReducedMotion || Math.abs(initialTarget - startTop) < 2) {
-        cancelScrollAnim();
-        scrollContainer.scrollTop = initialTarget;
-        return;
-      }
-      if (scrollAnimFrame) return;
-      const duration = Math.min(
-        240,
-        Math.max(160, Math.round(Math.abs(initialTarget - startTop) * 0.08 + 140)),
-      );
-      const startTime = performance.now();
-      const easeOutQuart = (t: number) => 1 - Math.pow(1 - t, 4);
-      const step = (now: number) => {
-        if (editor.isDestroyed) {
-          scrollAnimFrame = 0;
-          return;
-        }
-        const currentNode = editor.view.nodeDOM(position);
-        if (!(currentNode instanceof HTMLElement) || !scrollContainer.contains(currentNode)) {
-          scrollAnimFrame = 0;
-          return;
-        }
-        const targetTop = computeElementScrollTop(scrollContainer, currentNode);
-        const progress = Math.min(1, (now - startTime) / duration);
-        const eased = easeOutQuart(progress);
-        scrollContainer.scrollTop = Math.round(startTop + (targetTop - startTop) * eased);
-        if (progress < 1) {
-          scrollAnimFrame = requestAnimationFrame(step);
-        } else {
-          scrollContainer.scrollTop = targetTop;
-          scrollAnimFrame = 0;
-        }
-      };
-      scrollAnimFrame = requestAnimationFrame(step);
-    };
-    let resizeObserver: ResizeObserver | null = null;
-    const stopLayoutTracking = () => {
-      if (!trackingLayoutShift) return;
-      trackingLayoutShift = false;
-      resizeObserver?.disconnect();
-    };
-    const handleUserScrollInput = () => {
-      cancelScrollAnim();
-      stopLayoutTracking();
-    };
-    if (scrollContainer && typeof ResizeObserver !== "undefined") {
-      resizeObserver = new ResizeObserver(() => {
-        if (!trackingLayoutShift || !initialScrollDone || editor.isDestroyed) return;
-        const nextHeight = editorDom.getBoundingClientRect().height;
-        if (Math.abs(nextHeight - lastDocHeight) < 1) return;
-        lastDocHeight = nextHeight;
-        animateToTask();
-      });
-      resizeObserver.observe(editorDom);
-      scrollContainer.addEventListener("wheel", handleUserScrollInput, { passive: true });
-      scrollContainer.addEventListener("touchstart", handleUserScrollInput, { passive: true });
-      scrollContainer.addEventListener("pointerdown", handleUserScrollInput, { passive: true });
-    }
-    const settleTimer = window.setTimeout(stopLayoutTracking, 2000);
+    cancelOutlineSmoothScroll();
     const frame = requestAnimationFrame(() => {
-      if (editor.isDestroyed) return;
-      lastDocHeight = editorDom.getBoundingClientRect().height;
-      initialScrollDone = true;
-      animateToTask();
+      if (editor.isDestroyed || !scrollContainer) return;
+      startScrollIntent({
+        container: scrollContainer,
+        content: documentRef.current,
+        resolveTop: () => {
+          const node = editor.view.nodeDOM(position);
+          return node instanceof HTMLElement && scrollContainer.contains(node)
+            ? computeElementScrollTop(scrollContainer, node)
+            : null;
+        },
+      });
     });
     const clearHighlight = () => {
       if (!editor.isDestroyed)
@@ -512,12 +445,7 @@ export function useEditorNoteLifecycle({
     }, 3900);
     return () => {
       cancelAnimationFrame(frame);
-      cancelScrollAnim();
-      stopLayoutTracking();
-      scrollContainer?.removeEventListener("wheel", handleUserScrollInput);
-      scrollContainer?.removeEventListener("touchstart", handleUserScrollInput);
-      scrollContainer?.removeEventListener("pointerdown", handleUserScrollInput);
-      window.clearTimeout(settleTimer);
+      if (scrollContainer) cancelScrollIntent(scrollContainer);
       window.clearTimeout(fadeTimer);
       window.clearTimeout(clearTimer);
       clearHighlight();
@@ -525,9 +453,11 @@ export function useEditorNoteLifecycle({
   }, [
     editor,
     editorScrollRef,
+    documentRef,
     isLoading,
     note.id,
     onTaskNavigationMissing,
+    cancelOutlineSmoothScroll,
     reloadToken,
     taskNavigation,
   ]);

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, type RefObject } from "react";
 import type { Editor } from "@tiptap/core";
+import { hasScrollIntent } from "../ui/scroll-intent";
 
 export function caretScrollTop(
   caret: { top: number; bottom: number },
@@ -118,6 +119,15 @@ export function useMobileCaret(
     const enqueue = () => {
       if (!frame) frame = requestAnimationFrame(update);
     };
+    const contentObserver =
+      typeof ResizeObserver === "undefined"
+        ? null
+        : new ResizeObserver(() => {
+            const scroll = scrollRef.current;
+            if (scroll && hasScrollIntent(scroll)) return;
+            enqueue();
+          });
+    contentObserver?.observe(editor.view.dom);
     // Let the workspace apply new viewport geometry before measuring its controls.
     const viewportChanged = () => {
       cancelAnimationFrame(frame);
@@ -138,6 +148,7 @@ export function useMobileCaret(
     return () => {
       scheduleRef.current = () => undefined;
       cancelAnimationFrame(frame);
+      contentObserver?.disconnect();
       mirror?.remove();
       viewport?.removeEventListener("resize", viewportChanged);
       viewport?.removeEventListener("scroll", viewportChanged);

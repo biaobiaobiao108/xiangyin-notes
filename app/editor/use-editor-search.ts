@@ -8,7 +8,7 @@ import {
   replaceEditorSearchMatches,
   searchHighlightPluginKey,
 } from "../editor-search";
-import { scrollElementWithinContainer } from "./document-navigation";
+import { cancelScrollIntent } from "../ui/scroll-intent";
 
 type SearchNavigation = {
   activeIndex: number;
@@ -32,6 +32,8 @@ type UseEditorSearchOptions = {
   isMobileViewport: boolean;
   editorScrollRef: RefObject<HTMLDivElement | null>;
   titleInputRef: RefObject<HTMLTextAreaElement | null>;
+  scrollToMatch: (behavior: ScrollBehavior) => void;
+  scrollToTop: (behavior: ScrollBehavior) => void;
   onClearSearch?: () => void;
 };
 
@@ -49,6 +51,8 @@ export function useEditorSearch({
   isMobileViewport,
   editorScrollRef,
   titleInputRef,
+  scrollToMatch,
+  scrollToTop,
   onClearSearch,
 }: UseEditorSearchOptions) {
   const [searchNavigation, setSearchNavigation] = useState<SearchNavigation>({
@@ -89,12 +93,8 @@ export function useEditorSearch({
     const behavior: ScrollBehavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches
       ? "auto"
       : "smooth";
-    scrollElementWithinContainer(
-      editorScrollRef.current,
-      editor.view.dom.querySelector<HTMLElement>(".editor-search-match--active"),
-      behavior,
-    );
-  }, [editor, editorScrollRef]);
+    scrollToMatch(behavior);
+  }, [editor, scrollToMatch]);
 
   const moveSearchMatch = useCallback(
     (direction: -1 | 1) => {
@@ -212,14 +212,18 @@ export function useEditorSearch({
     syncSearchNavigation(editor);
     const hasBodyMatches =
       (searchHighlightPluginKey.getState(editor.state)?.totalMatchCount ?? 0) > 0;
+    if (replaceOpen) {
+      cancelScrollIntent(editorScrollRef.current);
+      return;
+    }
 
     const frame = requestAnimationFrame(() => {
-      if (editor.isDestroyed || replaceOpen) return;
+      if (editor.isDestroyed) return;
       const behavior: ScrollBehavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches
         ? "auto"
         : "smooth";
       if (titleMatches.length > 0) {
-        editorScrollRef.current?.scrollTo({ top: 0, behavior });
+        scrollToTop(behavior);
         const titleInput = titleInputRef.current;
         if (titleInput && !isMobileViewport) {
           titleInput.focus({ preventScroll: true });
@@ -227,12 +231,11 @@ export function useEditorSearch({
         }
         return;
       }
-      if (!hasBodyMatches) return;
-      scrollElementWithinContainer(
-        editorScrollRef.current,
-        editor.view.dom.querySelector<HTMLElement>(".editor-search-match--active"),
-        behavior,
-      );
+      if (!hasBodyMatches) {
+        cancelScrollIntent(editorScrollRef.current);
+        return;
+      }
+      scrollToMatch(behavior);
     });
     return () => cancelAnimationFrame(frame);
   }, [
@@ -247,6 +250,8 @@ export function useEditorSearch({
     replaceOpen,
     replaceQuery,
     searchNavigationToken,
+    scrollToMatch,
+    scrollToTop,
     syncSearchNavigation,
     titleInputRef,
   ]);

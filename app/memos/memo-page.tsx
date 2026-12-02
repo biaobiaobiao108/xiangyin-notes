@@ -10,6 +10,7 @@ import {
 import type { Memo, Note } from "../../shared/types";
 import { textFieldMenuItems, useContextMenu } from "../context-menu";
 import { copyPlainText } from "../ui/clipboard";
+import { cancelScrollIntent, startScrollIntent } from "../ui/scroll-intent";
 import { FloatingScrollbar } from "../floating-scrollbar";
 import { MemoComposer, type MemoComposerHandle } from "./memo-composer";
 import {
@@ -35,6 +36,7 @@ export function MemoPage({
 }) {
   const memo = useMemoWorkspace();
   const pageRef = useRef<HTMLElement>(null);
+  const pageContentRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<MemoComposerHandle>(null);
   const beginEditRef = useRef<((memo: Memo) => void) | null>(null);
@@ -52,6 +54,12 @@ export function MemoPage({
     if (!memo.draftStorageError) return;
     setNotice({ message: memo.draftStorageError, error: true });
   }, [memo.draftStorageError]);
+  useEffect(() => {
+    const page = pageRef.current;
+    return () => {
+      if (page) cancelScrollIntent(page);
+    };
+  }, []);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filterButtonRef = useRef<HTMLButtonElement>(null);
   const [narrow, setNarrow] = useState(() => window.matchMedia("(max-width: 1320px)").matches);
@@ -92,6 +100,7 @@ export function MemoPage({
   );
 
   const focusComposer = useCallback(() => {
+    cancelScrollIntent(pageRef.current);
     pageRef.current?.scrollTo({ top: 0, behavior: "smooth" });
     composerRef.current?.focus();
   }, []);
@@ -358,6 +367,41 @@ export function MemoPage({
   const handleKeyDown = useCallback(
     (event: ReactKeyboardEvent<HTMLElement>) => {
       if (
+        !event.nativeEvent.isComposing &&
+        event.keyCode !== 229 &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey &&
+        !event.shiftKey &&
+        (event.key === "End" || event.key === "PageDown") &&
+        event.target instanceof HTMLElement &&
+        !event.target.closest(
+          "input, textarea, select, [contenteditable='true'], dialog, [role='dialog'], [role='menu'], [role='listbox'], [role='slider']",
+        )
+      ) {
+        const page = pageRef.current;
+        if (page) {
+          const maxScroll = Math.max(0, page.scrollHeight - page.clientHeight);
+          const reachesEnd =
+            event.key === "End" || page.scrollTop + page.clientHeight * 0.85 >= maxScroll - 0.5;
+          if (reachesEnd) {
+            event.preventDefault();
+            event.stopPropagation();
+            const behavior: ScrollBehavior = window.matchMedia("(prefers-reduced-motion: reduce)")
+              .matches
+              ? "auto"
+              : "smooth";
+            startScrollIntent({
+              container: page,
+              content: pageContentRef.current,
+              behavior,
+              resolveTop: () => Math.max(0, page.scrollHeight - page.clientHeight),
+            });
+            return;
+          }
+        }
+      }
+      if (
         event.key === "Escape" &&
         !event.nativeEvent.isComposing &&
         event.keyCode !== 229 &&
@@ -423,7 +467,7 @@ export function MemoPage({
           </div>
         </header>
       )}
-      <div className="memo-layout">
+      <div className="memo-layout" ref={pageContentRef}>
         <div className="memo-scroll-shell">
           <div ref={scrollRef} className="memo-scroll" id="memo-scroll-region">
             <section className="memo-feed" aria-label="随记时间线">
@@ -527,6 +571,7 @@ export function MemoPage({
       </div>
       <FloatingScrollbar
         scrollTargetRef={pageRef}
+        contentRef={pageContentRef}
         controlsId="memo-page-scroll-region"
         ariaLabel="随记页面滚动条"
         placement="right"

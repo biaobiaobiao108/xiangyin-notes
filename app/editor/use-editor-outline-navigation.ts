@@ -1,6 +1,7 @@
 import { useCallback, useEffect } from "react";
 import type { Editor } from "@tiptap/core";
 import { shouldUpdateActiveOutlineFromViewport, type OutlineItem } from "../editor-metrics";
+import { cancelScrollIntent } from "../ui/scroll-intent";
 import {
   getOutlineHeadingElements,
   getOutlineHeadingScrollTop,
@@ -107,6 +108,7 @@ export function useEditorOutlineNavigation({
 
     const handleUserScroll = (event?: Event) => {
       cancelOutlineSmoothScroll();
+      cancelScrollIntent(root);
       if (
         event?.type === "pointerdown" &&
         event.target instanceof Element &&
@@ -178,6 +180,7 @@ export function useEditorOutlineNavigation({
       if (!element) return;
 
       cancelOutlineSmoothScroll();
+      cancelScrollIntent(scrollRoot);
 
       onOutlineActiveChange(id);
 

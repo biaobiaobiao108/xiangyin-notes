@@ -11,9 +11,14 @@ type BoundaryKey = Pick<
   | "preventDefault"
 >;
 
-type DocumentScrollTarget = Pick<HTMLElement, "scrollHeight" | "clientHeight" | "scrollTop"> & {
-  scrollTo(options: { top: number; behavior: ScrollBehavior }): void;
-};
+type DocumentScrollTarget = Pick<HTMLElement, "scrollHeight" | "clientHeight" | "scrollTop">;
+
+export type NoteNavigationCommand =
+  | { bottom: true }
+  | {
+      bottom: false;
+      top: number;
+    };
 
 export function computeElementScrollTop(container: HTMLElement, element: HTMLElement) {
   const containerRect = container.getBoundingClientRect();
@@ -28,26 +33,15 @@ export function computeElementScrollTop(container: HTMLElement, element: HTMLEle
   return Math.min(Math.max(0, targetTop), maxScrollTop);
 }
 
-export function scrollElementWithinContainer(
-  container: HTMLElement | null,
-  element: HTMLElement | null,
-  behavior: ScrollBehavior = "smooth",
-) {
-  if (!container || !element || !container.contains(element)) return false;
-
-  container.scrollTo({
-    top: computeElementScrollTop(container, element),
-    behavior,
-  });
-  return true;
+export function bottomScrollTop(target: DocumentScrollTarget) {
+  return Math.max(0, target.scrollHeight - target.clientHeight);
 }
 
 // 这些按键浏览整篇笔记；带修饰键的光标移动与选择交给输入控件。
-export function scrollNoteNavigation(
+export function resolveNoteNavigation(
   event: BoundaryKey,
   target: DocumentScrollTarget,
-  behavior: ScrollBehavior = "smooth",
-): boolean {
+): NoteNavigationCommand | null {
   if (
     event.defaultPrevented ||
     event.isComposing ||
@@ -57,25 +51,19 @@ export function scrollNoteNavigation(
     event.altKey ||
     event.shiftKey
   )
-    return false;
+    return null;
   const isDocumentNavigation =
     event.key === "Home" ||
     event.key === "End" ||
     event.key === "PageUp" ||
     event.key === "PageDown";
-  if (!isDocumentNavigation) return false;
+  if (!isDocumentNavigation) return null;
 
-  const maxScroll = Math.max(0, target.scrollHeight - target.clientHeight);
-  const scrollTop =
-    event.key === "Home"
-      ? 0
-      : event.key === "End"
-        ? maxScroll
-        : target.scrollTop + (event.key === "PageUp" ? -1 : 1) * target.clientHeight * 0.85;
-  event.preventDefault();
-  target.scrollTo({
-    top: Math.min(maxScroll, Math.max(0, scrollTop)),
-    behavior,
-  });
-  return true;
+  if (event.key === "End") return { bottom: true };
+  if (event.key === "Home") return { bottom: false, top: 0 };
+
+  const maxScroll = bottomScrollTop(target);
+  const top = target.scrollTop + (event.key === "PageUp" ? -1 : 1) * target.clientHeight * 0.85;
+  if (event.key === "PageDown" && top >= maxScroll - 0.5) return { bottom: true };
+  return { bottom: false, top: Math.min(maxScroll, Math.max(0, top)) };
 }

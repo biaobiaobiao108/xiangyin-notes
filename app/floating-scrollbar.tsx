@@ -5,6 +5,7 @@ import type {
   PointerEvent as ReactPointerEvent,
   RefObject,
 } from "react";
+import { cancelScrollIntent, startScrollIntent } from "./ui/scroll-intent";
 
 type ScrollMetrics = {
   scrollable: boolean;
@@ -43,6 +44,7 @@ export function FloatingScrollbar({
   placement,
   orientation = "vertical",
   enabled = true,
+  onBeforeScroll,
 }: {
   scrollTargetRef: RefObject<HTMLElement | null>;
   contentRef?: RefObject<HTMLElement | null>;
@@ -51,6 +53,7 @@ export function FloatingScrollbar({
   placement: "left" | "right" | "bottom";
   orientation?: "vertical" | "horizontal";
   enabled?: boolean;
+  onBeforeScroll?: () => void;
 }) {
   const scrollbarRef = useRef<HTMLDivElement>(null);
   const thumbRef = useRef<HTMLButtonElement | null>(null);
@@ -165,6 +168,8 @@ export function FloatingScrollbar({
     (event: WheelEvent) => {
       const target = scrollTargetRef.current;
       if (!target) return;
+      cancelScrollIntent(target);
+      onBeforeScroll?.();
       const horizontal = orientation === "horizontal";
       const delta = getScrollbarWheelDelta(
         event.deltaX,
@@ -180,7 +185,7 @@ export function FloatingScrollbar({
       scheduleMetrics();
       reveal();
     },
-    [orientation, reveal, scheduleMetrics, scrollTargetRef],
+    [onBeforeScroll, orientation, reveal, scheduleMetrics, scrollTargetRef],
   );
 
   useEffect(() => {
@@ -244,6 +249,13 @@ export function FloatingScrollbar({
     [],
   );
 
+  useEffect(() => {
+    const target = scrollTargetRef.current;
+    return () => {
+      if (target) cancelScrollIntent(target);
+    };
+  }, [scrollTargetRef]);
+
   const handleFocus = useCallback(() => {
     focusRef.current = true;
     setFocused(true);
@@ -275,6 +287,8 @@ export function FloatingScrollbar({
     (event: ReactPointerEvent<HTMLButtonElement>) => {
       const target = scrollTargetRef.current;
       if (!target) return;
+      cancelScrollIntent(target);
+      onBeforeScroll?.();
       event.preventDefault();
       event.stopPropagation();
       const horizontal = orientation === "horizontal";
@@ -287,7 +301,7 @@ export function FloatingScrollbar({
       reveal();
       event.currentTarget.setPointerCapture(event.pointerId);
     },
-    [orientation, reveal, scrollTargetRef],
+    [onBeforeScroll, orientation, reveal, scrollTargetRef],
   );
 
   const handleThumbPointerMove = useCallback(
@@ -354,6 +368,24 @@ export function FloatingScrollbar({
         ? Math.max(0, target.scrollWidth - target.clientWidth)
         : Math.max(0, target.scrollHeight - target.clientHeight);
       const currentOffset = horizontal ? target.scrollLeft : target.scrollTop;
+      const behavior: ScrollBehavior = !window.matchMedia("(prefers-reduced-motion: reduce)")
+        .matches
+        ? "smooth"
+        : "auto";
+      const beginScrollToEnd = () => {
+        onBeforeScroll?.();
+        startScrollIntent({
+          container: target,
+          content: contentRef?.current ?? null,
+          axis: horizontal ? "x" : "y",
+          behavior,
+          resolveTop: horizontal
+            ? () => Math.max(0, target.scrollWidth - target.clientWidth)
+            : () => Math.max(0, target.scrollHeight - target.clientHeight),
+        });
+        scheduleMetrics();
+        reveal();
+      };
       let nextOffset: number | undefined;
       if (horizontal && event.key === "ArrowLeft") nextOffset = currentOffset - 48;
       if (horizontal && event.key === "ArrowRight") nextOffset = currentOffset + 48;
@@ -364,16 +396,22 @@ export function FloatingScrollbar({
       if (!horizontal && event.key === "PageDown")
         nextOffset = currentOffset + target.clientHeight * 0.85;
       if (event.key === "Home") nextOffset = 0;
-      if (event.key === "End") nextOffset = maxScroll;
+      if (event.key === "End") {
+        event.preventDefault();
+        beginScrollToEnd();
+        return;
+      }
       if (nextOffset === undefined) return;
       event.preventDefault();
       const boundedOffset = Math.min(maxScroll, Math.max(0, nextOffset));
       const isPageNavigation = ["PageUp", "PageDown", "Home", "End"].includes(event.key);
+      if (isPageNavigation && event.key === "PageDown" && boundedOffset >= maxScroll - 0.5) {
+        beginScrollToEnd();
+        return;
+      }
+      cancelScrollIntent(target);
+      onBeforeScroll?.();
       if (isPageNavigation) {
-        const behavior: ScrollBehavior = !window.matchMedia("(prefers-reduced-motion: reduce)")
-          .matches
-          ? "smooth"
-          : "auto";
         if (horizontal) target.scrollTo({ left: boundedOffset, behavior });
         else target.scrollTo({ top: boundedOffset, behavior });
       } else if (horizontal) target.scrollLeft = boundedOffset;
@@ -381,7 +419,7 @@ export function FloatingScrollbar({
       scheduleMetrics();
       reveal();
     },
-    [orientation, reveal, scheduleMetrics, scrollTargetRef],
+    [contentRef, onBeforeScroll, orientation, reveal, scheduleMetrics, scrollTargetRef],
   );
 
   const isVisible = enabled && scrollable && (visible || dragging || focused);

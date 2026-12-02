@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Focus, Pause, Play, RotateCcw, X } from "lucide-react";
+import { cancelScrollIntent } from "../ui/scroll-intent";
 
 export type SpeedPreset = {
   rate: number; // 滚动速度 (px/s)
@@ -233,6 +234,7 @@ export function AutoReadingHUD({ scrollTargetRef, onExit }: AutoReadingHUDProps)
   const subpixelRef = useRef(0);
   const lastTimeRef = useRef<number | null>(null);
   const animFrameRef = useRef<number | null>(null);
+  const bottomStableRef = useRef<{ maxScroll: number; since: number } | null>(null);
 
   const handleSpeedDown = useCallback(() => {
     setPresetIndex((prev) => {
@@ -270,6 +272,7 @@ export function AutoReadingHUD({ scrollTargetRef, onExit }: AutoReadingHUDProps)
     if (!container) return;
     subpixelRef.current = 0;
     lastTimeRef.current = null;
+    bottomStableRef.current = null;
     const reduceMotion =
       typeof window !== "undefined" &&
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -360,11 +363,13 @@ export function AutoReadingHUD({ scrollTargetRef, onExit }: AutoReadingHUDProps)
 
     const container = scrollTargetRef.current;
     if (container) {
+      cancelScrollIntent(container);
       const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
       if (container.scrollTop >= maxScroll - 2) {
         container.scrollTop = 0;
       }
     }
+    bottomStableRef.current = null;
     lastTimeRef.current = null;
 
     const loop = (timestamp: number) => {
@@ -394,11 +399,28 @@ export function AutoReadingHUD({ scrollTargetRef, onExit }: AutoReadingHUDProps)
       const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
 
       if (container.scrollTop >= maxScroll - 1) {
-        setIsPlaying(false);
-        isPlayingRef.current = false;
-        lastTimeRef.current = null;
-        updateFocalElement(container, focusReadingRef.current);
-        return;
+        const pendingLayout = container.querySelector('[data-layout-pending="true"]');
+        if (pendingLayout) {
+          bottomStableRef.current = null;
+          container.scrollTop = maxScroll;
+        } else {
+          const stable = bottomStableRef.current;
+          if (!stable || stable.maxScroll !== maxScroll) {
+            bottomStableRef.current = { maxScroll, since: timestamp };
+            container.scrollTop = maxScroll;
+          } else if (timestamp - stable.since >= 320) {
+            setIsPlaying(false);
+            isPlayingRef.current = false;
+            lastTimeRef.current = null;
+            bottomStableRef.current = null;
+            updateFocalElement(container, focusReadingRef.current);
+            return;
+          } else {
+            container.scrollTop = maxScroll;
+          }
+        }
+      } else {
+        bottomStableRef.current = null;
       }
 
       if (subpixelRef.current >= 1) {
@@ -407,13 +429,7 @@ export function AutoReadingHUD({ scrollTargetRef, onExit }: AutoReadingHUDProps)
         const targetTop = Math.min(maxScroll, container.scrollTop + step);
         container.scrollTop = targetTop;
 
-        if (targetTop >= maxScroll) {
-          setIsPlaying(false);
-          isPlayingRef.current = false;
-          lastTimeRef.current = null;
-          updateFocalElement(container, focusReadingRef.current);
-          return;
-        }
+        if (targetTop >= maxScroll) bottomStableRef.current = null;
       }
 
       animFrameRef.current = requestAnimationFrame(loop);
@@ -438,6 +454,7 @@ export function AutoReadingHUD({ scrollTargetRef, onExit }: AutoReadingHUDProps)
     const onManualInput = () => {
       subpixelRef.current = 0;
       lastTimeRef.current = null;
+      bottomStableRef.current = null;
     };
     const onScroll = () => {
       updateFocalElement(container, focusReadingRef.current);

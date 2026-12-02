@@ -185,9 +185,17 @@ export function DiagramPreview({
         : undefined;
   const canRetry = current && "retry" in current ? current.retry : true;
   const canEnlarge = !!result && result.width > (layout?.width ?? Infinity);
+  const layoutPending = Boolean(
+    visible && source.trim() && !error && !(preview?.source === source && result && currentImage),
+  );
 
   return (
-    <div ref={rootRef} className="mermaid-preview" contentEditable={false}>
+    <div
+      ref={rootRef}
+      className="mermaid-preview"
+      contentEditable={false}
+      data-layout-pending={layoutPending ? "true" : undefined}
+    >
       {!source.trim() ? (
         <div className="mermaid-status">空图表</div>
       ) : error ? (
