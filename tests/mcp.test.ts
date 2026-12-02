@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,6 +11,7 @@ import {
 } from "../server/mcp-transport";
 import { createNote } from "../server/routes/notes";
 import { NOTE_BODY_MAX_BYTES } from "../server/core";
+import { REALTIME_CLIENT_ID_HEADER, RealtimeHub } from "../server/realtime";
 
 let database: SqliteDatabase;
 let assetRoot: string;
@@ -33,11 +34,13 @@ async function request(
   init: RequestInit = {},
   environment: Record<string, string | undefined> = credentials,
   origin = "http://xiangying.test",
+  realtime?: RealtimeHub,
 ) {
   const response = await handleRequest(new Request(`${origin}${path}`, init), {
     database,
     environment,
     assetRoot,
+    realtime,
   });
   const body = (await response.json().catch(() => null)) as Record<string, any> | null;
   return { response, body };
@@ -84,8 +87,14 @@ function requestWithBody(requestValue: Request, body: string) {
 async function callMcp(
   requestValue: Request,
   environment: Record<string, string | undefined> = { ...credentials, XIANGYING_MCP_TOKEN: token },
+  realtime?: RealtimeHub,
 ) {
-  const response = await handleRequest(requestValue, { database, environment, assetRoot });
+  const response = await handleRequest(requestValue, {
+    database,
+    environment,
+    assetRoot,
+    realtime,
+  });
   const text = await response.text();
   if (response.headers.get("Content-Type")?.toLowerCase().includes("text/event-stream")) {
     const data = text
@@ -102,10 +111,12 @@ async function callTool(
   argumentsValue: Record<string, unknown>,
   id = 1,
   environment?: Record<string, string | undefined>,
+  realtime?: RealtimeHub,
 ) {
   return callMcp(
     modernMcpRequest("tools/call", id, { name, arguments: argumentsValue }, name),
     environment,
+    realtime,
   );
 }
 
@@ -187,6 +198,221 @@ function toolData(responseBody: Record<string, any>) {
 }
 
 describe("remote MCP endpoint", () => {
+  test("web and MCP writes reject each other's stale versions without dropping the winner", async () => {
+    const login = await request("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({
+        username: credentials.XIANGYING_USERNAME,
+        password: credentials.XIANGYING_PASSWORD,
+      }),
+    });
+    const cookie = login.response.headers.get("Set-Cookie")!.split(";")[0];
+    const created = toolData(
+      (await callTool("save_note", { title: "共享写入", contentMarkdown: "initial" })).body!,
+    ).note;
+    const path = `/api/notes/${created.id}`;
+    const patch = (version: number, contentMarkdown: string) =>
+      request(path, {
+        method: "PATCH",
+        headers: { Cookie: cookie, "Content-Type": "application/json" },
+        body: JSON.stringify({ version, contentMarkdown }),
+      });
+    const update = async (expectedVersion: number, contentMarkdown: string) =>
+      toolData(
+        (await callTool("update_note", { noteId: created.id, expectedVersion, contentMarkdown }))
+          .body!,
+      );
+
+    const webWinner = await patch(created.version, "web winner");
+    expect(webWinner.response.status).toBe(200);
+    expect((await update(created.version, "stale MCP")).error).toMatchObject({
+      code: "VERSION_CONFLICT",
+      current: { version: created.version + 1, wordCount: 2 },
+    });
+
+    const mcpWinner = await update(created.version + 1, "new MCP winner");
+    expect(mcpWinner.note).toMatchObject({ version: created.version + 2, wordCount: 3 });
+    expect(mcpWinner.note.contentMarkdown).toBeUndefined();
+    const webConflict = await patch(created.version + 1, "stale web");
+    expect(webConflict.response.status).toBe(409);
+    expect(webConflict.body?.error).toMatchObject({
+      code: "VERSION_CONFLICT",
+      current: { version: created.version + 2, contentMarkdown: "new MCP winner" },
+    });
+    const persisted = await request(path, { headers: { Cookie: cookie } });
+    expect(persisted.body?.note.contentMarkdown).toBe("new MCP winner");
+  });
+
+  test("local edits enforce the serialized note body limit after composing the new Markdown", async () => {
+    const body = "\u0001".repeat(400_000);
+    const created = toolData(
+      (await callTool("save_note", { title: "字节边界", contentMarkdown: body })).body!,
+    ).note;
+    const appended = toolData(
+      (
+        await callTool("append_to_note", {
+          noteId: created.id,
+          expectedVersion: created.version,
+          contentMarkdown: "\u0001".repeat(349_990),
+        })
+      ).body!,
+    );
+    expect(appended.note.version).toBe(created.version + 1);
+    const rejected = toolData(
+      (
+        await callTool("append_to_note", {
+          noteId: created.id,
+          expectedVersion: appended.note.version,
+          contentMarkdown: "\u0001".repeat(20),
+        })
+      ).body!,
+    );
+    expect(rejected.error.code).toBe("NOTE_TOO_LARGE");
+    const persisted = toolData(
+      (await callTool("get_note", { noteId: created.id, includeContent: false })).body!,
+    );
+    expect(persisted.note.version).toBe(appended.note.version);
+  });
+
+  test("applyToLatest conflicts if a write lands after the tool reads the body", async () => {
+    const created = toolData(
+      (await callTool("save_note", { title: "版本竞态", contentMarkdown: "原有片段" })).body!,
+    ).note;
+    const read = database.query.bind(database);
+    let noteReads = 0;
+    const query = spyOn(database, "query").mockImplementation((sql) => {
+      // The second read belongs to the save, after the tool has chosen the version to write.
+      if (sql.includes("WHERE n.id = ? AND n.user_id = ?") && ++noteReads === 2) {
+        database.run("UPDATE notes SET content_markdown = ?, version = version + 1 WHERE id = ?", [
+          "原有片段和另一份改动",
+          created.id,
+        ]);
+      }
+      return read(sql);
+    });
+    try {
+      const replaced = await callTool("replace_in_note", {
+        noteId: created.id,
+        oldText: "原有片段",
+        newText: "替换片段",
+        expectedVersion: created.version,
+        applyToLatest: true,
+      });
+      expect(toolData(replaced.body!).error).toMatchObject({
+        code: "VERSION_CONFLICT",
+        currentVersion: created.version + 1,
+      });
+    } finally {
+      query.mockRestore();
+    }
+    const persisted = await callTool("get_note", { noteId: created.id });
+    expect(toolData(persisted.body!).note.contentMarkdown).toBe("原有片段和另一份改动");
+  });
+
+  test("note edits commit all derived data before notifying other clients and roll back on failure", async () => {
+    const realtime = new RealtimeHub();
+    const publish = spyOn(realtime, "publish");
+    try {
+      const login = await request("/api/auth/login", {
+        method: "POST",
+        body: JSON.stringify({
+          username: credentials.XIANGYING_USERNAME,
+          password: credentials.XIANGYING_PASSWORD,
+        }),
+      });
+      const userId = login.body!.user.id;
+      const cookie = login.response.headers.get("Set-Cookie")!.split(";")[0];
+      const target = toolData((await callTool("save_note", { title: "双链目标" })).body!).note;
+      const otherTarget = toolData(
+        (await callTool("save_note", { title: "另一双链目标" })).body!,
+      ).note;
+      const source = toolData((await callTool("save_note", { title: "索引来源" })).body!).note;
+      const assetId = crypto.randomUUID();
+      database.run(
+        "INSERT INTO image_assets (id, user_id, storage_path, original_name, mime_type, byte_size, width, height, created_at) VALUES (?, ?, ?, 'test.png', 'image/png', 42, 1, 1, 1)",
+        [assetId, userId, `${userId}/${assetId}.png`],
+      );
+
+      const markdown = `indexword\n\n- [ ] 一个待办\n\n[[${target.id}|双链目标]]\n\n![图片](/api/assets/${assetId})\n\n#新标签`;
+      const patch = (version: number, contentMarkdown: string) =>
+        request(
+          `/api/notes/${source.id}`,
+          {
+            method: "PATCH",
+            headers: { Cookie: cookie, [REALTIME_CLIENT_ID_HEADER]: "writing-tab" },
+            body: JSON.stringify({ version, contentMarkdown }),
+          },
+          credentials,
+          undefined,
+          realtime,
+        );
+      const snapshot = () => ({
+        note: database
+          .query("SELECT content_markdown, version FROM notes WHERE id = ?")
+          .get(source.id),
+        search: database
+          .query("SELECT rowid FROM notes_fts WHERE notes_fts MATCH 'indexword'")
+          .all(),
+        links: database
+          .query("SELECT target_note_id FROM note_links WHERE source_note_id = ?")
+          .all(source.id),
+        tasks: database.query("SELECT text, done FROM note_tasks WHERE note_id = ?").all(source.id),
+        tags: database.query("SELECT tag FROM note_tags WHERE note_id = ?").all(source.id),
+        asset: database
+          .query("SELECT note_id, document_order FROM image_assets WHERE id = ?")
+          .get(assetId),
+      });
+
+      const saved = await patch(source.version, markdown);
+      const version = saved.body!.note.version;
+      expect(saved.response.status).toBe(200);
+      expect(version).toBe(source.version + 1);
+      expect(publish.mock.calls).toEqual([
+        [userId, { resource: "notes", noteId: source.id }, "writing-tab"],
+      ]);
+      const before = snapshot();
+      expect(before).toMatchObject({
+        note: { content_markdown: markdown, version },
+        links: [{ target_note_id: target.id }],
+        tasks: [{ text: "一个待办", done: 0 }],
+        tags: [{ tag: "新标签" }],
+        asset: { note_id: source.id, document_order: 0 },
+      });
+      expect(before.search).toHaveLength(1);
+      publish.mockClear();
+
+      const update = (contentMarkdown: string) =>
+        callTool(
+          "update_note",
+          { noteId: source.id, expectedVersion: version, contentMarkdown },
+          1,
+          undefined,
+          realtime,
+        );
+      const unchanged = toolData((await update(markdown)).body!).note;
+      expect(unchanged.version).toBe(version);
+      expect(publish).not.toHaveBeenCalled();
+
+      database.exec(`CREATE TEMP TRIGGER fail_note_links BEFORE INSERT ON note_links
+        BEGIN SELECT RAISE(ABORT, 'simulated derived data failure'); END`);
+      // Link sync comes after the note, search terms, attachments, tasks and tags have changed.
+      const failure = await update(`replacement\n\n[[${otherTarget.id}|另一双链目标]]`);
+      expect(resultOf(failure.body!).isError).toBe(true);
+      expect(snapshot()).toEqual(before);
+      expect(publish).not.toHaveBeenCalled();
+
+      database.exec("DROP TRIGGER fail_note_links");
+      expect(toolData((await update(`${markdown}\n\n成功追加`)).body!).note.version).toBe(
+        version + 1,
+      );
+      expect(publish.mock.calls).toEqual([
+        [userId, { resource: "notes", noteId: source.id }, null],
+      ]);
+    } finally {
+      realtime.stop();
+    }
+  });
+
   test("creates a note on the board and manages an existing note without changing its contents", async () => {
     const created = toolData(
       (
