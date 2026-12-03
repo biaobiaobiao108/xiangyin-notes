@@ -89,7 +89,7 @@ export function listNotes(database: SqliteDatabase, userId: string, input: NoteL
   if (rawSort !== "relevance" && !NOTE_SORTS.includes(rawSort as NoteSort))
     return operationError("INVALID_SORT", "不支持的笔记排序方式");
   const sort: SearchSort =
-    rawSort === "relevance" && !query.trim() ? "updated" : (rawSort as SearchSort);
+    rawSort === "relevance" && (!query.trim() || tagQuery) ? "updated" : (rawSort as SearchSort);
   const includeTotal = input.includeTotal ?? true;
   const includeMatch = input.includeMatch ?? false;
   const parsedSearch = query && !tagQuery ? parseSearchTerms(query) : null;

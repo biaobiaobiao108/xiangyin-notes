@@ -102,6 +102,30 @@ test("multiple tag filters run before pagination, support any/all, and validate 
   }
 });
 
+test("tag-only relevance falls back to updated order and keeps paginating in that order", async () => {
+  const f = await fixture();
+  try {
+    const older = f.create("older tag note", "#alpha");
+    const newer = f.create("newer tag note", "#alpha");
+    const middle = f.create("middle tag note", "#alpha");
+    f.database.query("UPDATE notes SET updated_at = 100 WHERE id = ?").run(older);
+    f.database.query("UPDATE notes SET updated_at = 300 WHERE id = ?").run(newer);
+    f.database.query("UPDATE notes SET updated_at = 200 WHERE id = ?").run(middle);
+
+    const first = await (await f.list("query=%23alpha&sort=relevance&limit=2")).json();
+    expect(first.notes.map((note: { id: string }) => note.id)).toEqual([newer, middle]);
+    const second = await (
+      await f.list(
+        `query=%23alpha&sort=relevance&limit=2&cursor=${encodeURIComponent(first.nextCursor)}`,
+      )
+    ).json();
+    expect(second.notes.map((note: { id: string }) => note.id)).toEqual([older]);
+  } finally {
+    await waitForOrphanAssetCleanup(f.database);
+    f.database.close();
+  }
+});
+
 test("relevance prioritizes title matches, cursors retain scores and reject changed searches", async () => {
   const f = await fixture();
   try {
