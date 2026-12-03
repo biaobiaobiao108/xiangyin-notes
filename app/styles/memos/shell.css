@@ -216,6 +216,12 @@
   background: transparent;
 }
 
+.memo-prose {
+  font-size: var(--memo-prose-size);
+  line-height: var(--memo-prose-leading);
+  font-variant-ligatures: none;
+}
+
 .memo-composer .ProseMirror,
 .memo-composer-prose {
   min-height: 0;
@@ -225,8 +231,6 @@
   outline: 0;
   background: transparent;
   color: var(--ink);
-  font-size: var(--memo-prose-size);
-  line-height: var(--memo-prose-leading);
   caret-color: var(--accent);
   transition: background-color var(--motion-fast) var(--motion-ease-out);
 }

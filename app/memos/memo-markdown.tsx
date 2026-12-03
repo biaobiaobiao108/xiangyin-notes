@@ -370,7 +370,7 @@ export function MemoMarkdown({ markdown }: { markdown: string }) {
     <>
       <div
         ref={rootRef}
-        className="note-prose read-only-prose memo-markdown"
+        className="memo-prose note-prose read-only-prose memo-markdown"
         onClick={onClick}
         dangerouslySetInnerHTML={{ __html: html }}
       />

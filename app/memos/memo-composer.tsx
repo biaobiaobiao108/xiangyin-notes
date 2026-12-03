@@ -233,7 +233,7 @@ export const MemoComposer = forwardRef<MemoComposerHandle, MemoComposerProps>(fu
   const editorProps = useMemo(
     () => ({
       attributes: {
-        class: "memo-composer-prose note-prose",
+        class: "memo-prose memo-composer-prose note-prose",
         "aria-label": ariaLabel,
       },
       handleTextInput: (view: Editor["view"], from: number, to: number, text: string) =>
