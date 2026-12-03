@@ -177,12 +177,34 @@ describe("Memo API", () => {
     ).toHaveLength(1);
   });
 
-  test("rejects new missing attachment references on create, edit and import", async () => {
+  test("rejects new attachment references on create, edit and import", async () => {
     const cookie = await login();
     const contentMarkdown = `![图片](/api/assets/${crypto.randomUUID()})`;
     const rejected = await createMemo(cookie, contentMarkdown);
     expect(rejected.response.status).toBe(400);
-    expect(rejected.body?.error.code).toBe("INVALID_ASSET");
+    expect(rejected.body?.error.code).toBe("MEMO_ASSETS_UNSUPPORTED");
+    const png = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=",
+      "base64",
+    );
+    const form = new FormData();
+    form.append("file", new File([new Uint8Array(png)], "owned.png", { type: "image/png" }));
+    const upload = await request("/api/assets", { method: "POST", body: form }, cookie);
+    expect(upload.response.status).toBe(201);
+    const ownedContent = `![已有图片](${upload.body!.asset.url})`;
+    const ownedRejected = await createMemo(cookie, ownedContent);
+    expect(ownedRejected.response.status).toBe(400);
+    expect(ownedRejected.body?.error.code).toBe("MEMO_ASSETS_UNSUPPORTED");
+    const importedOwned = await request("/api/memos/import", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${environment.XIANGYING_API_TOKEN}`,
+        "Content-Type": "text/markdown",
+      },
+      body: ownedContent,
+    });
+    expect(importedOwned.response.status).toBe(400);
+    expect(importedOwned.body?.error.code).toBe("MEMO_ASSETS_UNSUPPORTED");
 
     const memo = (await createMemo(cookie, "原正文")).body!.memo;
     const edit = (markdown: string) =>
@@ -196,7 +218,7 @@ describe("Memo API", () => {
       );
     const patched = await edit(contentMarkdown);
     expect(patched.response.status).toBe(400);
-    expect(patched.body?.error.code).toBe("INVALID_ASSET");
+    expect(patched.body?.error.code).toBe("MEMO_ASSETS_UNSUPPORTED");
     const imported = await request("/api/memos/import", {
       method: "POST",
       headers: {
@@ -206,13 +228,27 @@ describe("Memo API", () => {
       body: contentMarkdown,
     });
     expect(imported.response.status).toBe(400);
-    expect(imported.body?.error.code).toBe("INVALID_ASSET");
+    expect(imported.body?.error.code).toBe("MEMO_ASSETS_UNSUPPORTED");
     expect((await request("/api/memos", {}, cookie)).body?.memos).toEqual([memo]);
 
     database
       .query("UPDATE memos SET content_markdown = ? WHERE id = ?")
       .run(contentMarkdown, memo.id);
-    expect((await edit(`补充正文\n\n${contentMarkdown}`)).response.status).toBe(200);
+    const legacyEdit = await edit(`补充正文\n\n${contentMarkdown}`);
+    expect(legacyEdit.response.status).toBe(200);
+    const anotherAsset = `![另一张](/api/assets/${crypto.randomUUID()})`;
+    const anotherEdit = await request(
+      `/api/memos/${memo.id}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({
+          version: legacyEdit.body!.memo.version,
+          contentMarkdown: `补充正文\n\n${anotherAsset}`,
+        }),
+      },
+      cookie,
+    );
+    expect(anotherEdit.response.status).toBe(400);
   });
 
   test("rejects conversion of a legacy memo with missing attachments without removing it", async () => {
@@ -257,8 +293,10 @@ describe("Memo API", () => {
     );
     expect(create.response.status).toBe(201);
     const original = create.body!.note;
-    const memo = (await createMemo(cookie, `![样本](${originalUrl})\n\n原路径 ${originalUrl}`))
-      .body!.memo;
+    const memo = (await createMemo(cookie, "待转换的旧随记")).body!.memo;
+    database
+      .query("UPDATE memos SET content_markdown = ? WHERE id = ?")
+      .run(`![样本](${originalUrl})\n\n原路径 ${originalUrl}`, memo.id);
     const convert = () =>
       request(
         `/api/memos/${memo.id}/convert`,

@@ -25,6 +25,7 @@ export function MobileEditorHeader({
   deleted,
   favorite,
   backlinkCount,
+  backlinkCountIncomplete,
   status,
   onBack,
   autoReadingMode,
@@ -46,6 +47,7 @@ export function MobileEditorHeader({
   deleted: boolean;
   favorite: boolean;
   backlinkCount: number;
+  backlinkCountIncomplete: boolean;
   status: ReactNode;
   onBack?: () => void;
   autoReadingMode: boolean;
@@ -192,7 +194,10 @@ export function MobileEditorHeader({
             {!deleted && onBacklinks && (
               <button type="button" role="menuitem" onClick={() => runAction(onBacklinks)}>
                 <ArrowLeftRight size={18} />
-                反向链接{backlinkCount > 0 ? ` (${backlinkCount})` : ""}
+                反向链接
+                {backlinkCount > 0
+                  ? ` (${backlinkCount}${backlinkCountIncomplete ? "+" : ""})`
+                  : ""}
               </button>
             )}
             {deleted ? (

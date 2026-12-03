@@ -383,7 +383,13 @@ export function NoteEditor({
     [cancelOutlineSmoothScroll, onOutlineActiveChange, outlineItemsRef],
   );
 
-  const { backlinkCount, setBacklinkCount, deferredLoading } = useEditorNoteLifecycle({
+  const {
+    backlinkCount,
+    backlinkCountIncomplete,
+    setBacklinkCount,
+    setBacklinkCountIncomplete,
+    deferredLoading,
+  } = useEditorNoteLifecycle({
     editor,
     note,
     contentMarkdown,
@@ -571,6 +577,7 @@ export function NoteEditor({
         editorLocked={editorLocked}
         trashBusy={trashBusy}
         backlinkCount={backlinkCount}
+        backlinkCountIncomplete={backlinkCountIncomplete}
         backlinksOpen={backlinksOpen}
         saveState={saveState}
         saveLabel={saveLabel}
@@ -782,7 +789,10 @@ export function NoteEditor({
           noteId={note.id}
           noteTitle={note.title}
           onNavigateToNote={onNavigateToNote}
-          onBacklinkCountChange={setBacklinkCount}
+          onBacklinkCountChange={(count, incomplete) => {
+            setBacklinkCount(count);
+            setBacklinkCountIncomplete(incomplete);
+          }}
         />
       )}
       {isMobileViewport && !autoReadingMode && outlineOpen && (

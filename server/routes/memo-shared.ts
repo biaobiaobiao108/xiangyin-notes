@@ -1,5 +1,4 @@
 import {
-  all,
   first,
   jsonError,
   NOTE_CONTENT_MAX_LENGTH,
@@ -101,30 +100,16 @@ export function memoContentError(value: unknown) {
   return null;
 }
 
-export function memoHasMissingNewAssets(
-  database: SqliteDatabase,
-  userId: string,
-  markdown: string,
-  previousMarkdown?: string,
-) {
+export function memoAddsAssetReferences(markdown: string, previousMarkdown = "") {
   const ids = noteAssetIds(markdown);
   if (!ids.length) return false;
-  const missing = all<{ id: string }>(
-    database,
-    `SELECT refs.value AS id FROM json_each(?) refs WHERE NOT EXISTS (
-       SELECT 1 FROM image_assets a WHERE a.id = refs.value AND a.user_id = ?
-     )`,
-    JSON.stringify(ids),
-    userId,
-  );
-  if (!missing.length) return false;
-  // Existing broken references must not prevent editing or repairing an old memo.
-  const previous = new Set(previousMarkdown ? noteAssetIds(previousMarkdown) : []);
-  return missing.some(({ id }) => !previous.has(id));
+  // 旧随记可能保留历史附件引用；这里只阻止新增引用，避免编辑旧内容时无法保存。
+  const previous = new Set(noteAssetIds(previousMarkdown));
+  return ids.some((id) => !previous.has(id));
 }
 
-export function invalidMemoAsset() {
-  return jsonError(400, "INVALID_ASSET", "随记引用的附件不存在或当前不可用");
+export function memoAssetsUnsupported() {
+  return jsonError(400, "MEMO_ASSETS_UNSUPPORTED", "随记只支持纯文本，不能引用附件");
 }
 
 export function validateCreatedAt(value: unknown): value is number {

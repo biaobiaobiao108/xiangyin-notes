@@ -7,6 +7,7 @@ import {
   BACKLINK_MENTION_LIMIT,
   BACKLINK_REFERENCE_LIMIT,
   BACKLINK_SCAN_CHAR_LIMIT,
+  first,
   getNote,
   json,
   jsonError,
@@ -101,6 +102,21 @@ export async function handleNoteBacklinksRoute(
     let linkedOffset = 0;
     let candidateOffset = 0;
     let mentionOffset = 0;
+    const linkedReferenceCount = Number(
+      first<{ count: number }>(
+        database,
+        `
+        SELECT COUNT(*) AS count
+        FROM note_links nl
+        JOIN notes n ON nl.source_note_id = n.id AND n.user_id = nl.user_id
+        WHERE nl.user_id = ? AND nl.target_note_id = ? AND nl.source_note_id != ?
+          AND n.deleted_at IS NULL
+      `,
+        user.id,
+        note.id,
+        note.id,
+      )?.count ?? 0,
+    );
     const cursorValue = url.searchParams.get("cursor");
     if (cursorValue) {
       try {
@@ -175,6 +191,7 @@ export async function handleNoteBacklinksRoute(
 
     const unlinkedMentions: UnlinkedMention[] = [];
     const searchTitle = normalizeSearchWhitespace(note.title);
+    let unlinkedMentionsComplete = true;
     if (candidateOffset >= 0 && searchTitle.length >= 2) {
       const { ftsTokens } = parseSearchTerms(searchTitle);
       const useFts = searchTitle.length >= 3 && ftsTokens.length > 0;
@@ -237,11 +254,13 @@ export async function handleNoteBacklinksRoute(
         candidateCount += 1;
         if (candidateCount > BACKLINK_CANDIDATE_LIMIT) {
           truncated = true;
+          unlinkedMentionsComplete = false;
           candidateHasMore = true;
           break;
         }
         if (candidate.content_char_count > BACKLINK_SCAN_CHAR_LIMIT - scannedChars) {
           truncated = true;
+          unlinkedMentionsComplete = false;
           candidateCount--;
           candidateHasMore = true;
           break;
@@ -253,6 +272,7 @@ export async function handleNoteBacklinksRoute(
         scannedChars += source.content_markdown.length;
         if (scannedChars > BACKLINK_SCAN_CHAR_LIMIT) {
           truncated = true;
+          unlinkedMentionsComplete = false;
           candidateCount--;
           candidateHasMore = true;
           break;
@@ -266,6 +286,7 @@ export async function handleNoteBacklinksRoute(
           const m = mentions[mentionIndex]!;
           if (unlinkedMentions.length >= BACKLINK_MENTION_LIMIT) {
             truncated = true;
+            unlinkedMentionsComplete = false;
             candidateOffset += candidateCount - 1;
             mentionOffset = mentionIndex;
             candidateHasMore = true;
@@ -288,6 +309,7 @@ export async function handleNoteBacklinksRoute(
       if (candidateHasMore && !stoppedWithinCandidate)
         candidateOffset += Math.min(candidateCount, BACKLINK_CANDIDATE_LIMIT);
       else if (!candidateHasMore) candidateOffset = -1;
+      if (candidateHasMore) unlinkedMentionsComplete = false;
     } else if (searchTitle.length < 2) {
       candidateOffset = -1;
     }
@@ -307,6 +329,11 @@ export async function handleNoteBacklinksRoute(
     const payload: NoteBacklinksResponse = {
       linkedReferences,
       unlinkedMentions,
+      counts: {
+        linkedReferences: linkedReferenceCount,
+        unlinkedMentions: unlinkedMentions.length,
+        unlinkedMentionsComplete,
+      },
       truncated: truncated || Boolean(nextCursor),
       nextCursor,
     };

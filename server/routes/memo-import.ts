@@ -22,10 +22,10 @@ import {
 import {
   createMemo,
   getMemo,
-  invalidMemoAsset,
+  memoAddsAssetReferences,
+  memoAssetsUnsupported,
   memoContentError,
   memoFromRow,
-  memoHasMissingNewAssets,
   validateMemoCreatedAtPayload,
 } from "./memo-shared";
 
@@ -161,7 +161,7 @@ export async function handleMemoImportRoute(ctx: RouteContext): Promise<Response
       }
       if (receipt) return deletedImport("memo");
 
-      if (memoHasMissingNewAssets(database, user.id, markdown)) return invalidMemoAsset();
+      if (memoAddsAssetReferences(markdown)) return memoAssetsUnsupported();
       createMemo(database, user.id, markdown, memoId, created);
       if (contentHash) recordImportRequest(database, user.id, "memo", memoId, contentHash);
       const memo = getMemo(database, user.id, memoId);

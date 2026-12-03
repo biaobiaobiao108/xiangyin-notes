@@ -123,6 +123,11 @@ export const IMAGE_MAX_BYTES = 25 * 1024 * 1024;
 export type NoteBacklinksResponse = {
   linkedReferences: NoteLinkSummary[];
   unlinkedMentions: UnlinkedMention[];
+  counts: {
+    linkedReferences: number;
+    unlinkedMentions: number;
+    unlinkedMentionsComplete: boolean;
+  };
   truncated: boolean;
   nextCursor?: string | null;
 };

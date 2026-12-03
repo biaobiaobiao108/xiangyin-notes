@@ -28,11 +28,11 @@ import { listMemos, memoFacets } from "./memo-list";
 import {
   createMemo,
   getMemo,
-  invalidMemoAsset,
   MEMO_ID_PATTERN,
+  memoAddsAssetReferences,
+  memoAssetsUnsupported,
   memoContentError,
   memoFromRow,
-  memoHasMissingNewAssets,
   syncMemoTags,
   validateMemoCreatedAtPayload,
 } from "./memo-shared";
@@ -77,15 +77,8 @@ function memoMutation(ctx: RouteContext, user: UserRow, memoId: string) {
           if (current.version !== payload.version) return { kind: "conflict" as const, current };
           if (current.content_markdown === payload.contentMarkdown)
             return { kind: "unchanged" as const, current };
-          if (
-            memoHasMissingNewAssets(
-              options.database,
-              user.id,
-              payload.contentMarkdown as string,
-              current.content_markdown,
-            )
-          )
-            return { kind: "invalid-asset" as const };
+          if (memoAddsAssetReferences(payload.contentMarkdown as string, current.content_markdown))
+            return { kind: "unsupported-asset" as const };
           const updatedAt = Math.max(current.created_at, Date.now());
           const searchText = searchableTextFromMarkdown(payload.contentMarkdown as string);
           const updated = options.database
@@ -111,7 +104,7 @@ function memoMutation(ctx: RouteContext, user: UserRow, memoId: string) {
         })
         .immediate();
       if (result.kind === "missing") return jsonError(404, "MEMO_NOT_FOUND", "随记不存在");
-      if (result.kind === "invalid-asset") return invalidMemoAsset();
+      if (result.kind === "unsupported-asset") return memoAssetsUnsupported();
       if (result.kind === "conflict") {
         return json(
           {
@@ -204,7 +197,7 @@ export function handleMemosRoute(
         let result:
           | { kind: "replayed"; memo: NonNullable<ReturnType<typeof getMemo>> }
           | { kind: "conflict" }
-          | { kind: "invalid-asset" }
+          | { kind: "unsupported-asset" }
           | { kind: "created" };
         try {
           result = database
@@ -218,8 +211,8 @@ export function handleMemosRoute(
               )
                 return { kind: "replayed" as const, memo: existing };
               if (existing) return { kind: "conflict" as const };
-              if (memoHasMissingNewAssets(database, user.id, payload.contentMarkdown as string))
-                return { kind: "invalid-asset" as const };
+              if (memoAddsAssetReferences(payload.contentMarkdown as string))
+                return { kind: "unsupported-asset" as const };
               createMemo(database, user.id, payload.contentMarkdown as string, memoId, createdAt);
               return { kind: "created" as const };
             })
@@ -233,7 +226,7 @@ export function handleMemosRoute(
         if (result.kind === "replayed") return json({ memo: memoFromRow(result.memo) }, 200);
         if (result.kind === "conflict")
           return jsonError(409, "MEMO_EXISTS", "指定 ID 的随记已存在");
-        if (result.kind === "invalid-asset") return invalidMemoAsset();
+        if (result.kind === "unsupported-asset") return memoAssetsUnsupported();
         publishWorkspaceChange(ctx.options, user.id, { resource: "memos" }, ctx.request);
         const memo = getMemo(database, user.id, memoId);
         return json({ memo: memo ? memoFromRow(memo) : null }, 201);

@@ -140,6 +140,7 @@ export function useEditorNoteLifecycle({
   markdownOwnerRef,
 }: UseEditorNoteLifecycleOptions) {
   const [backlinkCount, setBacklinkCount] = useState(0);
+  const [backlinkCountIncomplete, setBacklinkCountIncomplete] = useState(false);
   const [deferredLoading, setDeferredLoading] = useState(false);
   const scheduleEditorSurfaceSyncRef = useRef(scheduleEditorSurfaceSync);
   scheduleEditorSurfaceSyncRef.current = scheduleEditorSurfaceSync;
@@ -165,16 +166,19 @@ export function useEditorNoteLifecycle({
   useEffect(() => {
     if (note.deletedAt || !note.id) {
       setBacklinkCount(0);
+      setBacklinkCountIncomplete(false);
       return;
     }
     let active = true;
     const controller = new AbortController();
     setBacklinkCount(0);
+    setBacklinkCountIncomplete(false);
     void api
       .getBacklinks(note.id, { signal: controller.signal })
       .then((response) => {
-        if (active)
-          setBacklinkCount(response.linkedReferences.length + response.unlinkedMentions.length);
+        if (!active) return;
+        setBacklinkCount(response.counts.linkedReferences + response.counts.unlinkedMentions);
+        setBacklinkCountIncomplete(!response.counts.unlinkedMentionsComplete);
       })
       .catch((reason) => {
         if (reason instanceof Error && reason.name === "AbortError") return;
@@ -466,5 +470,11 @@ export function useEditorNoteLifecycle({
     if (isLoading) onCloseOutline();
   }, [isLoading, onCloseOutline]);
 
-  return { backlinkCount, setBacklinkCount, deferredLoading };
+  return {
+    backlinkCount,
+    backlinkCountIncomplete,
+    setBacklinkCount,
+    setBacklinkCountIncomplete,
+    deferredLoading,
+  };
 }

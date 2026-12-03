@@ -61,6 +61,11 @@ test("backlinks find short titles containing spaces and punctuation", async () =
   expect(result.body.unlinkedMentions).toContainEqual(
     expect.objectContaining({ sourceNoteId: source.id, matchText: "a b" }),
   );
+  expect(result.body.counts).toEqual({
+    linkedReferences: 0,
+    unlinkedMentions: 1,
+    unlinkedMentionsComplete: true,
+  });
 });
 
 test.each(["版本  计划", "a\tb", "release  schedule"])(
@@ -88,6 +93,11 @@ for (const title of ["苹果", "反链测试"]) {
       expect(result.response.status).toBe(200);
       expect(result.body.truncated).toBe(true);
       expect(result.body.unlinkedMentions).toHaveLength(BACKLINK_MENTION_LIMIT);
+      expect(result.body.counts).toEqual({
+        linkedReferences: 0,
+        unlinkedMentions: BACKLINK_MENTION_LIMIT,
+        unlinkedMentionsComplete: false,
+      });
       expect(result.body.unlinkedMentions[0].sourceNoteId).toBe(source.id);
     }
   });
@@ -103,6 +113,11 @@ test("repeated backlinks requests work after truncating linked references", asyn
     expect(result.response.status).toBe(200);
     expect(result.body.truncated).toBe(true);
     expect(result.body.linkedReferences).toHaveLength(BACKLINK_REFERENCE_LIMIT);
+    expect(result.body.counts).toEqual({
+      linkedReferences: BACKLINK_REFERENCE_LIMIT + 1,
+      unlinkedMentions: 0,
+      unlinkedMentionsComplete: true,
+    });
   }
 });
 
@@ -145,11 +160,21 @@ test("continues at the next note when the mention page ends exactly at a note bo
     await createNote(`来源 ${index}`, "边界目标");
   const first = await request(`/api/notes/${target.id}/backlinks`);
   expect(first.body.unlinkedMentions).toHaveLength(BACKLINK_MENTION_LIMIT);
+  expect(first.body.counts).toEqual({
+    linkedReferences: 0,
+    unlinkedMentions: BACKLINK_MENTION_LIMIT,
+    unlinkedMentionsComplete: false,
+  });
   const second = await request(
     `/api/notes/${target.id}/backlinks?cursor=${encodeURIComponent(first.body.nextCursor)}`,
   );
   expect(second.body.unlinkedMentions).toHaveLength(1);
   expect(second.body.nextCursor).toBeNull();
+  expect(second.body.counts).toEqual({
+    linkedReferences: 0,
+    unlinkedMentions: 1,
+    unlinkedMentionsComplete: true,
+  });
   expect(
     new Set(
       [...first.body.unlinkedMentions, ...second.body.unlinkedMentions].map(
@@ -171,6 +196,11 @@ test("does not repeat linked references when unlinked mentions span pages", asyn
   const first = await request(`/api/notes/${target.id}/backlinks`);
   expect(first.body.linkedReferences).toHaveLength(3);
   expect(first.body.unlinkedMentions).toHaveLength(BACKLINK_MENTION_LIMIT);
+  expect(first.body.counts).toEqual({
+    linkedReferences: 3,
+    unlinkedMentions: BACKLINK_MENTION_LIMIT,
+    unlinkedMentionsComplete: false,
+  });
   expect(first.body.nextCursor).not.toBeNull();
 
   const second = await request(
@@ -178,6 +208,11 @@ test("does not repeat linked references when unlinked mentions span pages", asyn
   );
   expect(second.body.linkedReferences).toHaveLength(0);
   expect(second.body.unlinkedMentions).toHaveLength(1);
+  expect(second.body.counts).toEqual({
+    linkedReferences: 3,
+    unlinkedMentions: 1,
+    unlinkedMentionsComplete: true,
+  });
   expect(second.body.nextCursor).toBeNull();
 });
 

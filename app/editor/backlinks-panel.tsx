@@ -121,7 +121,7 @@ export interface BacklinksDialogProps {
   noteId: string;
   noteTitle: string;
   onNavigateToNote: (id: string) => void;
-  onBacklinkCountChange?: (count: number) => void;
+  onBacklinkCountChange?: (count: number, incomplete: boolean) => void;
 }
 
 export function BacklinksDialog({
@@ -182,9 +182,16 @@ export function BacklinksDialog({
         return;
       const previous =
         cursor && dataRef.current?.noteId === requestedNoteId ? dataRef.current.response : null;
+      const counts = previous
+        ? {
+            ...res.counts,
+            unlinkedMentions: previous.counts.unlinkedMentions + res.counts.unlinkedMentions,
+          }
+        : res.counts;
       const merged = previous
         ? {
             ...res,
+            counts,
             linkedReferences: [...previous.linkedReferences, ...res.linkedReferences],
             unlinkedMentions: [...previous.unlinkedMentions, ...res.unlinkedMentions],
           }
@@ -192,7 +199,10 @@ export function BacklinksDialog({
       const nextData = { noteId: requestedNoteId, response: merged };
       dataRef.current = nextData;
       setData(nextData);
-      onBacklinkCountChange?.(merged.linkedReferences.length + merged.unlinkedMentions.length);
+      onBacklinkCountChange?.(
+        counts.linkedReferences + counts.unlinkedMentions,
+        !counts.unlinkedMentionsComplete,
+      );
     } catch {
       if (
         controller.signal.aborted ||
@@ -339,7 +349,12 @@ export function BacklinksDialog({
 
   if (!open) return null;
 
-  const totalCount = unifiedItems.length;
+  const totalCount = currentData
+    ? currentData.counts.linkedReferences + currentData.counts.unlinkedMentions
+    : unifiedItems.length;
+  const totalCountLabel = `${totalCount}${
+    currentData && !currentData.counts.unlinkedMentionsComplete ? "+" : ""
+  }`;
 
   return (
     <dialog
@@ -370,7 +385,7 @@ export function BacklinksDialog({
           <h2 id="backlinks-dialog-title" className="backlinks-dialog-title">
             反向链接
           </h2>
-          {totalCount > 0 && <span className="backlinks-count-pill">{totalCount}</span>}
+          {totalCount > 0 && <span className="backlinks-count-pill">{totalCountLabel}</span>}
         </div>
 
         <button

@@ -27,6 +27,7 @@ type EditorHeaderProps = {
   editorLocked: boolean;
   trashBusy: boolean;
   backlinkCount: number;
+  backlinkCountIncomplete: boolean;
   backlinksOpen: boolean;
   saveState: SaveState;
   saveLabel: string;
@@ -87,6 +88,7 @@ export function EditorHeader({
   editorLocked,
   trashBusy,
   backlinkCount,
+  backlinkCountIncomplete,
   backlinksOpen,
   saveState,
   saveLabel,
@@ -149,6 +151,7 @@ export function EditorHeader({
       deleted={Boolean(note.deletedAt)}
       favorite={note.isFavorite}
       backlinkCount={backlinkCount}
+      backlinkCountIncomplete={backlinkCountIncomplete}
       onBack={onOpenList}
       canUpload={Boolean(onUploadImage) && !note.deletedAt && imageUploadState !== "uploading"}
       onUpload={() => imageFileInputRef.current?.click()}
@@ -267,12 +270,19 @@ export function EditorHeader({
           <button
             className={`icon-button ${backlinksOpen ? "is-active" : ""}`}
             type="button"
-            aria-label={`反向链接${backlinkCount > 0 ? ` (${backlinkCount})` : ""}`}
+            aria-label={`反向链接${
+              backlinkCount > 0 ? ` (${backlinkCount}${backlinkCountIncomplete ? "+" : ""})` : ""
+            }`}
             onClick={() => onOpenBacklinks()}
             disabled={editorLocked}
           >
             <ArrowLeftRight size={18} strokeWidth={1.8} />
-            {backlinkCount > 0 && <span className="icon-badge">{backlinkCount}</span>}
+            {backlinkCount > 0 && (
+              <span className="icon-badge">
+                {backlinkCount}
+                {backlinkCountIncomplete ? "+" : ""}
+              </span>
+            )}
           </button>
         )}
         <button

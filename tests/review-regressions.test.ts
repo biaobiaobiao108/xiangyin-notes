@@ -225,7 +225,12 @@ describe("review regressions", () => {
         contentMarkdown: image,
       })
     ).body.note;
-    await request("/api/memos", "POST", { contentMarkdown: image });
+    // 模拟旧版随记中的附件引用；新写入已禁止随记引用附件。
+    database
+      .query(
+        "INSERT INTO memos (id,user_id,content_markdown,search_text,created_at,updated_at) VALUES (?,?,?,'',1,1)",
+      )
+      .run(crypto.randomUUID(), owner.user_id, image);
     const trashed = (
       await request(`/api/notes/${note.id}`, "PATCH", {
         version: reattached.version,
