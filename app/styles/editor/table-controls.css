@@ -34,7 +34,6 @@
 .table-edge-rail.is-visible,
 .table-edge-rail:focus-within {
   opacity: 1;
-  pointer-events: auto;
 }
 .table-edge-rail--columns {
   width: 14px;
@@ -47,7 +46,7 @@
 .table-edge-drag-handle {
   position: relative;
   display: grid;
-  flex: 1 1 auto;
+  flex: none;
   min-inline-size: 24px;
   min-block-size: 24px;
   place-items: center;
@@ -58,13 +57,17 @@
   cursor: grab;
   touch-action: none;
 }
+.table-edge-rail.is-visible .table-edge-drag-handle,
+.table-edge-rail:focus-within .table-edge-drag-handle {
+  pointer-events: auto;
+}
 .table-edge-rail--columns .table-edge-drag-handle {
-  width: 100%;
-  height: 100%;
+  width: 24px;
+  height: 48px;
 }
 .table-edge-rail--rows .table-edge-drag-handle {
-  width: 100%;
-  height: 100%;
+  width: 48px;
+  height: 24px;
 }
 .table-edge-grip {
   position: relative;

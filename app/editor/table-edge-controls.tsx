@@ -542,7 +542,7 @@ export function TableEdgeControls({
         const visibleTableLeft = Math.max(shellRect.left, tableRect.left);
         const visibleTableRight = Math.min(shellRect.right, tableRect.right);
         const visibleTableWidth = Math.max(96, visibleTableRight - visibleTableLeft);
-        const columnLeft = clamp(visibleTableRight - 7, padding, window.innerWidth - 14 - padding);
+        const columnLeft = clamp(visibleTableRight + 5, padding, window.innerWidth - 14 - padding);
         const rowRailWidth = clamp(
           Math.min(visibleTableWidth - 12, window.innerWidth - padding * 2),
           96,
@@ -553,7 +553,7 @@ export function TableEdgeControls({
           padding,
           window.innerWidth - rowRailWidth - padding,
         );
-        const rowTop = clamp(tableRect.bottom - 7, padding, window.innerHeight - 14 - padding);
+        const rowTop = clamp(tableRect.bottom + 5, padding, window.innerHeight - 14 - padding);
         const next: TableControlsPosition = {
           columns: { top: columnTop, left: columnLeft, height: columnRailHeight },
           rows: { top: rowTop, left: rowLeft, width: rowRailWidth },
