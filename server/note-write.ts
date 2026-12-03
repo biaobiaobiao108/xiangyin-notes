@@ -114,6 +114,8 @@ export function patchNote(
   id: string,
   payload: NotePatch,
 ) {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload))
+    return operationError("INVALID_NOTE", "笔记更新参数无效");
   const current = getNote(database, userId, normalizeNoteId(id));
   if (!current) return operationError("NOTE_NOT_FOUND", "笔记不存在");
   if (

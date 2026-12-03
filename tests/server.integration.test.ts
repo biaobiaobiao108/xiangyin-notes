@@ -3817,6 +3817,18 @@ describe("Bun Server API", () => {
     expect(malformedPatch.response.status).toBe(400);
     expect(malformedPatch.body?.error.code).toBe("INVALID_JSON");
 
+    const nullPatch = await request(
+      `/api/notes/${noteId}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: "null",
+      },
+      login.cookie,
+    );
+    expect(nullPatch.response.status).toBe(400);
+    expect(nullPatch.body?.error.code).toBe("INVALID_NOTE");
+
     // Uppercase UUID export resolves cleanly
     const uppercaseExport = await handleRequest(
       new Request(`http://xiangying.test/api/notes/${noteId.toUpperCase()}/export`, {

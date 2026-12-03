@@ -28,15 +28,19 @@ export function useTrashActions(options: UseTrashActionsOptions) {
   }, []);
 
   const trashNote = useCallback(
-    (note: NoteSummary) =>
+    (note: NoteSummary): Promise<boolean> =>
       performBatchDelete(
         optionsRef.current,
         [note.id],
         false,
         new Map([[note.id, note.version]]),
-      ).catch((reason) => {
-        optionsRef.current.ui.notifyError(errorMessage(reason, "移入回收站失败，请重试"));
-      }),
+      ).then(
+        () => true,
+        (reason) => {
+          optionsRef.current.ui.notifyError(errorMessage(reason, "移入回收站失败，请重试"));
+          return false;
+        },
+      ),
     [],
   );
 

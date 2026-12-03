@@ -49,7 +49,7 @@ type UseWorkspaceKanbanDataOptions = {
   notifyError: (message: string) => void;
   notifyInfo: (message: string) => void;
   refreshNotebooks: () => Promise<unknown>;
-  onTrashCard: (note: NoteSummary) => Promise<void>;
+  onTrashCard: (note: NoteSummary) => Promise<boolean>;
   onToggleFavoriteNote: (note: NoteSummary) => Promise<void>;
 };
 
@@ -176,8 +176,8 @@ export function useWorkspaceKanbanData({
         (current) => (current ? removeCardFromKanbanPages(current, noteId) : current),
       );
       try {
-        await onTrashCard(card.note);
-        notifyInfo("已移入回收站");
+        if (await onTrashCard(card.note)) notifyInfo("已移入回收站");
+        else setKanbanRefreshToken((value) => value + 1);
       } catch {
         notifyError("移入回收站失败，请重试");
         setKanbanRefreshToken((value) => value + 1);

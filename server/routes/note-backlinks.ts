@@ -28,6 +28,16 @@ import {
 } from "../search-text";
 import { updateNoteInTransaction } from "./note-mutations";
 
+type LinkedReferenceRow = {
+  link_id: string;
+  source_note_id: string;
+  source_title: string;
+  link_snippet: string;
+  source_updated_at: number;
+  notebook_name: string;
+  target_note_id: string;
+};
+
 function searchContainsPredicate(
   column: "n.title" | "n.content_markdown" | "COALESCE(n.search_text, n.content_markdown)",
   term: string,
@@ -115,9 +125,11 @@ export async function handleNoteBacklinksRoute(
 
     // 只物化最多 101 条元数据，正文仍按扫描预算逐篇读取。Bun 的缓存语句
     // 在 iterate() 提前 break 后可能无法再次执行，不能把截断游标留给后续请求。
-    const linkedRows = database
-      .query(
-        `
+    let linkedRows: LinkedReferenceRow[] = [];
+    if (linkedOffset >= 0) {
+      linkedRows = database
+        .query(
+          `
       SELECT nl.id AS link_id, nl.source_note_id, n.title AS source_title,
         nl.snippet AS link_snippet,
         n.updated_at AS source_updated_at, nb.name AS notebook_name, nl.target_note_id
@@ -128,22 +140,15 @@ export async function handleNoteBacklinksRoute(
       ORDER BY n.updated_at DESC, nl.id DESC
       LIMIT ? OFFSET ?
     `,
-      )
-      .all(
-        user.id,
-        note.id,
-        note.id,
-        linkedOffset < 0 ? 0 : BACKLINK_REFERENCE_LIMIT + 1,
-        Math.max(0, linkedOffset),
-      ) as Array<{
-      link_id: string;
-      source_note_id: string;
-      source_title: string;
-      link_snippet: string;
-      source_updated_at: number;
-      notebook_name: string;
-      target_note_id: string;
-    }>;
+        )
+        .all(
+          user.id,
+          note.id,
+          note.id,
+          BACKLINK_REFERENCE_LIMIT + 1,
+          linkedOffset,
+        ) as LinkedReferenceRow[];
+    }
     const linkedReferences: NoteLinkSummary[] = [];
     let truncated = false;
     let scannedChars = 0;

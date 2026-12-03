@@ -159,6 +159,28 @@ test("continues at the next note when the mention page ends exactly at a note bo
   ).toBe(BACKLINK_MENTION_LIMIT + 1);
 });
 
+test("does not repeat linked references when unlinked mentions span pages", async () => {
+  const target = await createNote("混合分页目标");
+  for (let index = 0; index < 3; index += 1)
+    await createNote(`混合引用 ${index}`, `[[${target.id}|混合分页目标]]`);
+  await createNote(
+    "混合来源",
+    Array.from({ length: BACKLINK_MENTION_LIMIT + 1 }, () => "混合分页目标").join("\n\n"),
+  );
+
+  const first = await request(`/api/notes/${target.id}/backlinks`);
+  expect(first.body.linkedReferences).toHaveLength(3);
+  expect(first.body.unlinkedMentions).toHaveLength(BACKLINK_MENTION_LIMIT);
+  expect(first.body.nextCursor).not.toBeNull();
+
+  const second = await request(
+    `/api/notes/${target.id}/backlinks?cursor=${encodeURIComponent(first.body.nextCursor)}`,
+  );
+  expect(second.body.linkedReferences).toHaveLength(0);
+  expect(second.body.unlinkedMentions).toHaveLength(1);
+  expect(second.body.nextCursor).toBeNull();
+});
+
 for (const trashedRole of ["source", "target"] as const) {
   test(`link mention rejects a trashed ${trashedRole} and preserves the source`, async () => {
     const target = await createNote("苹果");
