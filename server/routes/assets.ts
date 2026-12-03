@@ -314,18 +314,21 @@ async function runOrphanAssetCleanup(
         { id: string; user_id: string; storage_path: string },
         [number]
       >(
-        "SELECT id, user_id, storage_path FROM image_assets WHERE COALESCE(orphaned_at, created_at) <= ? ORDER BY user_id, id",
-      );
-      const bodies = database.query<{ content_markdown: string }, [string]>(
-        "SELECT content_markdown FROM notes WHERE user_id = ?",
+        "SELECT id, user_id, storage_path FROM image_assets WHERE note_id IS NULL AND COALESCE(orphaned_at, created_at) <= ? ORDER BY user_id, id",
       );
       let ownerId: string | undefined;
       let referenced = new Set<string>();
       const stale: Array<{ id: string; storage_path: string }> = [];
-      for (const asset of candidates.all(cutoff)) {
+      for (const asset of candidates.iterate(cutoff)) {
         if (asset.user_id !== ownerId) {
           ownerId = asset.user_id;
-          referenced = referencedAssetIds(bodies.iterate(ownerId));
+          referenced = referencedAssetIds(
+            database
+              .query<{ content_markdown: string }, [string]>(
+                "SELECT content_markdown FROM notes WHERE user_id = ?",
+              )
+              .iterate(ownerId),
+          );
         }
         if (!referenced.has(asset.id.toLowerCase())) stale.push(asset);
         if (stale.length === 100) break;

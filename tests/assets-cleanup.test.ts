@@ -27,6 +27,42 @@ afterEach(async () => {
 });
 
 describe("orphan asset cleanup", () => {
+  test("does not scan note bodies for old assets still attached to notes", async () => {
+    const user = await ensureEnvironmentUser(database, {
+      username: "owner",
+      password: "test-password",
+    });
+    const inbox = database
+      .query<{ id: string }, [string]>(
+        "SELECT id FROM notebooks WHERE user_id = ? AND is_system = 1",
+      )
+      .get(user.id)!;
+    const id = crypto.randomUUID();
+    const storagePath = `${user.id}/${id}.png`;
+    await Bun.write(join(assetRoot, storagePath), "image bytes");
+    database
+      .query(
+        "INSERT INTO image_assets (id,user_id,storage_path,original_name,mime_type,byte_size,width,height,created_at) VALUES (?,?,?,'image.png','image/png',11,1,1,1)",
+      )
+      .run(id, user.id, storagePath);
+    createNote(database, user.id, inbox.id, "带图片的笔记", `![图片](/api/assets/${id})`);
+
+    const query = spyOn(database, "query");
+    try {
+      await cleanupOrphanAssets(database, assetRoot, ORPHAN_ASSET_TTL_SECONDS + 100);
+      const bodyQuery = query.mock.calls.find(([sql]) =>
+        sql.includes("SELECT content_markdown FROM notes WHERE user_id = ?"),
+      );
+      expect(bodyQuery).toBeUndefined();
+      expect(database.query("SELECT note_id FROM image_assets WHERE id = ?").get(id)).toEqual({
+        note_id: expect.any(String),
+      });
+      expect(await Bun.file(join(assetRoot, storagePath)).exists()).toBe(true);
+    } finally {
+      query.mockRestore();
+    }
+  });
+
   test("keeps escaped Markdown attachments in notes while removing unreferenced uploads", async () => {
     const user = await ensureEnvironmentUser(database, {
       username: "owner",
@@ -48,11 +84,15 @@ describe("orphan asset cleanup", () => {
       return { id, file: Bun.file(join(assetRoot, storagePath)) };
     };
     const attached = await addImage();
+    const legacy = await addImage();
     const unused = await addImage();
     const image = (id: string) => String.raw`![图片](\/api\/assets\/${id})`;
     createNote(database, user.id, inbox.id, "带图片的笔记", image(attached.id));
+    createNote(database, user.id, inbox.id, "旧数据", image(legacy.id));
+    database.query("UPDATE image_assets SET note_id = NULL WHERE id = ?").run(legacy.id);
     await cleanupOrphanAssets(database, assetRoot, ORPHAN_ASSET_TTL_SECONDS + 100);
     expect(await attached.file.exists()).toBe(true);
+    expect(await legacy.file.exists()).toBe(true);
     expect(await unused.file.exists()).toBe(false);
   });
 
