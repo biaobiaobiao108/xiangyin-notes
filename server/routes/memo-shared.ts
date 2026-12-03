@@ -97,19 +97,9 @@ export function memoContentError(value: unknown) {
     return jsonError(400, "EMPTY_MEMO", "随记正文不能为空");
   if (!validText(value, NOTE_CONTENT_MAX_LENGTH))
     return jsonError(413, "MEMO_TOO_LARGE", "随记正文超过 1000000 个字符限制");
+  if (noteAssetIds(value).length)
+    return jsonError(400, "MEMO_ASSETS_UNSUPPORTED", "随记只支持纯文本，不能引用附件");
   return null;
-}
-
-export function memoAddsAssetReferences(markdown: string, previousMarkdown = "") {
-  const ids = noteAssetIds(markdown);
-  if (!ids.length) return false;
-  // 旧随记可能保留历史附件引用；这里只阻止新增引用，避免编辑旧内容时无法保存。
-  const previous = new Set(noteAssetIds(previousMarkdown));
-  return ids.some((id) => !previous.has(id));
-}
-
-export function memoAssetsUnsupported() {
-  return jsonError(400, "MEMO_ASSETS_UNSUPPORTED", "随记只支持纯文本，不能引用附件");
 }
 
 export function validateCreatedAt(value: unknown): value is number {

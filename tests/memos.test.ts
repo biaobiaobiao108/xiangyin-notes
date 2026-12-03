@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NOTE_CONTENT_MAX_LENGTH } from "../server/core";
@@ -177,7 +177,7 @@ describe("Memo API", () => {
     ).toHaveLength(1);
   });
 
-  test("rejects new attachment references on create, edit and import", async () => {
+  test("rejects attachment references on create, edit and import", async () => {
     const cookie = await login();
     const contentMarkdown = `![图片](/api/assets/${crypto.randomUUID()})`;
     const rejected = await createMemo(cookie, contentMarkdown);
@@ -230,110 +230,6 @@ describe("Memo API", () => {
     expect(imported.response.status).toBe(400);
     expect(imported.body?.error.code).toBe("MEMO_ASSETS_UNSUPPORTED");
     expect((await request("/api/memos", {}, cookie)).body?.memos).toEqual([memo]);
-
-    database
-      .query("UPDATE memos SET content_markdown = ? WHERE id = ?")
-      .run(contentMarkdown, memo.id);
-    const legacyEdit = await edit(`补充正文\n\n${contentMarkdown}`);
-    expect(legacyEdit.response.status).toBe(200);
-    const anotherAsset = `![另一张](/api/assets/${crypto.randomUUID()})`;
-    const anotherEdit = await request(
-      `/api/memos/${memo.id}`,
-      {
-        method: "PATCH",
-        body: JSON.stringify({
-          version: legacyEdit.body!.memo.version,
-          contentMarkdown: `补充正文\n\n${anotherAsset}`,
-        }),
-      },
-      cookie,
-    );
-    expect(anotherEdit.response.status).toBe(400);
-  });
-
-  test("rejects conversion of a legacy memo with missing attachments without removing it", async () => {
-    const cookie = await login();
-    const memo = (await createMemo(cookie, "旧随记")).body!.memo;
-    database
-      .query("UPDATE memos SET content_markdown = ? WHERE id = ?")
-      .run(`![图片](/api/assets/${crypto.randomUUID()})`, memo.id);
-    const result = await request(
-      `/api/memos/${memo.id}/convert`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ version: memo.version }),
-      },
-      cookie,
-    );
-    expect(result.response.status).toBe(400);
-    expect(result.body?.error.code).toBe("INVALID_ASSET");
-    expect((await request("/api/memos", {}, cookie)).body?.memos).toHaveLength(1);
-  });
-
-  test("copies an attachment already owned by another note when converting a memo", async () => {
-    const cookie = await login();
-    const png = Buffer.from(
-      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=",
-      "base64",
-    );
-    const form = new FormData();
-    form.append("file", new File([new Uint8Array(png)], "sample.png", { type: "image/png" }));
-    const upload = await request("/api/assets", { method: "POST", body: form }, cookie);
-    expect(upload.response.status).toBe(201);
-    const originalUrl = upload.body!.asset.url;
-    const create = await request(
-      "/api/notes",
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: "原笔记", contentMarkdown: `![样本](${originalUrl})` }),
-      },
-      cookie,
-    );
-    expect(create.response.status).toBe(201);
-    const original = create.body!.note;
-    const memo = (await createMemo(cookie, "待转换的旧随记")).body!.memo;
-    database
-      .query("UPDATE memos SET content_markdown = ? WHERE id = ?")
-      .run(`![样本](${originalUrl})\n\n原路径 ${originalUrl}`, memo.id);
-    const convert = () =>
-      request(
-        `/api/memos/${memo.id}/convert`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ version: memo.version }),
-        },
-        cookie,
-      );
-
-    const directory = join(assetRoot, (await readdir(assetRoot))[0]!);
-    const originalFiles = await readdir(directory);
-    database.exec(
-      "CREATE TRIGGER reject_conversion BEFORE DELETE ON memos BEGIN SELECT RAISE(ABORT, 'test failure'); END",
-    );
-    expect((await convert()).response.status).toBe(500);
-    expect(await readdir(directory)).toEqual(originalFiles);
-    expect((await request("/api/memos", {}, cookie)).body?.memos).toHaveLength(1);
-    database.exec("DROP TRIGGER reject_conversion");
-
-    const conversion = await convert();
-    expect(conversion.response.status).toBe(201);
-    const note = conversion.body!.note;
-    const copy = database
-      .query<{ id: string; storage_path: string }, [string]>(
-        "SELECT id, storage_path FROM image_assets WHERE note_id = ?",
-      )
-      .get(note.id)!;
-    expect(note.contentMarkdown).toBe(`![样本](/api/assets/${copy.id})\n\n原路径 ${originalUrl}`);
-    expect(`/api/assets/${copy.id}`).not.toBe(originalUrl);
-    expect(Buffer.from(await Bun.file(join(assetRoot, copy.storage_path)).arrayBuffer())).toEqual(
-      png,
-    );
-    expect((await request(`/api/notes/${original.id}`, {}, cookie)).body?.note).toEqual(original);
-    expect((await request(originalUrl, {}, cookie)).response.status).toBe(200);
-    expect((await request("/api/memos", {}, cookie)).body?.memos).toHaveLength(0);
   });
 
   test("rolls back the new note if removing the memo fails", async () => {

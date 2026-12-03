@@ -191,7 +191,7 @@ describe("review regressions", () => {
       console.error = savedLog;
     }
   });
-  test("keeps detached old assets for 24 hours and preserves memo references through note deletion", async () => {
+  test("keeps detached old assets for 24 hours and removes them with a deleted note", async () => {
     const note = (await request("/api/notes", "POST", { title: "图片" })).body.note;
     const owner = database.query("SELECT user_id FROM notes WHERE id = ?").get(note.id) as {
       user_id: string;
@@ -225,12 +225,6 @@ describe("review regressions", () => {
         contentMarkdown: image,
       })
     ).body.note;
-    // 模拟旧版随记中的附件引用；新写入已禁止随记引用附件。
-    database
-      .query(
-        "INSERT INTO memos (id,user_id,content_markdown,search_text,created_at,updated_at) VALUES (?,?,?,'',1,1)",
-      )
-      .run(crypto.randomUUID(), owner.user_id, image);
     const trashed = (
       await request(`/api/notes/${note.id}`, "PATCH", {
         version: reattached.version,
@@ -241,8 +235,7 @@ describe("review regressions", () => {
       (await request(`/api/notes/${note.id}`, "DELETE", { version: trashed.version })).response
         .status,
     ).toBe(200);
-    await cleanupOrphanAssets(database, root, timestamp + ORPHAN_ASSET_TTL_SECONDS + 2);
-    expect(await Bun.file(join(root, path)).exists()).toBe(true);
-    expect((await request(`/api/assets/${id}`)).response.status).toBe(200);
+    expect(await Bun.file(join(root, path)).exists()).toBe(false);
+    expect((await request(`/api/assets/${id}`)).response.status).toBe(404);
   });
 });

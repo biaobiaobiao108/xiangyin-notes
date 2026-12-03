@@ -40,16 +40,17 @@ describe("memo Markdown rendering", () => {
     expect(html).not.toContain("javascript:");
   });
 
-  test("never auto-loads external images", () => {
+  test("renders image Markdown as text without loading external or local images", () => {
     const external = renderMemoMarkdown("![外站](https://example.com/a.png)");
     expect(external).not.toContain("<img");
-    expect(external).toContain("memo-image-placeholder");
+    expect(external).toContain("外站");
 
     const internal = renderMemoMarkdown(
       "![本地](/api/assets/00000000-0000-4000-8000-000000000000)",
     );
-    expect(internal).toContain("<img");
-    expect(internal).toContain('loading="lazy"');
+    expect(internal).not.toContain("<img");
+    expect(internal).not.toContain("/api/assets/");
+    expect(internal).toContain("本地");
   });
 
   test("does not render Markdown titles as hover tooltips", () => {

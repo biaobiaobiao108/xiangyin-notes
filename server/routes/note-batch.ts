@@ -10,12 +10,7 @@ import {
   type UserRow,
 } from "../core";
 import { publishWorkspaceChange } from "../realtime";
-import {
-  assetPathsForNotes,
-  assetPathsForTrash,
-  detachMemoReferencedAssets,
-  removeAssetFiles,
-} from "./assets";
+import { assetPathsForNotes, assetPathsForTrash, removeAssetFiles } from "./assets";
 import { syncNoteTasks } from "./note-mutations";
 
 const NOTE_BATCH_BODY_MAX_BYTES = 2 * 1024 * 1024;
@@ -137,11 +132,6 @@ export async function handleNoteBatchRoute(
         "SELECT id, notebook_id, created_at FROM notes WHERE user_id = ? AND deleted_at IS NOT NULL",
         user.id,
       );
-      detachMemoReferencedAssets(
-        database,
-        user.id,
-        trashedNotes.map((note) => note.id),
-      );
       const assetPaths = assetPathsForTrash(database, user.id);
       for (const note of trashedNotes)
         syncNoteTasks(database, user.id, note.id, note.notebook_id, note.created_at, "");
@@ -255,7 +245,6 @@ export async function handleNoteBatchRoute(
         const rows = getBatchNoteStates(database, user.id, entries);
         assertBatchNoteStates(rows, entries, "permanent");
         const deletedIds = entries.map((entry) => entry.id);
-        detachMemoReferencedAssets(database, user.id, deletedIds);
         const assetPaths = assetPathsForNotes(database, user.id, deletedIds);
         for (const note of rows)
           syncNoteTasks(database, user.id, note.id, note.notebook_id, note.created_at, "");

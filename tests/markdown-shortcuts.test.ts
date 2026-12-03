@@ -55,6 +55,22 @@ describe("Markdown shortcuts committed by an input method", () => {
   });
 });
 
+describe("memo editor content contract", () => {
+  test("keeps attachment Markdown as plain text instead of creating an image node", () => {
+    const editor = new Editor({
+      extensions: createMemoEditorExtensions(),
+      contentType: "markdown",
+      content: "![图](/api/assets/00000000-0000-4000-8000-000000000000)",
+    });
+    try {
+      expect(JSON.stringify(editor.getJSON())).not.toContain('"type":"image"');
+      expect((editor as Editor & { getMarkdown: () => string }).getMarkdown()).toBe("图");
+    } finally {
+      editor.destroy();
+    }
+  });
+});
+
 describe("Markdown block shortcuts typed in the editor", () => {
   test.each([
     ["＃", " ", "heading", 1],

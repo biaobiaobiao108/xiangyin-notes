@@ -14,7 +14,7 @@ import {
 import { listNotes, readNote } from "../note-query";
 import { createNoteEntry, patchNote, type NewNoteInput, type NotePatch } from "../note-write";
 import { publishWorkspaceChange } from "../realtime";
-import { assetPathsForNotes, detachMemoReferencedAssets, removeAssetFiles } from "./assets";
+import { assetPathsForNotes, removeAssetFiles } from "./assets";
 import { handleNoteBacklinksRoute } from "./note-backlinks";
 import { handleNoteBatchRoute } from "./note-batch";
 import { noteListInput, operationErrorResponse } from "./operation-response";
@@ -101,7 +101,6 @@ export async function handleNotesRoute(
         if (note.version !== payload.version) return { kind: "conflict" as const, note };
         if (note.deleted_at === null) return { kind: "not-trashed" as const };
 
-        detachMemoReferencedAssets(database, user.id, [note.id]);
         const assetPaths = assetPathsForNotes(database, user.id, [note.id]);
         syncNoteTasks(database, user.id, note.id, note.notebook_id, note.created_at, "");
         const deleted = database

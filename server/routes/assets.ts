@@ -121,42 +121,6 @@ export function assetPathsForTrash(database: SqliteDatabase, userId: string) {
   ).map((asset) => asset.storage_path);
 }
 
-// A memo can refer to an image originally uploaded for a note. Keep such images
-// when that note is permanently deleted, and let the orphan sweep reclaim them
-// only after the final memo reference disappears.
-export function detachMemoReferencedAssets(
-  database: SqliteDatabase,
-  userId: string,
-  noteIds: string[],
-) {
-  if (!noteIds.length) return;
-  const assets = all<{ id: string }>(
-    database,
-    "SELECT id FROM image_assets WHERE user_id = ? AND note_id IN (SELECT value FROM json_each(?))",
-    userId,
-    JSON.stringify(noteIds),
-  );
-  if (!assets.length) return;
-  const referenced = referencedAssetIds(
-    database
-      .query<{ content_markdown: string }, [string]>(
-        "SELECT content_markdown FROM memos WHERE user_id = ?",
-      )
-      .iterate(userId),
-  );
-  const keep = assets.filter(({ id }) => referenced.has(id.toLowerCase())).map(({ id }) => id);
-  if (keep.length) {
-    database
-      .query(
-        `
-        UPDATE image_assets SET note_id = NULL, document_order = NULL, orphaned_at = ?
-        WHERE user_id = ? AND id IN (SELECT value FROM json_each(?))
-      `,
-      )
-      .run(now(), userId, JSON.stringify(keep));
-  }
-}
-
 function pendingAssetDeletePath(assetRoot: string, storagePath: string) {
   const marker = Buffer.from(storagePath, "utf8").toString("base64url");
   return join(resolve(assetRoot), PENDING_ASSET_DELETE_DIRECTORY, marker);
@@ -352,8 +316,8 @@ async function runOrphanAssetCleanup(
       >(
         "SELECT id, user_id, storage_path FROM image_assets WHERE COALESCE(orphaned_at, created_at) <= ? ORDER BY user_id, id",
       );
-      const bodies = database.query<{ content_markdown: string }, [string, string]>(
-        "SELECT content_markdown FROM notes WHERE user_id = ? UNION ALL SELECT content_markdown FROM memos WHERE user_id = ?",
+      const bodies = database.query<{ content_markdown: string }, [string]>(
+        "SELECT content_markdown FROM notes WHERE user_id = ?",
       );
       let ownerId: string | undefined;
       let referenced = new Set<string>();
@@ -361,7 +325,7 @@ async function runOrphanAssetCleanup(
       for (const asset of candidates.all(cutoff)) {
         if (asset.user_id !== ownerId) {
           ownerId = asset.user_id;
-          referenced = referencedAssetIds(bodies.iterate(ownerId, ownerId));
+          referenced = referencedAssetIds(bodies.iterate(ownerId));
         }
         if (!referenced.has(asset.id.toLowerCase())) stale.push(asset);
         if (stale.length === 100) break;

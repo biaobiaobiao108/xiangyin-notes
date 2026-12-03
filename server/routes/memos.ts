@@ -1,26 +1,17 @@
-import { constants } from "node:fs";
-import { copyFile } from "node:fs/promises";
-import { extname } from "node:path";
 import { SQLiteError } from "bun:sqlite";
 import {
   first,
   getNote,
-  InvalidNoteAssetsError,
   json,
   jsonError,
   NOTE_BODY_MAX_BYTES,
-  noteAssetIds,
-  now,
   readJson,
   readJsonResult,
-  rewriteMarkdownAssetDestinations,
   type RouteContext,
   toFullNote,
   type UserRow,
-  validNoteAssetReferences,
 } from "../core";
 import { createNote } from "./note-mutations";
-import { assetFilePath, assetRootFromEnv, removeAssetFiles } from "./assets";
 import { publishWorkspaceChange } from "../realtime";
 import { searchableTextFromMarkdown } from "../search-text";
 import { syncMemoShortSearchTerms } from "../memo-search";
@@ -29,8 +20,6 @@ import {
   createMemo,
   getMemo,
   MEMO_ID_PATTERN,
-  memoAddsAssetReferences,
-  memoAssetsUnsupported,
   memoContentError,
   memoFromRow,
   syncMemoTags,
@@ -77,8 +66,6 @@ function memoMutation(ctx: RouteContext, user: UserRow, memoId: string) {
           if (current.version !== payload.version) return { kind: "conflict" as const, current };
           if (current.content_markdown === payload.contentMarkdown)
             return { kind: "unchanged" as const, current };
-          if (memoAddsAssetReferences(payload.contentMarkdown as string, current.content_markdown))
-            return { kind: "unsupported-asset" as const };
           const updatedAt = Math.max(current.created_at, Date.now());
           const searchText = searchableTextFromMarkdown(payload.contentMarkdown as string);
           const updated = options.database
@@ -104,7 +91,6 @@ function memoMutation(ctx: RouteContext, user: UserRow, memoId: string) {
         })
         .immediate();
       if (result.kind === "missing") return jsonError(404, "MEMO_NOT_FOUND", "随记不存在");
-      if (result.kind === "unsupported-asset") return memoAssetsUnsupported();
       if (result.kind === "conflict") {
         return json(
           {
@@ -197,7 +183,6 @@ export function handleMemosRoute(
         let result:
           | { kind: "replayed"; memo: NonNullable<ReturnType<typeof getMemo>> }
           | { kind: "conflict" }
-          | { kind: "unsupported-asset" }
           | { kind: "created" };
         try {
           result = database
@@ -211,8 +196,6 @@ export function handleMemosRoute(
               )
                 return { kind: "replayed" as const, memo: existing };
               if (existing) return { kind: "conflict" as const };
-              if (memoAddsAssetReferences(payload.contentMarkdown as string))
-                return { kind: "unsupported-asset" as const };
               createMemo(database, user.id, payload.contentMarkdown as string, memoId, createdAt);
               return { kind: "created" as const };
             })
@@ -226,7 +209,6 @@ export function handleMemosRoute(
         if (result.kind === "replayed") return json({ memo: memoFromRow(result.memo) }, 200);
         if (result.kind === "conflict")
           return jsonError(409, "MEMO_EXISTS", "指定 ID 的随记已存在");
-        if (result.kind === "unsupported-asset") return memoAssetsUnsupported();
         publishWorkspaceChange(ctx.options, user.id, { resource: "memos" }, ctx.request);
         const memo = getMemo(database, user.id, memoId);
         return json({ memo: memo ? memoFromRow(memo) : null }, 201);
@@ -245,43 +227,6 @@ export function handleMemosRoute(
       if (!payload || !Number.isSafeInteger(payload.version) || (payload.version as number) < 1)
         return jsonError(400, "VERSION_REQUIRED", "转换随记必须携带版本号");
       const database = ctx.options.database;
-      const root = ctx.options.assetRoot ?? assetRootFromEnv(ctx.options.environment);
-      const initialMemo = getMemo(database, user.id, memoId);
-      const copiedPaths: string[] = [];
-      const preparedAssets: Array<{ sourceId: string; copyId: string; copyPath: string }> = [];
-      const replacements = new Map<string, string>();
-      if (initialMemo && initialMemo.version === payload.version) {
-        const findOwnedAsset = database.query<{ storage_path: string }, [string, string]>(
-          "SELECT storage_path FROM image_assets WHERE id = ? AND user_id = ? AND note_id IS NOT NULL",
-        );
-        try {
-          for (const id of noteAssetIds(initialMemo.content_markdown)) {
-            const asset = findOwnedAsset.get(id, user.id);
-            if (!asset) continue;
-            const copyId = crypto.randomUUID();
-            const copyPath = `${user.id}/${copyId}${extname(asset.storage_path)}`;
-            const from = assetFilePath(root, asset.storage_path);
-            const to = assetFilePath(root, copyPath);
-            if (!from || !to) throw new InvalidNoteAssetsError();
-            try {
-              await copyFile(from, to, constants.COPYFILE_FICLONE | constants.COPYFILE_EXCL);
-            } catch (error) {
-              if ((error as NodeJS.ErrnoException).code === "ENOENT")
-                throw new InvalidNoteAssetsError();
-              throw error;
-            }
-            copiedPaths.push(copyPath);
-            preparedAssets.push({ sourceId: id, copyId, copyPath });
-            replacements.set(id, `/api/assets/${copyId}`);
-          }
-        } catch (error) {
-          if (copiedPaths.length) await removeAssetFiles(root, copiedPaths);
-          if (error instanceof InvalidNoteAssetsError)
-            return jsonError(400, "INVALID_ASSET", "图片引用无效或附件当前不可用，随记未被删除");
-          throw error;
-        }
-      }
-
       const convert = database.transaction(() => {
         const current = getMemo(database, user.id, memoId);
         if (!current) {
@@ -303,21 +248,7 @@ export function handleMemosRoute(
           user.id,
         );
         if (!inbox) return { kind: "no_inbox" as const };
-        const duplicateAsset = database.query(
-          `INSERT INTO image_assets (id, user_id, storage_path, original_name, mime_type, byte_size, width, height, created_at)
-             SELECT ?, user_id, ?, original_name, mime_type, byte_size, width, height, ?
-             FROM image_assets WHERE id = ? AND user_id = ?`,
-        );
-        const copiedAt = now();
-        for (const item of preparedAssets) {
-          duplicateAsset.run(item.copyId, item.copyPath, copiedAt, item.sourceId, user.id);
-        }
-        const contentMarkdown = replacements.size
-          ? rewriteMarkdownAssetDestinations(current.content_markdown, (id) => replacements.get(id))
-          : current.content_markdown;
-        if (!validNoteAssetReferences(database, user.id, null, contentMarkdown))
-          throw new InvalidNoteAssetsError();
-        const noteId = createNote(database, user.id, inbox.id, "", contentMarkdown);
+        const noteId = createNote(database, user.id, inbox.id, "", current.content_markdown);
         const deleted = database
           .query("DELETE FROM memos WHERE id = ? AND user_id = ? AND version = ?")
           .run(memoId, user.id, current.version);
@@ -329,18 +260,7 @@ export function handleMemosRoute(
           .run(user.id, memoId, current.version, noteId);
         return { kind: "converted" as const, noteId };
       });
-      let result: ReturnType<typeof convert.immediate>;
-      try {
-        result = convert.immediate();
-      } catch (error) {
-        if (copiedPaths.length) await removeAssetFiles(root, copiedPaths);
-        if (error instanceof InvalidNoteAssetsError)
-          return jsonError(400, "INVALID_ASSET", "图片引用无效或附件当前不可用，随记未被删除");
-        throw error;
-      }
-      if (result.kind !== "converted" && copiedPaths.length) {
-        await removeAssetFiles(root, copiedPaths);
-      }
+      const result = convert.immediate();
       if (result.kind === "missing") return jsonError(404, "MEMO_NOT_FOUND", "随记不存在");
       if (result.kind === "conflict")
         return json(

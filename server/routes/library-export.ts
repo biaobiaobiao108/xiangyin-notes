@@ -192,10 +192,10 @@ export async function handleLibraryExport(ctx: RouteContext, user: UserRow): Pro
     const snapshot = database.transaction(() => {
       const snapshot = readSnapshot();
       const bodies = database
-        .query<{ content_markdown: string }, [string, string]>(
-          "SELECT content_markdown FROM notes WHERE user_id = ? UNION ALL SELECT content_markdown FROM memos WHERE user_id = ?",
+        .query<{ content_markdown: string }, [string]>(
+          "SELECT content_markdown FROM notes WHERE user_id = ?",
         )
-        .iterate(user.id, user.id);
+        .iterate(user.id);
       const references = referencedAssetIds(bodies);
       const assets = all<LibraryAsset>(
         database,

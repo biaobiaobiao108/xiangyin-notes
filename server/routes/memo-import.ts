@@ -22,8 +22,6 @@ import {
 import {
   createMemo,
   getMemo,
-  memoAddsAssetReferences,
-  memoAssetsUnsupported,
   memoContentError,
   memoFromRow,
   validateMemoCreatedAtPayload,
@@ -161,7 +159,6 @@ export async function handleMemoImportRoute(ctx: RouteContext): Promise<Response
       }
       if (receipt) return deletedImport("memo");
 
-      if (memoAddsAssetReferences(markdown)) return memoAssetsUnsupported();
       createMemo(database, user.id, markdown, memoId, created);
       if (contentHash) recordImportRequest(database, user.id, "memo", memoId, contentHash);
       const memo = getMemo(database, user.id, memoId);

@@ -44,8 +44,6 @@ function renderWrappedText(text: string, inlineCode = false) {
 
 const SAFE_LINK_PROTOCOL = /^(?:https?:|mailto:|tel:)/iu;
 const EXPLICIT_PROTOCOL = /^[a-z][a-z0-9+.-]*:/iu;
-const PRIVATE_ASSET_SOURCE =
-  /^\/api\/assets\/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?=[?#]|$)/iu;
 const COPY_BUTTON = `<button class="code-block-copy-button" type="button" aria-label="复制代码"><svg data-copy-icon="idle" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"></rect><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path></svg><svg data-copy-icon="copied" hidden xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg><svg data-copy-icon="error" hidden xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M12 8v4m0 4h.01"></path></svg><span class="visually-hidden" aria-live="polite"></span></button>`;
 
 function safeLinkHref(value: string | null | undefined) {
@@ -57,11 +55,6 @@ function safeLinkHref(value: string | null | undefined) {
   if (SAFE_LINK_PROTOCOL.test(href)) return href;
   if (EXPLICIT_PROTOCOL.test(href)) return null;
   return href;
-}
-
-function safeImageHref(value: string | null | undefined) {
-  const href = value?.trim() ?? "";
-  return PRIVATE_ASSET_SOURCE.test(href) ? href : null;
 }
 
 function renderMemoText(text: string) {
@@ -181,11 +174,8 @@ const renderer: RendererObject = {
     if (!safeHref) return label;
     return `<a href="${escapeHtml(safeHref)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
   },
-  image({ href, text }) {
-    const safeHref = safeImageHref(href);
-    if (!safeHref)
-      return `<span class="memo-image-placeholder">${escapeHtml(text || "图片")}</span>`;
-    return `<img src="${escapeHtml(safeHref)}" alt="${escapeHtml(text || "")}" loading="lazy">`;
+  image({ text }) {
+    return escapeHtml(text || "图片");
   },
 };
 
