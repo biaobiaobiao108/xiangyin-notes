@@ -153,6 +153,14 @@
     border-radius: var(--radius-md);
   }
 
+  .memo-card.is-editing .memo-composer {
+    padding: 0;
+  }
+
+  .memo-prose {
+    font-size: var(--memo-prose-size);
+  }
+
   .memo-timeline {
     margin-top: 20px;
   }
