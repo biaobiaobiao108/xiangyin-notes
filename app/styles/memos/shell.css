@@ -324,18 +324,37 @@
 }
 .quick-memo-heading {
   align-items: center;
-  padding: 16px 18px 12px;
-  border-bottom: 1px solid var(--border-soft);
+  padding: 20px 20px 6px;
 }
 .quick-memo-heading h2 {
   margin: 0;
   color: var(--ink);
-  font-size: 1rem;
+  font-size: 1.05rem;
   font-weight: 600;
   letter-spacing: 0;
 }
 .quick-memo-close {
   flex-shrink: 0;
+  border-color: transparent;
+  background: transparent;
+}
+.quick-memo-close:hover,
+.quick-memo-close:focus-visible {
+  border-color: transparent;
+  background: transparent;
+  color: var(--ink);
+}
+.quick-memo-close:focus-visible {
+  box-shadow: 0 0 0 2px var(--focus-ring);
+}
+.quick-memo-dialog .memo-composer {
+  padding: 0 20px 20px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.quick-memo-dialog .memo-composer:is(:hover, :focus-within) {
+  background: transparent;
 }
 .memo-feed > .memo-composer {
   --memo-input-height: 160px;
