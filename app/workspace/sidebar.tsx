@@ -10,6 +10,8 @@ import {
   type RefObject,
 } from "react";
 import {
+  FilePenLine,
+  FilePlus2,
   LayoutPanelLeft,
   ListTodo,
   LoaderCircle,
@@ -272,7 +274,7 @@ export const Sidebar = memo(function Sidebar({
       </div>
       <div className="sidebar-create-actions">
         <button
-          className="primary-button new-note-button"
+          className="sidebar-create-button sidebar-create-note"
           type="button"
           aria-label={creatingNote ? "正在新建笔记" : "在收件箱中新建笔记"}
           aria-busy={creatingNote || undefined}
@@ -280,14 +282,18 @@ export const Sidebar = memo(function Sidebar({
           onClick={onNewInboxNote}
         >
           {creatingNote ? (
-            <LoaderCircle className="spin-icon" size={18} aria-hidden="true" />
+            <LoaderCircle className="spin-icon" size={16} aria-hidden="true" />
           ) : (
-            <Plus size={18} aria-hidden="true" />
+            <FilePlus2 size={16} aria-hidden="true" />
           )}
           {creatingNote ? "正在新建…" : "新建笔记"}
         </button>
-        <button className="secondary-button new-memo-button" type="button" onClick={onNewMemo}>
-          <NotebookPen size={18} aria-hidden="true" />
+        <button
+          className="sidebar-create-button sidebar-create-memo"
+          type="button"
+          onClick={onNewMemo}
+        >
+          <FilePenLine size={16} aria-hidden="true" />
           新建随记
         </button>
       </div>

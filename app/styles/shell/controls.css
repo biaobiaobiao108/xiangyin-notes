@@ -133,19 +133,58 @@
 .sidebar-create-actions {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 8px;
   width: 100%;
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-2xs);
 }
-.sidebar-create-actions button {
-  min-width: 0;
-  padding-inline: 4px;
-  white-space: nowrap;
-}
-.new-memo-button {
+.sidebar-create-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 4px;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 4px;
+  border: 1px solid transparent;
+  font-size: 0.83rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-micro) var(--motion-ease-out),
+    transform var(--motion-micro) var(--motion-ease-out);
+}
+.sidebar-create-note {
+  border-radius: var(--radius-md) 0 0 var(--radius-md);
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+.sidebar-create-memo {
+  border-color: var(--accent-soft);
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.sidebar-create-note:hover {
+  background: var(--accent-dark);
+}
+.sidebar-create-memo:hover {
+  background: var(--surface-selected);
+}
+.sidebar-create-button:active {
+  transform: scale(0.985);
+}
+.sidebar-create-button:focus-visible {
+  position: relative;
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -3px;
+  box-shadow: none;
+}
+.sidebar-create-note:focus-visible {
+  outline-color: var(--accent-contrast);
+}
+.sidebar-create-button:disabled {
+  cursor: wait;
 }
 .secondary-button {
   min-height: 34px;
