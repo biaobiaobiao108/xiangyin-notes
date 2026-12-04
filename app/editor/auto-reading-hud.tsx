@@ -12,7 +12,7 @@ export const READING_SPEED_PRESETS: SpeedPreset[] = [
   { rate: 16, multiplier: "0.5x" },
   { rate: 22, multiplier: "0.7x" },
   { rate: 26, multiplier: "0.8x" },
-  { rate: 32, multiplier: "1.0x" }, // 默认基准档位（索引 3）
+  { rate: 32, multiplier: "1.0x" },
   { rate: 38, multiplier: "1.2x" },
   { rate: 45, multiplier: "1.4x" },
   { rate: 52, multiplier: "1.6x" },
@@ -71,14 +71,12 @@ function loadInitialFocusReading(): boolean {
       return saved === "true";
     }
   } catch {
-    // ignore
+    // Storage unavailable; use the default.
   }
   return true; // 默认开启段落聚焦
 }
 
-/**
- * 计算视口黄金视线位置（顶部 40% 处），精确定位当前聚焦的正文段落或标题
- */
+/** 聚焦视口上部 40%（朗读录音时的自然视线）处的正文段落或标题。 */
 export function updateFocalElement(container: HTMLElement | null, enabled: boolean) {
   if (!container) return;
   if (!enabled) {
@@ -90,7 +88,6 @@ export function updateFocalElement(container: HTMLElement | null, enabled: boole
 
   container.classList.add("is-focus-reading");
   const containerRect = container.getBoundingClientRect();
-  // 黄金视线高度定在视口上部 40% 处（最适宜朗读录音的视线水平）
   const focalY = containerRect.top + containerRect.height * 0.4;
 
   const candidates = container.querySelectorAll<HTMLElement>(".note-title-input, .note-prose > *");
@@ -358,8 +355,7 @@ export function AutoReadingHUD({ scrollTargetRef, onExit }: AutoReadingHUDProps)
     }
     setDragOffsetPx(deltaX);
 
-    // 物理刻度逻辑：鼠标向左拉刻度带（deltaX < 0），右侧更高的档位滑向中心指针（升档）
-    // 鼠标向右拉刻度带（deltaX > 0），左侧更低的档位滑向中心指针（降档）
+    // 向左拉升高档位、向右拉降低档位；刻度带跟手，指针保持居中。
     setPresetIndex(presetIndexForDrag(dragStartRef.current.index, deltaX));
   }, []);
 
@@ -477,7 +473,7 @@ export function AutoReadingHUD({ scrollTargetRef, onExit }: AutoReadingHUDProps)
     };
   }, [isPlaying, scrollTargetRef]);
 
-  // 手动滚动监听：同步累加器；滚动事件负责覆盖鼠标、触控、键盘和滚动条
+  // 手动滚动只重置累加器；scroll 事件统一更新焦点段落。
   useEffect(() => {
     const container = scrollTargetRef.current;
     if (!container) return;
@@ -504,7 +500,7 @@ export function AutoReadingHUD({ scrollTargetRef, onExit }: AutoReadingHUDProps)
     };
   }, [scrollTargetRef]);
 
-  // Screen WakeLock API：自动阅读时保持屏幕常亮
+  // 自动阅读时保持屏幕常亮。
   useEffect(() => {
     let sentinel: { release: () => Promise<void> } | null = null;
     let active = true;
@@ -538,7 +534,7 @@ export function AutoReadingHUD({ scrollTargetRef, onExit }: AutoReadingHUDProps)
         try {
           await sentinel.release();
         } catch {
-          // ignore
+          // Best-effort release.
         }
         sentinel = null;
       }
@@ -602,7 +598,6 @@ export function AutoReadingHUD({ scrollTargetRef, onExit }: AutoReadingHUDProps)
         {isPlaying ? <Pause size={15} strokeWidth={2.2} /> : <Play size={15} strokeWidth={2.2} />}
       </button>
 
-      {/* 视线段落聚焦切换 */}
       <button
         type="button"
         className={`auto-reading-btn auto-reading-btn--icon auto-reading-btn--focus ${focusReading ? "is-active" : ""}`}
@@ -615,7 +610,6 @@ export function AutoReadingHUD({ scrollTargetRef, onExit }: AutoReadingHUDProps)
 
       <span className="auto-reading-divider" aria-hidden="true" />
 
-      {/* 横向刻度拨盘滚轮控制器 */}
       <div className="auto-reading-dial-group" role="group" aria-label="速度调节">
         <button
           type="button"
@@ -661,13 +655,11 @@ export function AutoReadingHUD({ scrollTargetRef, onExit }: AutoReadingHUDProps)
             }
           }}
         >
-          {/* 正中央选择指针 */}
           <div className="auto-reading-dial-needle" aria-hidden="true">
             <span className="auto-reading-dial-needle-pip" />
             <span className="auto-reading-dial-needle-bar" />
           </div>
 
-          {/* 实时移动对齐的刻度带 */}
           <div
             className="auto-reading-dial-track"
             style={{

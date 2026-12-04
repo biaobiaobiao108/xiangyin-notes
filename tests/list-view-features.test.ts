@@ -48,7 +48,6 @@ describe("列表视图与卡片视图专属功能与拖拽交互", () => {
   it("支持拖拽数据的标准 MIME 类型并识别本应用的拖拽类型", () => {
     expect(NOTE_DRAG_MIME_TYPE).toBe("application/x-xiangying-note-ids");
 
-    // 验证不同环境下的 DataTransfer.types 识别
     const arrayDt = { types: [NOTE_DRAG_MIME_TYPE] } as unknown as DataTransfer;
     expect(hasNoteDragType(arrayDt)).toBe(true);
 

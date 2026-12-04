@@ -467,7 +467,6 @@ const NoteCardItem = memo(function NoteCardItem({
             aria-label={`打开笔记：${displayTitle}`}
           />
         )}
-        {/* 缩略图封面（若有） */}
         {hasThumbnail && (
           <div className="note-card-cover">
             <img
@@ -481,9 +480,7 @@ const NoteCardItem = memo(function NoteCardItem({
           </div>
         )}
 
-        {/* 卡片主体：统一纯白底色便笺排版 */}
         <div className="note-card-body">
-          {/* 顶部标题与收藏星标 */}
           <div className={`note-card-header ${!isTrashView ? "has-favorite-action" : ""}`}>
             <h3 className="note-card-title">{displayTitle}</h3>
             {!isTrashView && (
@@ -501,14 +498,12 @@ const NoteCardItem = memo(function NoteCardItem({
 
           <NoteTags tags={tags} variant="card" />
 
-          {/* 正文摘要：自上而下流畅展示，更高高度 */}
           {note.preview ? (
             <p className="note-card-preview-text">{note.preview}</p>
           ) : (
             <p className="note-card-preview-empty">无正文内容</p>
           )}
 
-          {/* 卡片底部元信息栏：与列表视图保持统一 */}
           <div className="note-card-footer">
             {showNotebook && displayNotebook && (
               <span className="note-card-notebook-badge">

@@ -52,10 +52,7 @@ export function cancelScrollIntent(container: HTMLElement | null | undefined) {
   activeIntents.get(container)?.cancel();
 }
 
-/**
- * 让程序化滚动持续跟随一个逻辑目标，直到用户接管或目标消失。
- * 懒加载内容改变布局时重新解析目标，避免停在旧的滚动上限。
- */
+/** 程序化滚动跟随逻辑目标直到用户接管；懒加载改变布局后重新解析目标。 */
 export function startScrollIntent({
   container,
   content,

@@ -6,10 +6,7 @@ export type ParsedImageSource = {
   height: number | null;
 };
 
-/**
- * Marked leaves images after empty list markers as text. Join those image lines
- * to the marker before Tiptap parses Markdown so the saved image reopens as a node.
- */
+/** Marked leaves images after empty list markers as text; join them to the marker before Tiptap parses. */
 export function normalizeImagesInEmptyListItems(markdown: string) {
   const lines = markdown.split(/(\r\n|\n|\r)/u);
   let probeLines: string[] | null = null;

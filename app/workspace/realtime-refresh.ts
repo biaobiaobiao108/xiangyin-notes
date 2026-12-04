@@ -23,11 +23,8 @@ export function emptyRealtimeRefreshPlan(): RealtimeRefreshPlan {
 }
 
 /**
- * 累积一次实时变更需要执行的动作。
- *
- * 带 noteId 的笔记事件只影响这一篇，调用方可以只刷新单行，避免把已经加载的
- * 多页列表重置回第一页；不带 noteId 时（批量回收站、改名、生命周期对账）
- * 顺序或归属可能变化，必须整表刷新。笔记本变更会改变列表行里显示的名称。
+ * noteId 事件只刷新单行，避免把已加载的多页列表重置回第一页；
+ * 无 noteId 或笔记本变更可能改变顺序/归属，必须整表刷新。
  */
 export function accumulateRealtimeRefresh(
   plan: RealtimeRefreshPlan,

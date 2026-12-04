@@ -6,12 +6,7 @@ function sameQueryKey(left: QueryKey, right: QueryKey) {
   return hashKey(left) === hashKey(right);
 }
 
-/**
- * Mark every note list that is not the mounted scope as stale.
- *
- * The current list keeps its own request/transition lifecycle; inactive scopes
- * only need to refetch the next time they are mounted.
- */
+/** Mark note lists outside the mounted scope stale; they refetch on next mount. */
 export function invalidateInactiveNoteLists(
   queryClient: QueryClient,
   userId: string | null,
@@ -48,10 +43,7 @@ export function cacheServerNote(queryClient: QueryClient, userId: string, note: 
   );
 }
 
-/**
- * Read the note detail through the query cache without letting a slower
- * response replace a newer snapshot written by a completed save.
- */
+/** Read through the detail cache without letting a slow response replace a newer save. */
 export function fetchServerNoteSnapshot(
   queryClient: QueryClient,
   userId: string,

@@ -191,7 +191,6 @@ export const KanbanPanel = memo(function KanbanPanel({
       aria-label="看板视图"
       aria-busy={loading}
     >
-      {/* Mobile Top Header (Desktop has no top bar) */}
       {isMobileViewport && (
         <header className="list-header kanban-header">
           {onBack && (
@@ -212,7 +211,6 @@ export const KanbanPanel = memo(function KanbanPanel({
         </header>
       )}
 
-      {/* Mobile Segmented Tabs */}
       {isMobileViewport && (
         <div className="kanban-mobile-tabs" role="tablist">
           {COLUMNS.map((col) => {
@@ -238,7 +236,6 @@ export const KanbanPanel = memo(function KanbanPanel({
         </div>
       )}
 
-      {/* Kanban Columns Board */}
       <div className="kanban-board">
         {isMobileViewport ? (
           <div className="kanban-column-mobile-wrap">
@@ -292,7 +289,6 @@ export const KanbanPanel = memo(function KanbanPanel({
         )}
       </div>
 
-      {/* Corner Drop Zone during drag (右下角移动到回收站) */}
       {draggingCard !== null && (
         <div
           className={`kanban-corner-zone kanban-corner-zone--trash ${trashOver ? "is-over" : ""}`}
@@ -319,7 +315,6 @@ export const KanbanPanel = memo(function KanbanPanel({
         />
       )}
 
-      {/* Add Existing Note Dialog */}
       <AddExistingNoteModal
         open={addModalStatus !== null}
         targetStatus={addModalStatus ?? "inbox"}

@@ -208,10 +208,8 @@ function inlineText(tokens: readonly Token[]): string {
 }
 
 /**
- * Body size counts non-whitespace graphemes, with the same word rules as the editor.
- * Each paragraph/code block/table cell is counted independently. Image alt text,
- * link destinations, list markers and callout markers do not contribute.
- * HTML tokens use Bun's HTML parser; no editor, DOM or browser is instantiated.
+ * Body size counts non-whitespace graphemes with editor word rules; images,
+ * destinations and markers do not contribute. HTML uses Bun's parser, no DOM.
  */
 export function countMarkdownStats(markdown: string): MarkdownStats {
   let textCharacterCount = 0;

@@ -86,10 +86,7 @@ type UseEditorNoteLifecycleOptions = {
   markdownOwnerRef: MutableRefObject<{ noteId: string; reloadToken: number }>;
 };
 
-/**
- * 管理笔记编辑器与当前笔记之间的生命周期同步：切篇重载、标题自适应、
- * 反向链接计数、任务定位高亮、延迟图片补插以及选区/事务监听。
- */
+/** 同步编辑器生命周期：切篇重载、标题、反向链接、任务定位、图片与选区。 */
 export function useEditorNoteLifecycle({
   editor,
   note,

@@ -27,7 +27,6 @@ export type NoteContextMenuActions = {
   toggleFavorite: (note: NoteSummary) => void;
   /** 在右侧分屏打开笔记（桌面端可用）。 */
   openInSplit?: (note: NoteSummary) => void;
-  /** 添加到看板某列 */
   addToKanban?: (note: NoteSummary, status: KanbanStatus) => void;
 };
 

@@ -1,7 +1,3 @@
-/* ==========================================================================
-   Wiki-links & Backlinks
-   ========================================================================== */
-
 .note-prose .editor-wiki-link {
   color: var(--accent-dark);
   text-decoration: underline;

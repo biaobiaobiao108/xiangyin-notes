@@ -46,10 +46,8 @@ export type MarkdownBlockShortcut =
   | { type: "codeBlock"; length: number };
 
 export function parseMarkdownBlockShortcut(text: string): MarkdownBlockShortcut | null {
-  // A block shortcut is only valid when the whole text before the typed
-  // whitespace is the marker. Matching just a prefix can delete the rest of
-  // an existing paragraph when executeBlockShortcut removes the block start
-  // through the cursor.
+  // Only a complete marker before the typed whitespace is valid. Matching a prefix
+  // would make executeBlockShortcut delete the rest of an existing paragraph.
   const headingMatch = /^([#＃]{1,6})[ \u3000]$/u.exec(text);
   if (headingMatch) {
     return {

@@ -132,7 +132,7 @@ function firstLineCenter(element: HTMLElement): number {
           return rangeRect.top + rangeRect.height / 2;
         }
       } catch {
-        // fallback
+        // No measurable range; try the next text node.
       }
     }
     anchorNode = walker.nextNode();

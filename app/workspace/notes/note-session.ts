@@ -49,11 +49,7 @@ export function latestSelectedNoteSnapshot(remote: Note, current: Note | null): 
   return current?.id === remote.id && current.version >= remote.version ? current : remote;
 }
 
-/**
- * Decide whether an already mounted editor must replace its body after a load.
- * Cached opening shows a snapshot before the network answer, and draft recovery
- * or an explicit discard can both replace that visible body.
- */
+/** Cached opens, draft recovery and explicit discards may replace a visible body. */
 export function needsEditorReloadAfterLoad(
   result: NoteSessionLoadResult,
   displayed: Note | null = null,
@@ -70,10 +66,7 @@ export function needsEditorReloadAfterLoad(
   );
 }
 
-/**
- * Shared opening policy for the primary and split editors. Server snapshots,
- * pending drafts and recovery copies remain separate until display time.
- */
+/** Shared opening policy for primary/split editors; snapshots stay separate from drafts. */
 export async function loadNoteSession({
   userId,
   noteId,

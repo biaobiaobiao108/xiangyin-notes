@@ -66,9 +66,8 @@ function createSourceOffsetMapper(source: string, normalized: string) {
     normalizedOffset += lowered.length;
   }
 
-  // Locale lower-casing can expand a character (for example, U+0130).
-  // If the per-codepoint lengths do not match the full-string result, keep
-  // offsets safe by falling back to the original one-to-one mapping.
+  // Lower-casing can expand a character (for example, U+0130). If offsets drift,
+  // fall back to the original one-to-one mapping.
   if (normalizedOffset !== normalized.length || expansions.length === 0) return null;
 
   const findExpansion = (offset: number) => {

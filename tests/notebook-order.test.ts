@@ -178,10 +178,10 @@ describe("notebook ordering", () => {
 
 describe("notebook drag target calculation", () => {
   const sampleSlots = [
-    { top: 100, height: 40 }, // mid 120
-    { top: 140, height: 40 }, // mid 160
-    { top: 180, height: 40 }, // mid 200
-    { top: 220, height: 40 }, // mid 240
+    { top: 100, height: 40 },
+    { top: 140, height: 40 },
+    { top: 180, height: 40 },
+    { top: 220, height: 40 },
   ];
 
   test("maintains destination in vacant slot when moving slightly up and does not prematurely avoid item above", () => {

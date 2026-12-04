@@ -115,10 +115,7 @@ const ResizableTable = Table.extend({
   },
 });
 
-/**
- * The editor and read-only renderer share the same GFM table schema. Keeping
- * each cell to one paragraph lets Markdown represent every supported cell.
- */
+/** Shared GFM schema; one paragraph per cell keeps every cell representable in Markdown. */
 export function createTableExtensions() {
   return [
     ResizableTable.configure({

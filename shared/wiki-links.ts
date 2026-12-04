@@ -264,10 +264,7 @@ export type UnlinkedMentionMatch = {
   snippet: string;
 };
 
-/**
- * Searches for occurrences of targetTitle in Markdown that are not already part of a wiki link,
- * code block, image, or markdown link URL.
- */
+/** Finds mentions outside wiki links, code, images and Markdown link URLs. */
 export function findUnlinkedMentionsInMarkdown(
   markdown: string,
   targetTitle: string,
@@ -277,12 +274,11 @@ export function findUnlinkedMentionsInMarkdown(
 
   const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const source = maskHtmlAttributeValues(markdown);
-  // For words composed of letters/digits, use word boundary; for Chinese, direct regex match
+  // Latin words need boundaries; Chinese titles match directly.
   const isLatinWord = /^[a-zA-Z0-9_-]+$/.test(trimmed);
   const regex = new RegExp(isLatinWord ? `\\b${escaped}\\b` : escaped, "gi");
 
-  // Fast-path: quickly collect raw matches. If there are no candidate matches at all,
-  // skip all expensive AST / interval parsing completely.
+  // Skip AST/interval parsing entirely when no raw candidate exists.
   const rawMatches: Array<{ start: number; end: number; matchText: string }> = [];
   let match: RegExpExecArray | null;
   while ((match = regex.exec(source)) !== null) {
@@ -350,9 +346,7 @@ export function findUnlinkedMentionsInMarkdown(
   return results;
 }
 
-/**
- * Converts an unlinked mention at [start, end] into a Wiki-link.
- */
+/** Converts an unlinked mention at [start, end] into a Wiki-link. */
 export function linkMentionInMarkdown(
   markdown: string,
   start: number,

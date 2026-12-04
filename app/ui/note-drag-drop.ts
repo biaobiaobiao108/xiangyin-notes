@@ -1,9 +1,6 @@
 export const NOTE_DRAG_MIME_TYPE = "application/x-xiangying-note-ids";
 
-/**
- * 检查 DataTransfer 中是否包含象映笔记专有的拖拽 MIME 类型。
- * 兼容 DOMStringList.contains 与 Array.includes。
- */
+/** 检测象映笔记的拖拽 MIME 类型，兼容 DOMStringList.contains 与 Array.includes。 */
 export function hasNoteDragType(dataTransfer: DataTransfer | null): boolean {
   if (!dataTransfer || !dataTransfer.types) return false;
   const types = dataTransfer.types as unknown as {

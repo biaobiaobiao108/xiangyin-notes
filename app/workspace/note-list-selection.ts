@@ -21,9 +21,8 @@ export type NoteClickIntent =
   | { action: "toggle"; modifiers: Pick<NoteSelectionClick, "metaKey" | "ctrlKey" | "shiftKey"> };
 
 /**
- * Decides whether a click on a note row or card opens the note or toggles selection.
- * While a multi-selection is active a plain click keeps toggling (it never opens the
- * note), and mobile taps always open because mobile has no modifier keys.
+ * Plain clicks toggle while a multi-selection is active; mobile taps always open
+ * because mobile has no modifier keys.
  */
 export function resolveNoteClickAction(
   click: Pick<NoteSelectionClick, "metaKey" | "ctrlKey" | "shiftKey">,

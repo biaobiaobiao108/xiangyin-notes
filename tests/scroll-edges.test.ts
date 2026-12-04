@@ -19,7 +19,7 @@ describe("computeScrollEdges", () => {
   });
 
   test("detects when scrolled to the very bottom", () => {
-    const maxScroll = 600; // 1000 - 400
+    const maxScroll = 600;
     expect(computeScrollEdges(maxScroll, 1000, 400)).toEqual({ before: true, after: false });
     expect(computeScrollEdges(maxScroll - 1, 1000, 400)).toEqual({ before: true, after: false });
   });

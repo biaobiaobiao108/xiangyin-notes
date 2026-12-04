@@ -277,7 +277,7 @@ export function useNoteEditorInstance({
     isMobileViewport,
   );
 
-  // Preserve outline fallback ref wiring for external callers
+  // Keep these refs live for callers that read them through the returned API.
   void outlineSelectionSynchronizedRef;
   void outlineFallbackSyncRef;
 

@@ -136,10 +136,7 @@ function closestTopLevelBlock(editor: Editor, y: number): BlockTarget | null {
   return closest ? topLevelTargetFromDom(editor, closest) : null;
 }
 
-/**
- * Resolves the movable block from a DOM node inside the editor.
- * List items move as their own block; everything else moves as a top-level node.
- */
+/** Resolve DOM to a movable block; list items move alone, other nodes move top-level. */
 export function getDraggableBlockFromElement(
   editor: Editor,
   targetElement: HTMLElement,
@@ -188,10 +185,7 @@ export function getDraggableBlockFromElement(
   return topLevelTargetFromDom(editor, current);
 }
 
-/**
- * Returns the draggable siblings in document order. Drag operations never
- * cross a list boundary, so a list item only sees its direct `li` siblings.
- */
+/** Returns draggable siblings; list items are bounded to their direct `li` siblings. */
 export function getSiblingBlocks(editor: Editor, source: BlockTarget): BlockTarget[] {
   const blocks: BlockTarget[] = [];
   let position = source.parentStart;
@@ -236,10 +230,8 @@ export function getDraggableBlockFromSelection(editor: Editor): BlockTarget | nu
 }
 
 /**
- * Resolves the contiguous range of sibling blocks covered by the current
- * editor selection when the anchor block is part of that selection.
- * If there is no multi-block selection or the anchor block is not selected,
- * only the anchor block is returned.
+ * Returns sibling blocks covered by a selection containing the anchor, or
+ * just the anchor for an empty, partial or non-contiguous selection.
  */
 export function getSelectedBlockRange(editor: Editor, anchorBlock: BlockTarget): BlockTarget[] {
   const { state } = editor;
@@ -292,9 +284,8 @@ export function selectBlockRange(
 }
 
 /**
- * Finds the closest insertion edge from sibling geometry. The original
- * placement is kept until the pointer moves a few pixels past the next edge,
- * so small pointer movements around a boundary do not make nearby text jump.
+ * Picks the nearest insertion edge, keeping the original placement until the
+ * pointer passes it by a few pixels so nearby text does not jump.
  */
 export function calculateDropCandidate(
   slots: readonly BlockSlot[],
@@ -399,10 +390,7 @@ export function calculateDropCandidate(
   };
 }
 
-/**
- * Returns how far a sibling moves while previewing the move. Only the source
- * blocks change position, so every crossed sibling shifts by their occupied span.
- */
+/** Offset while previewing; crossed siblings shift by the source span, source blocks do not. */
 export function getBlockShift(
   index: number,
   sourceRange: number | BlockIndexRange,
@@ -436,10 +424,7 @@ function insertionPosition(
   return position;
 }
 
-/**
- * Moves one or more contiguous sibling blocks before or after a target sibling.
- * The transaction is isolated from typing history and restores selection.
- */
+/** Moves sibling blocks in an isolated transaction and restores selection. */
 export function moveBlocks(
   editor: Editor,
   sources: BlockTarget[],

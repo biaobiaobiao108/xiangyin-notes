@@ -83,10 +83,7 @@ async function readTextBody(request: Request, maxBytes: number): Promise<ReadTex
 const NOTE_UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 
-/**
- * Same Idempotency-Key must produce the same note id, and the result must satisfy
- * the UUID contract every other note id follows.
- */
+/** Same Idempotency-Key must yield the same UUID, matching every other note id. */
 async function deterministicImportNoteId(userId: string, idempotencyKey: string) {
   const hex = await digestHex(`xiangying-import:${userId}:${idempotencyKey}`);
   const variant = ((Number.parseInt(hex[16]!, 16) & 0b0011) | 0b1000).toString(16);

@@ -439,7 +439,6 @@ describe("block drag geometry", () => {
     expect(inHole).toMatchObject({ destinationIndex: 2, noop: false });
 
     // Moving further up into slot 3's visual body (around 180):
-    // Returns to the original slot
     const backInSlot = calculateDropCandidate(
       sampleSlots,
       { start: 1, end: 2 },
@@ -513,12 +512,11 @@ describe("multi-block operations", () => {
     const editor = createTestEditor("段落A\n\n段落B\n\n段落C\n\n段落D\n\n段落E");
     const b0 = topLevelBlock(editor, 0);
     const b1 = topLevelBlock(editor, 1);
-    const target = topLevelBlock(editor, 3); // 段落D
+    const target = topLevelBlock(editor, 3);
 
     expect(moveBlocks(editor, [b0, b1], target, "after")).not.toBeNull();
     expect(blockTexts(editor)).toEqual(["段落C", "段落D", "段落A", "段落B", "段落E"]);
 
-    // Move them back up before 段落C
     const b2 = topLevelBlock(editor, 2);
     const b3 = topLevelBlock(editor, 3);
     const first = topLevelBlock(editor, 0);
@@ -579,10 +577,8 @@ describe("multi-block operations", () => {
     const b0 = topLevelBlock(editor, 0);
     const b1 = topLevelBlock(editor, 1);
 
-    // When no selection, getSelectedBlockRange returns just the anchor block
     expect(getSelectedBlockRange(editor, b0)).toHaveLength(1);
 
-    // Select range across b0 and b1
     expect(selectBlockRange(editor, b0, b1)).toBe(true);
     const selected = getSelectedBlockRange(editor, b0);
     expect(selected).toHaveLength(2);

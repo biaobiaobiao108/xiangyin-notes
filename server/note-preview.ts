@@ -32,11 +32,7 @@ type PreviewInlineToken = {
   tokens?: PreviewInlineToken[];
 };
 
-/**
- * Flattens a marked inline AST to plain text for note previews.
- * Images contribute nothing (neither alt text nor the asset URL), raw HTML tags
- * are dropped, and markup is reduced to its text content.
- */
+/** Flatten marked inline tokens to preview text; images and raw HTML contribute nothing. */
 function plainTextFromInlineTokens(tokens: PreviewInlineToken[]): string {
   let text = "";
   for (const token of tokens) {
@@ -56,13 +52,8 @@ function plainTextFromInlineTokens(tokens: PreviewInlineToken[]): string {
 }
 
 /**
- * Builds the one-line-ish plain text preview shown in note lists.
- *
- * Uses a positive semantic whitelist model: only readable body lines (paragraphs,
- * headings, and bullet/ordered list items) are extracted into previews. All other
- * rich structures (task lists, tables, code blocks, callouts, horizontal rules,
- * tag-only lines) are excluded by default, while scanning line by line so that
- * work stays bounded for long notes.
+ * Build a bounded one-line preview from readable body lines only.
+ * Task lists, tables, code, callouts, rules and tag-only lines are excluded.
  */
 export function formatPreview(markdown: string) {
   markdown = stripAnnotationMarkup(markdown);

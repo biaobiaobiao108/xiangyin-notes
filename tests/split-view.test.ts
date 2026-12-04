@@ -154,13 +154,7 @@ describe("split view layout and interaction logic", () => {
 
     const candidates = filterSplitCandidates(notes, "note-1", "");
     expect(candidates).toHaveLength(MAX_RECENT_SPLIT_NOTES);
-    expect(candidates.map((n) => n.id)).toEqual([
-      "note-8", // 4000
-      "note-6", // 3500
-      "note-5", // 2500
-      "note-2", // 2000
-      "note-7", // 1800
-    ]);
+    expect(candidates.map((n) => n.id)).toEqual(["note-8", "note-6", "note-5", "note-2", "note-7"]);
 
     const searchCandidates = filterSplitCandidates(notes, "note-1", "架构");
     expect(searchCandidates.map((n) => n.id)).toEqual([]);
