@@ -43,6 +43,7 @@ type MemoWorkspaceValue = {
   loadingMore: boolean;
   moreError: string | null;
   draft: string;
+  creating: boolean;
   draftStorageError: string | null;
   setDraft: (markdown: string) => void;
   refresh: () => void;
@@ -159,6 +160,7 @@ export function MemoWorkspaceProvider({
   const [facetRefreshToken, setFacetRefreshToken] = useState(0);
   const draftSession = useMemo(() => beginMemoCreationDraft(userKey), [userKey]);
   const [draft, setDraftState] = useState(draftSession.initial.markdown);
+  const [creating, setCreating] = useState(false);
   const [draftStorageError, setDraftStorageError] = useState<string | null>(null);
   const draftRevisionRef = useRef(0);
   const submissionRef = useRef<MemoSubmission | undefined>(undefined);
@@ -449,6 +451,7 @@ export function MemoWorkspaceProvider({
       } catch (error) {
         console.warn("[memos] 无法将提交记录写入本地草稿", error);
       }
+      setCreating(true);
       try {
         const result = await api.createMemo({
           id: submission.id,
@@ -481,6 +484,8 @@ export function MemoWorkspaceProvider({
       } catch (reason) {
         unauthorized(reason);
         throw reason;
+      } finally {
+        setCreating(false);
       }
     },
     [
@@ -598,6 +603,7 @@ export function MemoWorkspaceProvider({
     loadingMore,
     moreError,
     draft,
+    creating,
     draftStorageError,
     setDraft,
     refresh,

@@ -66,6 +66,7 @@ export type MemoComposerHandle = {
   focus: () => void;
   discardPendingDraft: () => void;
   getMarkdown: () => string;
+  submit: () => Promise<void>;
 };
 
 export type MemoComposerProps = {
@@ -133,14 +134,6 @@ export const MemoComposer = forwardRef<MemoComposerHandle, MemoComposerProps>(fu
     if (markdown !== null) onDraftChangeRef.current?.(markdown);
   }, [discardPendingDraft]);
 
-  useImperativeHandle(ref, () => ({
-    focus: () => {
-      editorRef.current?.commands.focus("end");
-    },
-    discardPendingDraft,
-    getMarkdown: () => editorRef.current?.getMarkdown() ?? "",
-  }));
-
   const extensions = useMemo(() => createMemoEditorExtensions(placeholder), [placeholder]);
 
   const queueDraft = useCallback(
@@ -187,6 +180,13 @@ export const MemoComposer = forwardRef<MemoComposerHandle, MemoComposerProps>(fu
     },
     [discardPendingDraft, flushPendingDraft],
   );
+
+  useImperativeHandle(ref, () => ({
+    focus: () => editorRef.current?.commands.focus("end"),
+    discardPendingDraft,
+    getMarkdown: () => editorRef.current?.getMarkdown() ?? "",
+    submit: () => submit("blur"),
+  }));
 
   const cancel = useCallback(() => {
     if (!onCancelRef.current || savingRef.current) return;

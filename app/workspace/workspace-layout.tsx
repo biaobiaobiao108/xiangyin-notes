@@ -1,4 +1,13 @@
-import type { MutableRefObject, ReactNode, RefObject } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useState,
+  type MutableRefObject,
+  type ReactNode,
+  type RefObject,
+} from "react";
+import type { CommandId } from "../command-options";
 import type { NoteSummary } from "../../shared/types";
 import { dispatchKeyboardContextMenu } from "../context-menu";
 import { MemoWorkspaceProvider } from "../memos/memo-workspace";
@@ -118,6 +127,8 @@ export type WorkspaceLayoutInput = {
   trashOperationsRef: MutableRefObject<Set<string>>;
 };
 
+const LazyQuickMemoDialog = lazy(() => import("../memos/quick-memo-dialog"));
+
 export function WorkspaceLayout({
   currentUserKey,
   handleUnauthorized,
@@ -157,6 +168,16 @@ export function WorkspaceLayout({
   splitMarkdownDirtyNoteRef,
   trashOperationsRef,
 }: WorkspaceLayoutInput) {
+  const [quickMemoOpen, setQuickMemoOpen] = useState(false);
+  const openQuickMemo = useCallback(() => setQuickMemoOpen(true), []);
+  const closeQuickMemo = useCallback(() => setQuickMemoOpen(false), []);
+  const handleCommand = useCallback(
+    (id: CommandId) => {
+      if (id === "new-memo") openQuickMemo();
+      else commands.command(id);
+    },
+    [commands, openQuickMemo],
+  );
   const panels = useWorkspacePanels();
   const preferences = useWorkspacePreferences();
   const searchState = useWorkspaceSearchState();
@@ -283,6 +304,7 @@ export function WorkspaceLayout({
             onSubmitQuery={navigation.submitQuery}
             searchRef={searchState.searchRef}
             onNewInboxNote={uiActions.handleNewInboxNote}
+            onNewMemo={openQuickMemo}
             creatingNote={noteCreation.creatingNote}
             onCreateNotebook={uiActions.handleCreateNotebook}
             collapsed={sidebarCollapsed}
@@ -301,6 +323,7 @@ export function WorkspaceLayout({
           isMobileViewport={isMobileViewport}
           mobilePage={mobilePage}
           memosOpen={memosOpen}
+          quickMemoOpen={quickMemoOpen}
           tasksOpen={tasksOpen}
           kanbanOpen={kanbanOpen}
           view={view}
@@ -545,6 +568,14 @@ export function WorkspaceLayout({
             }
           />
         )}
+        {quickMemoOpen && (
+          <Suspense fallback={null}>
+            <LazyQuickMemoDialog
+              onClose={closeQuickMemo}
+              onSaved={() => notices.notifyInfo("随记已保存")}
+            />
+          </Suspense>
+        )}
         <WorkspaceDialogs
           isMobileViewport={isMobileViewport}
           commandOpen={commandOpen}
@@ -569,7 +600,7 @@ export function WorkspaceLayout({
           offline={isOffline}
           workspaceMenu={workspaceMenu}
           onCloseCommandMenu={searchActions.closeCommandMenu}
-          onCommand={commands.command}
+          onCommand={handleCommand}
           onCreateNoteInNotebook={noteCreation.createNoteInNotebook}
           onMoveCurrentNoteToNotebook={uiActions.handleMoveCurrentNoteToNotebook}
           onSearchInCurrentNote={searchActions.handleSearchInCurrentNote}

@@ -130,8 +130,22 @@
   transform: scale(0.985);
   box-shadow: 0 1px 3px rgba(54, 94, 78, 0.2);
 }
-.new-note-button {
+.sidebar-create-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
   width: 100%;
+}
+.sidebar-create-actions button {
+  min-width: 0;
+  padding-inline: 4px;
+  white-space: nowrap;
+}
+.new-memo-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
 }
 .secondary-button {
   min-height: 34px;
@@ -397,7 +411,7 @@ kbd {
   background: transparent;
 }
 .sidebar-collapsed .brand-name,
-.sidebar-collapsed .new-note-button,
+.sidebar-collapsed .sidebar-create-actions,
 .sidebar-collapsed .search-box,
 .sidebar-collapsed .nav-item span,
 .sidebar-collapsed .notebook-section {

@@ -310,3 +310,22 @@
   display: grid;
   gap: 10px;
 }
+
+.quick-memo-dialog {
+  width: min(520px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-float);
+  overflow: auto;
+}
+.quick-memo-dialog .memo-composer .ProseMirror {
+  min-height: 120px;
+}
+.quick-memo-error {
+  margin: 0;
+  padding: 12px 16px;
+  color: var(--danger);
+}

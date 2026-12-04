@@ -14,6 +14,7 @@ import {
   Maximize2,
   Monitor,
   Moon,
+  NotebookPen,
   PanelLeft,
   ScrollText,
   Search,
@@ -30,6 +31,7 @@ import type { ThemePreference } from "./theme";
 export type CommandId =
   | "logout"
   | "new-note"
+  | "new-memo"
   | "search-notes"
   | "find-in-note"
   | "replace-in-note"
@@ -110,6 +112,7 @@ export function buildCommandItems({
 }): CommandItem[] {
   return [
     { id: "new-note", label: "新建笔记", shortcut: "↵", icon: FilePlus2 },
+    { id: "new-memo", label: "新建随记", shortcut: "↵", icon: NotebookPen },
     { id: "open-kanban", label: "打开看板", shortcut: "", icon: SquareKanban },
     { id: "search-notes", label: "全局搜索笔记", shortcut: "↵", icon: Search },
     ...(hasSelectedNote && canMoveToTrash

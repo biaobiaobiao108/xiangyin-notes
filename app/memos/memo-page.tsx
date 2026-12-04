@@ -26,12 +26,14 @@ import { MemoList, MemoRail } from "./memo-list";
 import { useMemoWorkspace } from "./memo-workspace";
 
 export function MemoPage({
+  composerSuspended,
   isMobileViewport,
   onBack,
   onConverted,
 }: {
   isMobileViewport: boolean;
   onBack?: () => void;
+  composerSuspended: boolean;
   onConverted: (note: Note) => void;
 }) {
   const memo = useMemoWorkspace();
@@ -544,16 +546,18 @@ export function MemoPage({
                   </div>
                 </div>
               )}
-              <MemoComposer
-                ref={composerRef}
-                initialMarkdown={memo.draft}
-                placeholder={memo.selectedDate ? "记下这一天……" : "记下此刻……"}
-                ariaLabel="新建随记"
-                resetOnSubmit
-                onDraftChange={memo.setDraft}
-                onSubmit={submit}
-                onSaveError={(reason) => setNotice(memoSaveFailure(reason))}
-              />
+              {!composerSuspended && (
+                <MemoComposer
+                  ref={composerRef}
+                  initialMarkdown={memo.draft}
+                  placeholder={memo.selectedDate ? "记下这一天……" : "记下此刻……"}
+                  ariaLabel="新建随记"
+                  resetOnSubmit
+                  onDraftChange={memo.setDraft}
+                  onSubmit={submit}
+                  onSaveError={(reason) => setNotice(memoSaveFailure(reason))}
+                />
+              )}
               <MemoList
                 isMobileViewport={isMobileViewport}
                 editingMemo={editingMemo}

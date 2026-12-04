@@ -202,6 +202,7 @@ export const Sidebar = memo(function Sidebar({
   onSubmitQuery,
   searchRef,
   onNewInboxNote,
+  onNewMemo,
   creatingNote = false,
   onCreateNotebook,
   collapsed,
@@ -227,6 +228,7 @@ export const Sidebar = memo(function Sidebar({
   onSubmitQuery: () => void;
   searchRef: RefObject<HTMLInputElement | null>;
   onNewInboxNote: () => void;
+  onNewMemo: () => void;
   creatingNote?: boolean;
   onCreateNotebook: () => void;
   collapsed: boolean;
@@ -268,21 +270,27 @@ export const Sidebar = memo(function Sidebar({
           <LayoutPanelLeft size={18} />
         </button>
       </div>
-      <button
-        className="primary-button new-note-button"
-        type="button"
-        aria-label={creatingNote ? "正在新建笔记" : "在收件箱中新建笔记"}
-        aria-busy={creatingNote || undefined}
-        disabled={creatingNote}
-        onClick={onNewInboxNote}
-      >
-        {creatingNote ? (
-          <LoaderCircle className="spin-icon" size={18} aria-hidden="true" />
-        ) : (
-          <Plus size={18} aria-hidden="true" />
-        )}
-        {creatingNote ? "正在新建…" : "新建笔记"}
-      </button>
+      <div className="sidebar-create-actions">
+        <button
+          className="primary-button new-note-button"
+          type="button"
+          aria-label={creatingNote ? "正在新建笔记" : "在收件箱中新建笔记"}
+          aria-busy={creatingNote || undefined}
+          disabled={creatingNote}
+          onClick={onNewInboxNote}
+        >
+          {creatingNote ? (
+            <LoaderCircle className="spin-icon" size={18} aria-hidden="true" />
+          ) : (
+            <Plus size={18} aria-hidden="true" />
+          )}
+          {creatingNote ? "正在新建…" : "新建笔记"}
+        </button>
+        <button className="secondary-button new-memo-button" type="button" onClick={onNewMemo}>
+          <NotebookPen size={18} aria-hidden="true" />
+          新建随记
+        </button>
+      </div>
       <label className="search-box">
         <Search size={17} />
         <input

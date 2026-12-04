@@ -34,6 +34,7 @@ export type WorkspaceCollectionsProps = {
   isMobileViewport: boolean;
   mobilePage: MobilePage;
   memosOpen: boolean;
+  quickMemoOpen: boolean;
   tasksOpen: boolean;
   kanbanOpen: boolean;
   view: NoteView;
@@ -88,6 +89,7 @@ export const WorkspaceCollections = memo(function WorkspaceCollections({
   isMobileViewport,
   mobilePage,
   memosOpen,
+  quickMemoOpen,
   tasksOpen,
   kanbanOpen,
   view,
@@ -164,6 +166,7 @@ export const WorkspaceCollections = memo(function WorkspaceCollections({
         <Suspense fallback={<NoteLoadingState />}>
           <LazyMemoPage
             isMobileViewport={isMobileViewport}
+            composerSuspended={quickMemoOpen}
             onBack={isMobileViewport ? onBackMobilePage : undefined}
             onConverted={onMemoConverted}
           />
