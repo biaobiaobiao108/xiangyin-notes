@@ -553,6 +553,7 @@ export function MemoPage({
                   placeholder={memo.selectedDate ? "记下这一天……" : "记下此刻……"}
                   ariaLabel="新建随记"
                   resetOnSubmit
+                  fixedHeight
                   onDraftChange={memo.setDraft}
                   onSubmit={submit}
                   onSaveError={(reason) => setNotice(memoSaveFailure(reason))}

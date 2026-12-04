@@ -161,7 +161,7 @@
   color: var(--ink);
 }
 .sidebar-create-memo {
-  border-color: var(--accent-border);
+  border-color: var(--border-strong);
   border-left: 0;
   border-radius: 0 var(--radius-md) var(--radius-md) 0;
   background: var(--accent-soft);

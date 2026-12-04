@@ -321,11 +321,11 @@
   box-shadow: var(--shadow-float);
   overflow: auto;
 }
-.quick-memo-scroll {
+.memo-composer-scroll {
   height: min(224px, calc(100dvh - 96px));
   overflow: auto;
 }
-.quick-memo-dialog .memo-composer .ProseMirror {
+.memo-composer .memo-composer-scroll .ProseMirror {
   min-height: min(224px, calc(100dvh - 96px));
 }
 .quick-memo-error {

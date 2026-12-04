@@ -485,7 +485,7 @@ export const MemoComposer = forwardRef<MemoComposerHandle, MemoComposerProps>(fu
           <div
             id={scrollId}
             ref={scrollRef}
-            className="quick-memo-scroll floating-scrollbar-target"
+            className="memo-composer-scroll floating-scrollbar-target"
           >
             <div ref={contentRef}>
               <EditorContent editor={editor} />
