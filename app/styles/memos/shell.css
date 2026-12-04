@@ -322,12 +322,16 @@
   box-shadow: var(--shadow-float);
   overflow: auto;
 }
+.memo-feed > .memo-composer {
+  --memo-input-height: 160px;
+}
+
 .memo-composer-scroll {
-  height: min(224px, calc(100dvh - 96px));
+  height: min(var(--memo-input-height, 224px), calc(100dvh - 96px));
   overflow: auto;
 }
 .memo-composer .memo-composer-scroll .ProseMirror {
-  min-height: min(224px, calc(100dvh - 96px));
+  min-height: min(var(--memo-input-height, 224px), calc(100dvh - 96px));
 }
 .quick-memo-error {
   margin: 0;
