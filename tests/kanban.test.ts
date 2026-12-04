@@ -697,4 +697,47 @@ describe("Kanban API", () => {
     );
     expect(invalidCursorRes.status).toBe(400);
   });
+
+  test("caps the default kanban page when limit is omitted", async () => {
+    const cookie = await login();
+    for (let index = 0; index < 21; index += 1) {
+      const response = await api(
+        "/api/notes",
+        {
+          method: "POST",
+          body: JSON.stringify({ title: `默认分页 ${index}`, kanbanStatus: "inbox" }),
+        },
+        cookie,
+      );
+      expect(response.status).toBe(201);
+    }
+
+    const first = await api("/api/kanban?status=inbox", {}, cookie);
+    expect(first.status).toBe(200);
+    const firstPage = (await first.json()) as {
+      cards: unknown[];
+      total: number;
+      hasMore: boolean;
+      nextCursor: string | null;
+    };
+    expect(firstPage.total).toBe(21);
+    expect(firstPage.cards).toHaveLength(20);
+    expect(firstPage.hasMore).toBe(true);
+    expect(typeof firstPage.nextCursor).toBe("string");
+
+    const second = await api(
+      `/api/kanban?status=inbox&cursor=${encodeURIComponent(firstPage.nextCursor!)}`,
+      {},
+      cookie,
+    );
+    expect(second.status).toBe(200);
+    const secondPage = (await second.json()) as {
+      cards: unknown[];
+      hasMore: boolean;
+      nextCursor: string | null;
+    };
+    expect(secondPage.cards).toHaveLength(1);
+    expect(secondPage.hasMore).toBe(false);
+    expect(secondPage.nextCursor).toBeNull();
+  });
 });

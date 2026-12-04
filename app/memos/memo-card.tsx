@@ -50,21 +50,41 @@ function MemoCardEditor({
   const [copyNotice, setCopyNotice] = useState("");
   const composerRef = useRef<MemoComposerHandle>(null);
   const draftWarningRef = useRef(false);
+  const draftConflictWarningRef = useRef(false);
   const editDraft = draftSession.initial;
   const editVersion = editDraft?.version ?? editingVersion ?? memo.version;
   const conflictMemo = conflict ?? (editDraft?.conflict ? memo : null);
+  const reportConflictDraftStorageError = (error: unknown) => {
+    console.warn("[memos] 无法将随记编辑草稿写入本地存储", error);
+    if (draftConflictWarningRef.current) return;
+    draftConflictWarningRef.current = true;
+    onSaveNotice({
+      message:
+        error instanceof Error && error.message
+          ? error.message
+          : "本地存储不可用，无法保留冲突草稿；请先复制草稿内容再继续",
+      error: true,
+    });
+  };
   const writeEditDraft = (markdown: string) => {
-    const written = draftSession.write(
-      markdown || conflictMemo
-        ? {
-            markdown,
-            version: conflictMemo?.version ?? editVersion,
-            ...(conflictMemo ? { conflict: true } : {}),
-          }
-        : null,
-    );
+    let written: boolean;
+    try {
+      written = draftSession.write(
+        markdown || conflictMemo
+          ? {
+              markdown,
+              version: conflictMemo?.version ?? editVersion,
+              ...(conflictMemo ? { conflict: true } : {}),
+            }
+          : null,
+      );
+    } catch (error) {
+      reportConflictDraftStorageError(error);
+      return;
+    }
     if (written) {
       draftWarningRef.current = false;
+      draftConflictWarningRef.current = false;
       return;
     }
     if (draftWarningRef.current) return;
@@ -112,11 +132,15 @@ function MemoCardEditor({
             } catch (reason) {
               const current = memoConflictCurrent(reason);
               if (current) {
-                draftSession.write({
-                  markdown,
-                  version: current.version,
-                  conflict: true,
-                });
+                try {
+                  draftSession.write({
+                    markdown,
+                    version: current.version,
+                    conflict: true,
+                  });
+                } catch (error) {
+                  reportConflictDraftStorageError(error);
+                }
                 setConflict(current);
               }
               throw reason;

@@ -103,7 +103,10 @@ export function MemoPage({
 
   const focusComposer = useCallback(() => {
     cancelScrollIntent(pageRef.current);
-    pageRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+    const behavior: ScrollBehavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      ? "auto"
+      : "smooth";
+    pageRef.current?.scrollTo({ top: 0, behavior });
     composerRef.current?.focus();
   }, []);
 

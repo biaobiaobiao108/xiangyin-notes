@@ -28,6 +28,8 @@ export const KANBAN_STATUSES = [
   "done",
 ] as const satisfies readonly KanbanStatus[];
 
+export const DEFAULT_KANBAN_PAGE_SIZE = 20;
+
 export function isValidKanbanStatus(value: unknown): value is KanbanStatus {
   return KANBAN_STATUSES.some((status) => status === value);
 }
@@ -280,14 +282,9 @@ export function listKanbanCards(database: SqliteDatabase, userId: string, input:
     return operationError("INVALID_ARGUMENT", "状态无效");
   }
 
-  const limitValue = input.limit ?? null;
-  let limit: number | null = null;
-  if (limitValue !== null) {
-    const parsed = Number(limitValue);
-    if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > 100) {
-      return operationError("INVALID_ARGUMENT", "limit 必须为 1 到 100 之间的整数");
-    }
-    limit = parsed;
+  const limit = Number(input.limit ?? DEFAULT_KANBAN_PAGE_SIZE);
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+    return operationError("INVALID_ARGUMENT", "limit 必须为 1 到 100 之间的整数");
   }
 
   const cursor = decodeKanbanCursor(input.cursor ?? null);
@@ -341,46 +338,6 @@ export function listKanbanCards(database: SqliteDatabase, userId: string, input:
     );
   }
 
-  if (limit !== null) {
-    const rows = all<KanbanCardRow>(
-      database,
-      `
-        SELECT
-          k.note_id AS card_note_id,
-          k.user_id AS card_user_id,
-          k.status AS card_status,
-          k.sort_order AS card_sort_order,
-          k.created_at AS card_created_at,
-          k.updated_at AS card_updated_at,
-          ${NOTE_LIST_SELECT}
-        FROM ${KANBAN_FROM}
-        WHERE ${queryConditions.join(" AND ")}
-        ORDER BY k.sort_order ASC, k.updated_at DESC, k.note_id ASC
-        LIMIT ?
-      `,
-      ...queryParams,
-      limit + 1,
-    );
-    const hasMore = rows.length > limit;
-    const pageRows = hasMore ? rows.slice(0, limit) : rows;
-    const lastRow = pageRows[pageRows.length - 1];
-    const nextCursor =
-      hasMore && lastRow
-        ? encodeKanbanCursor({
-            sortOrder: lastRow.card_sort_order,
-            updatedAt: lastRow.card_updated_at,
-            noteId: lastRow.card_note_id,
-          })
-        : null;
-
-    return {
-      cards: pageRows.map(toKanbanCard),
-      total,
-      hasMore,
-      nextCursor,
-    };
-  }
-
   const rows = all<KanbanCardRow>(
     database,
     `
@@ -395,15 +352,28 @@ export function listKanbanCards(database: SqliteDatabase, userId: string, input:
       FROM ${KANBAN_FROM}
       WHERE ${queryConditions.join(" AND ")}
       ORDER BY k.sort_order ASC, k.updated_at DESC, k.note_id ASC
+      LIMIT ?
     `,
     ...queryParams,
+    limit + 1,
   );
+  const hasMore = rows.length > limit;
+  const pageRows = hasMore ? rows.slice(0, limit) : rows;
+  const lastRow = pageRows[pageRows.length - 1];
+  const nextCursor =
+    hasMore && lastRow
+      ? encodeKanbanCursor({
+          sortOrder: lastRow.card_sort_order,
+          updatedAt: lastRow.card_updated_at,
+          noteId: lastRow.card_note_id,
+        })
+      : null;
 
   return {
-    cards: rows.map(toKanbanCard),
+    cards: pageRows.map(toKanbanCard),
     total,
-    hasMore: false,
-    nextCursor: null,
+    hasMore,
+    nextCursor,
   };
 }
 

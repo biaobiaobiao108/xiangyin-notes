@@ -33,6 +33,16 @@ import { normalizeMemoComposerContent } from "./memo-markdown-spacing";
 type EditorWithMarkdown = Editor & { getMarkdown: () => string };
 type SubmitReason = "shortcut" | "blur";
 
+const MEMO_BLUR_KEEP_SELECTOR = ".context-menu, .memo-conflict, .image-lightbox";
+
+export function shouldSubmitMemoOnBlur(
+  relatedTarget: EventTarget | null,
+  root: HTMLElement,
+): boolean {
+  if (!(relatedTarget instanceof Element)) return true;
+  return !root.contains(relatedTarget) && !relatedTarget.closest(MEMO_BLUR_KEEP_SELECTOR);
+}
+
 export function isMemoSubmitShortcut(event: {
   key: string;
   ctrlKey?: boolean;
@@ -446,13 +456,7 @@ export const MemoComposer = forwardRef<MemoComposerHandle, MemoComposerProps>(fu
       className={`memo-composer ${className}`.trim()}
       aria-busy={saving}
       onBlur={(event) => {
-        const next = event.relatedTarget;
-        if (
-          next instanceof Element &&
-          (event.currentTarget.contains(next) || next.closest(".context-menu, .memo-conflict"))
-        )
-          return;
-        void submit("blur");
+        if (shouldSubmitMemoOnBlur(event.relatedTarget, event.currentTarget)) void submit("blur");
       }}
       onKeyDown={(event) => {
         if (isMemoSubmitShortcut(event.nativeEvent)) {

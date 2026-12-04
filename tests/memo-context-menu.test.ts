@@ -10,6 +10,7 @@ import {
   handleEmptyMemoPaste,
   isMemoCancelShortcut,
   isMemoSubmitShortcut,
+  shouldSubmitMemoOnBlur,
 } from "../app/memos/memo-composer";
 import { normalizeMemoComposerContent } from "../app/memos/memo-markdown-spacing";
 
@@ -34,6 +35,34 @@ test("empty clipboard paste is consumed without interfering with supported clipb
   expect(paste({ "text/uri-list": "https://example.com" })).toEqual([false, false]);
   expect(paste({}, 1)).toEqual([false, false]);
   expect(paste({ "application/custom": "data" })).toEqual([false, false]);
+});
+
+test("keeps memo editing when focus moves into a context menu or fullscreen preview", () => {
+  const previousElement = (globalThis as { Element?: unknown }).Element;
+  class FakeElement {
+    constructor(private readonly selectors: string[] = []) {}
+
+    closest(selector: string) {
+      const candidates = selector.split(",").map((value) => value.trim());
+      return this.selectors.some((candidate) => candidates.includes(candidate)) ? this : null;
+    }
+  }
+  (globalThis as { Element?: unknown }).Element = FakeElement;
+
+  try {
+    const inside = new FakeElement();
+    const target = (selectors: string[]) => new FakeElement(selectors) as unknown as EventTarget;
+    const root = { contains: (node: unknown) => node === inside } as unknown as HTMLElement;
+    expect(shouldSubmitMemoOnBlur(inside as unknown as EventTarget, root)).toBe(false);
+    expect(shouldSubmitMemoOnBlur(target([".context-menu"]), root)).toBe(false);
+    expect(shouldSubmitMemoOnBlur(target([".memo-conflict"]), root)).toBe(false);
+    expect(shouldSubmitMemoOnBlur(target([".image-lightbox"]), root)).toBe(false);
+    expect(shouldSubmitMemoOnBlur(target([".note-row"]), root)).toBe(true);
+    expect(shouldSubmitMemoOnBlur(null, root)).toBe(true);
+  } finally {
+    if (previousElement === undefined) delete (globalThis as { Element?: unknown }).Element;
+    else (globalThis as { Element?: unknown }).Element = previousElement;
+  }
 });
 
 test("Escape does not cancel a memo while an input method is composing", () => {
