@@ -313,30 +313,44 @@
 }
 
 .quick-memo-dialog {
+  position: relative;
   width: min(520px, calc(100% - 32px));
+  min-height: 96px;
   max-height: calc(100dvh - 32px);
   padding: 0;
   border: 0;
   border-radius: var(--radius-lg);
   background: var(--surface);
   box-shadow: var(--shadow-float);
-  overflow: auto;
+  overflow: visible;
 }
 .quick-memo-heading {
+  position: absolute;
+  top: -34px;
+  left: 16px;
+  right: 16px;
+  z-index: 2;
   align-items: center;
-  padding: 20px 20px 12px;
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
 .quick-memo-heading h2 {
   margin: 0;
-  color: var(--ink);
-  font-size: 1.05rem;
-  font-weight: 600;
-  letter-spacing: 0;
+  color: var(--soft-muted);
+  font-size: 0.78rem;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  line-height: 1.2;
 }
 .quick-memo-close {
+  width: 32px;
+  height: 32px;
   flex-shrink: 0;
   border-color: transparent;
   background: transparent;
+  color: var(--soft-muted);
+  pointer-events: auto;
 }
 .quick-memo-close:hover,
 .quick-memo-close:focus-visible {
@@ -348,7 +362,13 @@
   box-shadow: 0 0 0 2px var(--focus-ring);
 }
 .quick-memo-dialog .memo-composer {
-  margin: 0 20px 20px;
+  padding: 16px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.quick-memo-dialog .memo-composer:is(:hover, :focus-within) {
+  background: transparent;
 }
 .memo-feed > .memo-composer {
   --memo-input-height: 160px;

@@ -19,7 +19,7 @@ export function QuickMemoHeader({ titleId, onClose }: { titleId: string; onClose
         onPointerDown={(event) => event.preventDefault()}
         onClick={onClose}
       >
-        <X size={18} aria-hidden="true" />
+        <X size={16} aria-hidden="true" />
       </button>
     </div>
   );
