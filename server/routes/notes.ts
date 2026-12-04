@@ -88,7 +88,6 @@ export async function handleNotesRoute(
     return json({ note: result.note ? serializeNote(result.note) : null });
   }
 
-  // Delete note permanently
   if (id && !subresource && method === "DELETE") {
     const payload = await readJson<{ version?: unknown }>(request, 1024);
     if (!payload || !Number.isSafeInteger(payload.version) || (payload.version as number) < 1) {

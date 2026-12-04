@@ -13,7 +13,6 @@ import {
 
 const EMPTY_NOTE_LIST: NoteSummary[] = [];
 
-/** Owns note loading, list projection, draft persistence and remote reconciliation. */
 export function useWorkspaceNoteRuntime(options: UseWorkspaceNoteRuntimeOptions) {
   const {
     userId,

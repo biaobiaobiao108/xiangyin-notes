@@ -10,7 +10,6 @@ import {
   type WorkspaceUiActionsOptions,
 } from "./workspace-ui-action-types";
 
-/** Wires interaction-only callbacks without owning collection or editor data. */
 export function useWorkspaceUiActions({
   currentUserKey,
   isMobileViewport,

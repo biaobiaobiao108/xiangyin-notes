@@ -35,7 +35,6 @@
   transform: translateY(0);
 }
 
-/* 视线段落聚焦：中间段落高亮，其余段落柔和变暗 */
 .editor-scroll.is-focus-reading .note-title-input,
 .editor-scroll.is-focus-reading .note-prose > * {
   opacity: 0.4;
@@ -63,7 +62,6 @@
   pointer-events: auto;
 }
 
-/* 自动阅读模式悬浮胶囊 */
 .auto-reading-hud {
   position: absolute;
   bottom: max(24px, env(safe-area-inset-bottom) + 12px);
@@ -211,7 +209,6 @@
   cursor: grabbing;
 }
 
-/* 拨盘正中央选择指针 */
 .auto-reading-dial-needle {
   position: absolute;
   top: 14px;
@@ -242,7 +239,6 @@
   box-shadow: 0 0 3px var(--accent);
 }
 
-/* 移动刻度带容器 */
 .auto-reading-dial-track {
   position: absolute;
   top: 18px;
@@ -253,7 +249,6 @@
   pointer-events: none;
 }
 
-/* 刻度线 */
 .auto-reading-dial-tick {
   position: absolute;
   top: 0;
@@ -281,7 +276,6 @@
   opacity: 1;
 }
 
-/* 顶部数字读数 */
 .auto-reading-dial-readout {
   position: absolute;
   top: 1px;

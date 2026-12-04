@@ -148,7 +148,6 @@ export function formatPreview(markdown: string) {
     const lineStr = markdown.slice(line.start, line.end);
     const trimmed = lineStr.trim();
 
-    // 1. 围栏代码块
     const fenceMatch = /^[ \t]{0,3}(`{3,}|~{3,})/u.exec(lineStr);
     if (codeFence) {
       if (
@@ -168,21 +167,18 @@ export function formatPreview(markdown: string) {
       continue;
     }
 
-    // 2. 空行
     if (!trimmed) {
       flushParagraph();
       cursor = line.truncated ? markdown.length : line.next;
       continue;
     }
 
-    // 3. 缩进代码（>= 4 个空格或制表符开头）
     if (/^(?: {4,}|\t)/u.test(lineStr)) {
       flushParagraph();
       cursor = line.truncated ? markdown.length : line.next;
       continue;
     }
 
-    // 4. 富结构黑名单排除（除正向白名单外全部排除）
     // 4.1 表格行（当前行含 | 且下一行为分隔线时跳过整个表格）
     if (
       lineStr.includes("|") &&
@@ -229,7 +225,6 @@ export function formatPreview(markdown: string) {
       continue;
     }
 
-    // 5. 正向语义白名单提取（标题、普通列表项、普通引用、普通正文）
     const available = NOTE_PREVIEW_LIMIT - outputLength - (output.length > 0 ? 1 : 0);
 
     // 5.1 标题

@@ -9,7 +9,6 @@ import type { UiBindingSources } from "./workspace-action-types";
 type ContentActions = ReturnType<typeof useWorkspaceContentActions>;
 type CommandActions = ReturnType<typeof useWorkspaceCommandActions>;
 
-/** Connects keyboard, realtime and UI commands to the action groups above. */
 export function useWorkspaceUiBindings(
   sources: UiBindingSources,
   content: ContentActions,

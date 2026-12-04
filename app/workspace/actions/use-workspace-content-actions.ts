@@ -10,7 +10,6 @@ import {
 } from "./workspace-action-builders";
 import type { ContentActionSources } from "./workspace-action-types";
 
-/** Owns note mutations, collection actions, split editing and secondary content panels. */
 export function useWorkspaceContentActions(sources: ContentActionSources) {
   const {
     userId,

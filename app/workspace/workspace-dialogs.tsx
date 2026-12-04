@@ -70,7 +70,6 @@ export type WorkspaceDialogsProps = {
   onPauseNotice: (paused: boolean, source: NoticePauseSource) => void;
 };
 
-/** Renders workspace command palette, modal dialogs, notices, and context menu overlays. */
 export const WorkspaceDialogs = memo(function WorkspaceDialogs({
   isMobileViewport,
   commandOpen,

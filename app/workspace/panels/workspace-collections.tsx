@@ -84,7 +84,6 @@ export type WorkspaceCollectionsProps = {
   onToggleFavoriteKanbanCard: (target: NoteSummary) => void;
 };
 
-/** Renders standalone collection surfaces: mobile home, memos, tasks, and kanban. */
 export const WorkspaceCollections = memo(function WorkspaceCollections({
   isMobileViewport,
   mobilePage,

@@ -68,7 +68,6 @@ export function parseSearchPrefixCommand(query: string): ParsedSearchCommand | n
   if (!trimmed) return null;
 
   const checkPrefixes = (prefixes: string[], scope: "in-note" | "global") => {
-    // Sort by prefix length descending to match longest prefix first
     const sorted = [...prefixes].sort((a, b) => b.length - a.length);
     for (const prefix of sorted) {
       if (trimmed.toLowerCase().startsWith(prefix.toLowerCase())) {

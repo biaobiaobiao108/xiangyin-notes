@@ -31,7 +31,6 @@
   cursor: default;
 }
 
-/* Wiki-link Suggestion Dropdown */
 .wiki-link-suggestion-container {
   position: fixed;
   z-index: 1200;

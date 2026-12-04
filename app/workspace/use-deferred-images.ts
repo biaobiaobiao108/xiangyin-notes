@@ -8,9 +8,6 @@ type UseDeferredImagesOptions = {
   notifyWarning: (message: string) => void;
 };
 
-/**
- * 管理切篇或上传期间延迟插入的图片队列，并在 sessionStorage 中做刷新恢复。
- */
 export function useDeferredImages({
   currentUserKey,
   notifyInfo,

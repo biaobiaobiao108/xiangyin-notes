@@ -354,7 +354,6 @@
   margin-top: 6px;
 }
 
-/* 时间轴吸顶分组：纯净自然无多余横线 */
 .note-list-groups {
   display: contents;
 }
@@ -470,7 +469,6 @@
   box-sizing: border-box;
 }
 
-/* 拖拽源被拿起时的微透明状态 */
 .note-list-item.is-dragging,
 .note-card.is-dragging {
   opacity: 0.35 !important;

@@ -19,7 +19,6 @@ function pickSources<K extends keyof UseWorkspaceActionsOptions>(
   return sources;
 }
 
-/** Composes workspace action groups while keeping read, write and UI wiring separate. */
 export function useWorkspaceActions(options: UseWorkspaceActionsOptions) {
   const content = useWorkspaceContentActions(pickSources(options, contentActionKeys));
   const command = useWorkspaceCommandActions(pickSources(options, commandActionKeys), content);

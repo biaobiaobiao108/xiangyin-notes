@@ -49,17 +49,8 @@ export function tokenizeCallout<T>(source: string, blockTokens: (body: string) =
   };
 }
 /**
- * CommonMark delimiter flanking rules dictate that a delimiter run preceded by punctuation
- * and followed by a non-whitespace character (such as a CJK character) is classified as
- * left-flanking (opener) but NOT right-flanking (closer).
- *
- * In CJK typography and AI-generated text (e.g. `**判断：**已知人物`), full-width punctuation
- * like `：` is placed directly against the following text without an ASCII space.
- * Standard CommonMark therefore treats the second `**` as an opener, leaving the bold unclosed.
- *
- * This extension provides an inline tokenizer for `strong` that recognizes bold spans
- * even when the closing delimiter is preceded by punctuation and immediately followed
- * by CJK or other non-whitespace characters.
+ * CommonMark treats `**` after punctuation and before CJK text as an opener,
+ * leaving `**判断：**已知人物` unclosed. Accept it as a closing delimiter.
  */
 const STAR_STRONG_RE =
   /^\*\*(?!\*|\s)((?:\\.|(?!\*\*)(?:[^\n\r\\]|\r?\n(?!\r?\n)))+?)(?<!\*|\s)\*\*(?!\*)/u;

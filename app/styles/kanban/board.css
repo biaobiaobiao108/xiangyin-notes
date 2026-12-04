@@ -96,7 +96,6 @@
   white-space: nowrap;
 }
 
-/* Kanban Board Columns */
 .kanban-board {
   display: grid;
   grid-template-columns: repeat(3, minmax(280px, 1fr));
@@ -132,7 +131,6 @@
   box-shadow: var(--shadow-sm);
 }
 
-/* 收集箱（冷灰蓝/雾石青） */
 .kanban-column--inbox {
   --kanban-col-bg: light-dark(#edf1f5, #1e2230);
   background: var(--kanban-col-bg);
@@ -146,7 +144,6 @@
   box-shadow: var(--shadow-sm);
 }
 
-/* 进行中（柔和暖杏/琥珀茶金） */
 .kanban-column--doing {
   --kanban-col-bg: light-dark(#f8f2e6, #2d261e);
   background: var(--kanban-col-bg);
@@ -160,7 +157,6 @@
   box-shadow: var(--shadow-sm);
 }
 
-/* 已完成（松柏艾青/柔和竹青） */
 .kanban-column--done {
   --kanban-col-bg: light-dark(#ecf3ec, #1c2720);
   background: var(--kanban-col-bg);

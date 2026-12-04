@@ -369,7 +369,6 @@ export const NoteCardGridPanel = memo(function NoteCardGridPanel({
   );
 });
 
-// 单张便笺卡片组件
 type NoteCardItemProps = {
   isMobileViewport: boolean;
   note: NoteSummary;

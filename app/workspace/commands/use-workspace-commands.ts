@@ -10,7 +10,6 @@ import {
 
 export type { UseWorkspaceCommandsOptions } from "./workspace-command-dispatch";
 
-/** Encapsulates workspace command dispatch, logout, find/replace, and startup URL actions. */
 export function useWorkspaceCommands(options: UseWorkspaceCommandsOptions) {
   const optionsRef = useRef(options);
   optionsRef.current = options;

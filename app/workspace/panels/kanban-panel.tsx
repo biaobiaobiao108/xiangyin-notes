@@ -162,7 +162,6 @@ export const KanbanPanel = memo(function KanbanPanel({
     [columns, handleCardDragEnd, onMoveCard],
   );
 
-  // Drop on Corner Trash Zone
   const handleTrashDragOver = (e: ReactDragEvent<HTMLDivElement>) => {
     e.preventDefault();
     e.stopPropagation();

@@ -164,7 +164,6 @@ export function viewLabel(view: NoteView) {
 }
 
 export { relativeDate } from "../format";
-// 列表与卡片统一的最多展示标签数。
 export const NOTE_TAG_DISPLAY_LIMIT = 3;
 
 export type NoteGroup = {

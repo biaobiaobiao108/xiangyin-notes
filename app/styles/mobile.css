@@ -1,4 +1,3 @@
-/* Mobile Segmented Tabs */
 .kanban-mobile-tabs {
   display: flex;
   padding: 8px 12px;
@@ -69,7 +68,6 @@
   flex-direction: column;
 }
 
-/* Mobile responsive adjustments */
 @media (max-width: 900px) {
   .app-shell[data-mobile-page="home"].is-kanban-open > .kanban-panel,
   .app-shell[data-mobile-page="list"].is-kanban-open > .kanban-panel,
@@ -147,7 +145,6 @@
   }
 }
 
-/* Better Design: Interaction Kit tactile feedback */
 button:active:not(:disabled):not(.floating-scrollbar-thumb),
 .primary-button:active:not(:disabled),
 .secondary-button:active:not(:disabled),

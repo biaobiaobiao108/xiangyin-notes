@@ -118,7 +118,6 @@ export type WorkspaceLayoutInput = {
   trashOperationsRef: MutableRefObject<Set<string>>;
 };
 
-/** Renders the workspace from already-owned state and actions. */
 export function WorkspaceLayout({
   currentUserKey,
   handleUnauthorized,

@@ -244,7 +244,6 @@ export function extractContextSnippet(
   matchEnd: number,
   maxLength = 120,
 ): string {
-  // Find surrounding line or paragraph
   const lineStart = Math.max(0, markdown.lastIndexOf("\n", matchStart - 1) + 1);
   let lineEnd = markdown.indexOf("\n", matchEnd);
   if (lineEnd === -1) lineEnd = markdown.length;
@@ -303,7 +302,6 @@ export function findUnlinkedMentionsInMarkdown(
     ...findInlineCodeIntervals(source, codeBlocks),
   ];
 
-  // Exclude existing wiki-links
   const wikiRegex = new RegExp(WIKI_LINK_PATTERN.source, WIKI_LINK_PATTERN.flags);
   let wMatch: RegExpExecArray | null;
   while ((wMatch = wikiRegex.exec(source)) !== null) {
@@ -311,14 +309,12 @@ export function findUnlinkedMentionsInMarkdown(
       excludedIntervals.push({ start: wMatch.index, end: wMatch.index + wMatch[0].length });
   }
 
-  // Exclude markdown links and images [text](url)
   const mdLinkRegex = /!?\[([^\]]*)\]\(([^)]*)\)/g;
   let mdMatch: RegExpExecArray | null;
   while ((mdMatch = mdLinkRegex.exec(source)) !== null) {
     excludedIntervals.push({ start: mdMatch.index, end: mdMatch.index + mdMatch[0].length });
   }
 
-  // Sort intervals by start for fast pruning
   excludedIntervals.sort((a, b) => a.start - b.start);
 
   // Coalesce the union so each candidate can advance through exclusions once.

@@ -398,7 +398,6 @@ export function AutoReadingHUD({ scrollTargetRef, onExit }: AutoReadingHUDProps)
     setDragOffsetPx(0);
   }, []);
 
-  // 主滚动循环
   useEffect(() => {
     if (!isPlaying) {
       if (animFrameRef.current !== null) {
@@ -496,7 +495,6 @@ export function AutoReadingHUD({ scrollTargetRef, onExit }: AutoReadingHUDProps)
     container.addEventListener("wheel", onManualInput, { passive: true });
     container.addEventListener("touchmove", onManualInput, { passive: true });
     container.addEventListener("scroll", onScroll, { passive: true });
-    // 初始化聚焦
     onScroll();
 
     return () => {
@@ -566,7 +564,6 @@ export function AutoReadingHUD({ scrollTargetRef, onExit }: AutoReadingHUDProps)
     };
   }, []);
 
-  // Keyboard navigation within reading mode
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       handleReadingKeyDown(event, {

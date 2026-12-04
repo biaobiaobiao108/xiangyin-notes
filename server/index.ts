@@ -381,7 +381,6 @@ async function handleApi(request: Request, options: ServerOptions, requestUrl?: 
     return jsonError(404, "NOT_FOUND", "接口不存在");
 
   cleanupExpiredSessions(database);
-  // 1. Unauthenticated routes (Health, Auth, Bootstrap, Setup)
   const authResponse = await handleAuthRoute(ctx);
   if (authResponse) return authResponse;
 
@@ -391,11 +390,9 @@ async function handleApi(request: Request, options: ServerOptions, requestUrl?: 
   const memoImportResponse = await handleMemoImportRoute(ctx);
   if (memoImportResponse) return memoImportResponse;
 
-  // 2. Authenticated barrier
   const user = await requireUser(database, environment, request, options.realtime);
   if (isResponse(user)) return user;
 
-  // 3. Domain routes
   const kanbanResponse = await handleKanbanRoute(ctx, user);
   if (kanbanResponse) return kanbanResponse;
 

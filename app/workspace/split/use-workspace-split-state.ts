@@ -5,9 +5,6 @@ import { noteMetadataSnapshot } from "../helpers";
 import { DEFAULT_SPLIT_RATIO } from "./split-resizer";
 import { useOutlineState } from "../use-outline-state";
 
-/**
- * 集中管理分屏编辑器的状态、大纲与引用，以及与分屏互斥的自动阅读模式状态。
- */
 export function useWorkspaceSplitState(selectedIdRef: MutableRefObject<string | null>) {
   const [splitNoteId, setSplitNoteId] = useState<string | null>(null);
   const splitNoteIdRef = useRef<string | null>(null);
