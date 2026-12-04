@@ -3743,7 +3743,6 @@ describe("Bun Server API", () => {
       const softDeletedSize = (await Bun.file(tempDbPath).stat()).size;
       expect(softDeletedSize).toBe(populatedSize);
 
-      // Permanently delete and reclaim space
       fileDb.query("DELETE FROM notes WHERE deleted_at IS NOT NULL").run();
       reclaimDatabaseSpace(fileDb);
 
@@ -3829,7 +3828,6 @@ describe("Bun Server API", () => {
     expect(nullPatch.response.status).toBe(400);
     expect(nullPatch.body?.error.code).toBe("INVALID_NOTE");
 
-    // Uppercase UUID export resolves cleanly
     const uppercaseExport = await handleRequest(
       new Request(`http://xiangying.test/api/notes/${noteId.toUpperCase()}/export`, {
         headers: { Cookie: login.cookie ?? "" },

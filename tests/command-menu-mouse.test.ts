@@ -60,7 +60,6 @@ describe("CommandMenu 键盘优先与鼠标防干扰契约", () => {
       }),
     );
 
-    // 默认第一项带有 is-selected
     expect(html).toContain("command-row");
     expect(html).toContain("is-selected");
   });

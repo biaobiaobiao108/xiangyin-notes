@@ -128,7 +128,6 @@ test("shares and persists rate limits across separate database instances targeti
   const startedAt = Math.floor(Date.now() / 1000);
 
   try {
-    // Record failures on Instance A
     for (let index = 0; index < 8; index += 1) {
       recordFailedLogin(instanceA, key, startedAt);
     }
@@ -138,7 +137,6 @@ test("shares and persists rate limits across separate database instances targeti
     expect(attemptOnB.failures).toBe(8);
     expect(attemptOnB.blockedUntil).toBe(startedAt + 900);
 
-    // Simulate restart by opening Instance C
     instanceA.close();
     instanceB.close();
     const instanceC = await openDatabase(dbPath);

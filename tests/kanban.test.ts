@@ -348,7 +348,6 @@ describe("Kanban API", () => {
   test("full kanban lifecycle: add card, move across columns, remove, trash and restore", async () => {
     const cookie = await login();
 
-    // 1. Create a notebook and two notes
     const createNbRes = await api(
       "/api/notebooks",
       {
@@ -391,7 +390,6 @@ describe("Kanban API", () => {
       .query("UPDATE notes SET updated_at = ? WHERE id IN (?, ?)")
       .run(noteUpdatedAt, note1.id, note2.id);
 
-    // 2. Add note1 to kanban (defaults to 'inbox')
     const add1Res = await api(
       "/api/kanban/cards",
       {
@@ -414,7 +412,6 @@ describe("Kanban API", () => {
     expect(card1.status).toBe("inbox");
     expect(card1.note.updatedAt).toBe(noteUpdatedAt);
 
-    // 3. Add note2 directly to 'doing'
     const add2Res = await api(
       "/api/kanban/cards",
       {
@@ -431,7 +428,6 @@ describe("Kanban API", () => {
     expect(card2.status).toBe("doing");
     expect(card2.sortOrder).toBe(500);
 
-    // 4. List kanban cards
     const listRes = await api("/api/kanban", { method: "GET" }, cookie);
     expect(listRes.status).toBe(200);
     const { cards: activeCards } = (await listRes.json()) as {
@@ -441,12 +437,10 @@ describe("Kanban API", () => {
     expect(activeCards.find((c) => c.noteId === note1.id)?.status).toBe("inbox");
     expect(activeCards.find((c) => c.noteId === note2.id)?.status).toBe("doing");
 
-    // 5. Filter by notebook
     const filterRes = await api(`/api/kanban?notebookId=${notebook.id}`, { method: "GET" }, cookie);
     const { cards: filteredCards } = (await filterRes.json()) as { cards: unknown[] };
     expect(filteredCards.length).toBe(2);
 
-    // 6. Update card status (move note1 to 'doing')
     const patchRes = await api(
       `/api/kanban/cards/${note1.id}`,
       {
@@ -467,7 +461,6 @@ describe("Kanban API", () => {
     expect(patchedCard.sortOrder).toBe(200);
     expect(patchedCard.note.updatedAt).toBe(noteUpdatedAt);
 
-    // 7. Move card to 'done'
     const doneRes = await api(
       `/api/kanban/cards/${note1.id}`,
       {
@@ -478,7 +471,6 @@ describe("Kanban API", () => {
     );
     expect(doneRes.status).toBe(200);
 
-    // Filter by status 'done'
     const doneListRes = await api("/api/kanban?status=done", { method: "GET" }, cookie);
     expect(doneListRes.status).toBe(200);
     const { cards: doneCards } = (await doneListRes.json()) as {
@@ -488,7 +480,6 @@ describe("Kanban API", () => {
     expect(doneCards[0].noteId).toBe(note1.id);
     expect(doneCards[0].status).toBe("done");
 
-    // 8. Delete/remove card from kanban (without deleting note)
     const deleteCardRes = await api(
       `/api/kanban/cards/${note2.id}`,
       { method: "DELETE", body: JSON.stringify({ expectedUpdatedAt: card2.updatedAt }) },
@@ -503,14 +494,12 @@ describe("Kanban API", () => {
     expect(finalCards.length).toBe(1);
     expect(finalCards[0].noteId).toBe(note1.id);
 
-    // Note2 still exists in regular notes
     const note2Check = await api(`/api/notes/${note2.id}`, { method: "GET" }, cookie);
     expect(note2Check.status).toBe(200);
     expect(((await note2Check.json()) as { note: { updatedAt: number } }).note.updatedAt).toBe(
       noteUpdatedAt,
     );
 
-    // 9. Trashing note1 hides it from kanban
     await api(
       "/api/notes/batch",
       {
@@ -525,7 +514,6 @@ describe("Kanban API", () => {
     };
     expect(cardsAfterTrash.length).toBe(0);
 
-    // Restoring note1 restores it to kanban
     await api(
       "/api/notes/batch",
       {
@@ -635,7 +623,6 @@ describe("Kanban API", () => {
     );
     const { notebook } = (await createNbRes.json()) as { notebook: { id: string } };
 
-    // Create 3 notes
     const noteIds: string[] = [];
     for (let i = 1; i <= 3; i++) {
       const res = await api(
@@ -667,7 +654,6 @@ describe("Kanban API", () => {
       );
     }
 
-    // Page 1: limit=2
     const page1Res = await api("/api/kanban?status=inbox&limit=2", { method: "GET" }, cookie);
     expect(page1Res.status).toBe(200);
     const page1 = (await page1Res.json()) as {
@@ -683,7 +669,6 @@ describe("Kanban API", () => {
     expect(page1.hasMore).toBe(true);
     expect(typeof page1.nextCursor).toBe("string");
 
-    // Page 2: with cursor
     const page2Res = await api(
       `/api/kanban?status=inbox&limit=2&cursor=${encodeURIComponent(page1.nextCursor!)}`,
       { method: "GET" },
@@ -702,11 +687,9 @@ describe("Kanban API", () => {
     expect(page2.hasMore).toBe(false);
     expect(page2.nextCursor).toBeNull();
 
-    // Invalid limit validation
     const invalidLimitRes = await api("/api/kanban?limit=0", { method: "GET" }, cookie);
     expect(invalidLimitRes.status).toBe(400);
 
-    // Invalid cursor validation
     const invalidCursorRes = await api(
       "/api/kanban?cursor=not-valid-base64-json",
       { method: "GET" },

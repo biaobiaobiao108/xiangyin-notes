@@ -241,7 +241,6 @@ describe("AutoReadingHUD component", () => {
   });
 
   it("detects and highlights the paragraph overlapping the 40% focal line", () => {
-    // Mock DOM elements
     const p1Classes = new Set<string>();
     const p2Classes = new Set<string>();
     const containerClasses = new Set<string>();
@@ -284,14 +283,12 @@ describe("AutoReadingHUD component", () => {
     expect(p2Classes.has("is-reading-focus")).toBe(true);
     expect(p1Classes.has("is-reading-focus")).toBe(false);
 
-    // Move p1 to overlap focal line at 400
     (p1 as any).getBoundingClientRect = () => ({ top: 300, bottom: 600 });
     (p2 as any).getBoundingClientRect = () => ({ top: 620, bottom: 900 });
     updateFocalElement(container, true);
     expect(p1Classes.has("is-reading-focus")).toBe(true);
     expect(p2Classes.has("is-reading-focus")).toBe(false);
 
-    // Disable focus reading
     updateFocalElement(container, false);
     expect(containerClasses.has("is-focus-reading")).toBe(false);
     expect(p1Classes.has("is-reading-focus")).toBe(false);

@@ -248,7 +248,6 @@ export function getSelectedBlockRange(editor: Editor, anchorBlock: BlockTarget):
     return [anchorBlock];
   }
 
-  // If the selection does not intersect anchorBlock, only drag anchorBlock
   if (selection.from >= anchorBlock.endPos || selection.to <= anchorBlock.pos) {
     return [anchorBlock];
   }
@@ -262,7 +261,6 @@ export function getSelectedBlockRange(editor: Editor, anchorBlock: BlockTarget):
     return [anchorBlock];
   }
 
-  // Ensure the selected siblings form a contiguous range
   const firstIndex = selectedSiblings[0].index;
   const lastIndex = selectedSiblings[selectedSiblings.length - 1].index;
   if (lastIndex - firstIndex + 1 !== selectedSiblings.length) {
@@ -320,7 +318,6 @@ export function calculateDropCandidate(
 
   const currentDest = current && !current.noop ? current.destinationIndex : null;
 
-  // If we already have an active destination, check if pointer is inside the opened hole
   if (current && !current.noop && currentDest !== null && sourceSpan > 0) {
     let holeTop = -Infinity;
     let holeBottom = Infinity;

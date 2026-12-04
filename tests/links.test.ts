@@ -479,7 +479,6 @@ describe("UUID links and backlinks", () => {
     });
     const cookie = auth.cookie!;
 
-    // Create target note
     const targetRes = await request(
       "/api/notes",
       {
@@ -491,7 +490,6 @@ describe("UUID links and backlinks", () => {
     );
     const target = targetRes.body?.note as Note;
 
-    // Create source note with wiki link
     const sourceRes = await request(
       "/api/notes",
       {
@@ -506,14 +504,12 @@ describe("UUID links and backlinks", () => {
     );
     const source = sourceRes.body?.note as Note;
 
-    // Verify snippet is stored in note_links
     const storedLink = database
       .query("SELECT snippet FROM note_links WHERE source_note_id = ?")
       .get(source.id) as { snippet: string };
     expect(storedLink).toBeDefined();
     expect(storedLink.snippet).toContain(`[[${target.id}|性能目标]]`);
 
-    // Query backlinks and verify snippet
     const backlinks = await request(`/api/notes/${target.id}/backlinks`, { method: "GET" }, cookie);
     expect(backlinks.response.status).toBe(200);
     expect(backlinks.body?.linkedReferences).toHaveLength(1);
@@ -528,7 +524,6 @@ describe("UUID links and backlinks", () => {
     });
     const cookie = auth.cookie!;
 
-    // Target note with 2-character title
     const targetRes = await request(
       "/api/notes",
       {
@@ -540,7 +535,6 @@ describe("UUID links and backlinks", () => {
     );
     const target = targetRes.body?.note as Note;
 
-    // Source note containing unlinked mention of "规范"
     await request(
       "/api/notes",
       {
@@ -554,7 +548,6 @@ describe("UUID links and backlinks", () => {
       cookie,
     );
 
-    // The backlinks API should discover the short-title mention.
     const backlinks = await request(`/api/notes/${target.id}/backlinks`, { method: "GET" }, cookie);
     expect(backlinks.body?.unlinkedMentions).toHaveLength(1);
     expect(backlinks.body?.unlinkedMentions[0].sourceNoteTitle).toBe("开发指南");

@@ -10,7 +10,6 @@ describe("computeScrollEdges", () => {
 
   test("detects when scrolled at the very top", () => {
     expect(computeScrollEdges(0, 1000, 400)).toEqual({ before: false, after: true });
-    // Within threshold (default 1px)
     expect(computeScrollEdges(1, 1000, 400)).toEqual({ before: false, after: true });
   });
 
@@ -22,7 +21,6 @@ describe("computeScrollEdges", () => {
   test("detects when scrolled to the very bottom", () => {
     const maxScroll = 600; // 1000 - 400
     expect(computeScrollEdges(maxScroll, 1000, 400)).toEqual({ before: true, after: false });
-    // Within bottom threshold
     expect(computeScrollEdges(maxScroll - 1, 1000, 400)).toEqual({ before: true, after: false });
   });
 
@@ -37,7 +35,6 @@ describe("computeScrollEdges", () => {
   });
 
   test("supports custom threshold values", () => {
-    // threshold = 10
     expect(computeScrollEdges(5, 1000, 400, 10)).toEqual({ before: false, after: true });
     expect(computeScrollEdges(12, 1000, 400, 10)).toEqual({ before: true, after: true });
     expect(computeScrollEdges(595, 1000, 400, 10)).toEqual({ before: true, after: false });

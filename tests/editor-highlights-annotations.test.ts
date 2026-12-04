@@ -189,7 +189,6 @@ describe("annotation ranges and text preservation", () => {
       expect(ranges1).toHaveLength(1);
       expect(ranges2).toHaveLength(1);
 
-      // Document text remains uncorrupted by numbers or synthetic characters
       expect(editor.state.doc.textContent).toBe("第一处批注后续正文第二处批注");
     } finally {
       editor.destroy();

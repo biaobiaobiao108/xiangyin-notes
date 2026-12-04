@@ -29,7 +29,6 @@ describe("split view layout and interaction logic", () => {
     const primaryId = "note-primary";
     const splitId = "note-secondary";
 
-    // Simulating decision logic when clicking note in list with active split
     function resolveListClickPaneAction(
       clickedId: string,
       currentActivePane: "primary" | "secondary",
@@ -51,25 +50,21 @@ describe("split view layout and interaction logic", () => {
       }
     }
 
-    // 1. While focused on secondary pane, clicking the note already open in primary pane switches focus to primary
     expect(resolveListClickPaneAction(primaryId, "secondary", primaryId, splitId)).toEqual({
       action: "switch-pane",
       target: "primary",
     });
 
-    // 2. While focused on primary pane, clicking the note already open in secondary pane switches focus to secondary
     expect(resolveListClickPaneAction(splitId, "primary", primaryId, splitId)).toEqual({
       action: "switch-pane",
       target: "secondary",
     });
 
-    // 3. While focused on secondary pane, clicking another note opens it in secondary
     expect(resolveListClickPaneAction("note-other", "secondary", primaryId, splitId)).toEqual({
       action: "open",
       target: "secondary",
     });
 
-    // 4. While focused on primary pane, clicking another note opens it in primary
     expect(resolveListClickPaneAction("note-other", "primary", primaryId, splitId)).toEqual({
       action: "open",
       target: "primary",
@@ -107,20 +102,17 @@ describe("split view layout and interaction logic", () => {
       return { action: "open-primary-and-pick", primaryId: clickedId };
     }
 
-    // When card-1 was already selected and user right-clicks card-2: pairs card-1 and card-2
     expect(resolveCardViewSplitAction("card-2", "card-1")).toEqual({
       action: "open-split-pair",
       primaryId: "card-1",
       secondaryId: "card-2",
     });
 
-    // When no card was selected: card-2 becomes primary and prompts picker
     expect(resolveCardViewSplitAction("card-2", null)).toEqual({
       action: "open-primary-and-pick",
       primaryId: "card-2",
     });
 
-    // When clicked card is the only selected card: card-2 becomes primary and prompts picker
     expect(resolveCardViewSplitAction("card-2", "card-2")).toEqual({
       action: "open-primary-and-pick",
       primaryId: "card-2",
@@ -160,7 +152,6 @@ describe("split view layout and interaction logic", () => {
       makeNote("note-8", "读书感悟", "生活", 4000),
     ];
 
-    // Excludes note-1 (current) and note-3 (trashed), sorts by updatedAt descending, limits to 5
     const candidates = filterSplitCandidates(notes, "note-1", "");
     expect(candidates).toHaveLength(MAX_RECENT_SPLIT_NOTES);
     expect(candidates.map((n) => n.id)).toEqual([
@@ -171,7 +162,6 @@ describe("split view layout and interaction logic", () => {
       "note-7", // 1800
     ]);
 
-    // Search query matches preview or notebook
     const searchCandidates = filterSplitCandidates(notes, "note-1", "架构");
     expect(searchCandidates.map((n) => n.id)).toEqual([]);
     const searchCandidatesDesign = filterSplitCandidates(notes, "note-1", "设计");

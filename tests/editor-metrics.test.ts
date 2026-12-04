@@ -136,7 +136,6 @@ describe("editor metrics", () => {
     expect(parseMarkdownBlockShortcut("##### ")).toEqual({ type: "heading", level: 5, length: 6 });
     expect(parseMarkdownBlockShortcut("###### ")).toEqual({ type: "heading", level: 6, length: 7 });
     expect(parseMarkdownBlockShortcut("####### ")).toBeNull();
-    // Full-width hash and full-width space
     expect(parseMarkdownBlockShortcut("＃ ")).toEqual({ type: "heading", level: 1, length: 2 });
     expect(parseMarkdownBlockShortcut("＃＃ ")).toEqual({ type: "heading", level: 2, length: 3 });
     expect(parseMarkdownBlockShortcut("##\u3000")).toEqual({
@@ -238,7 +237,6 @@ describe("editor metrics", () => {
   });
 
   test("detects and removes leaked IME first-letter prefix accurately", () => {
-    // Leaked letter with committed Chinese text
     expect(detectLeakedImePrefix("b标题", "b", "标题")).toBe(1);
     expect(detectLeakedImePrefix("b标题", "KeyB", "标题")).toBe(1);
     expect(detectLeakedImePrefix("B标题", "b", "标题")).toBe(1);
@@ -246,57 +244,45 @@ describe("editor metrics", () => {
     expect(detectLeakedImePrefix("c测试", "c", "测试")).toBe(1);
     expect(detectLeakedImePrefix("1一个", "Digit1", "一个")).toBe(1);
 
-    // Leaked letter without committedText (Han character following prefix)
     expect(detectLeakedImePrefix("b标题", "b", undefined)).toBe(1);
     expect(detectLeakedImePrefix("x项目", "x")).toBe(1);
 
-    // Fallback when candidateKey is missing/null, but committedText is Chinese
     expect(detectLeakedImePrefix("b标题", null, "标题")).toBe(1);
     expect(detectLeakedImePrefix("s说明", undefined, "说明")).toBe(1);
 
-    // Leaked letter when committing pinyin text directly with Enter
     expect(detectLeakedImePrefix("aapple", "a", "apple")).toBe(1);
     expect(detectLeakedImePrefix("bbiaoti", "b", "biaoti")).toBe(1);
 
-    // Normal typing with NO leak
     expect(detectLeakedImePrefix("标题", "b", "标题")).toBeNull();
     expect(detectLeakedImePrefix("标题", null, "标题")).toBeNull();
     expect(detectLeakedImePrefix("项目", "x", "项目")).toBeNull();
 
-    // English word without leak
     expect(detectLeakedImePrefix("apple", "a", "apple")).toBeNull();
     expect(detectLeakedImePrefix("banana", "b", "banana")).toBeNull();
 
-    // Intentional prefix that does not match committed text
     expect(detectLeakedImePrefix("A级", null, "A级")).toBeNull();
     expect(detectLeakedImePrefix("A级", "a", "A级")).toBeNull();
 
-    // Empty or single character without remainder
     expect(detectLeakedImePrefix("", "b", "标题")).toBeNull();
     expect(detectLeakedImePrefix("b", "b", "")).toBeNull();
   });
 
   test("heals leaked IME prefix while strictly preserving normal words and uppercase terms", () => {
-    // Leaked lowercase pinyin letter preceding Han characters
     expect(healLeakedImePrefix("b标题")).toEqual({ leaked: "b", healed: "标题" });
     expect(healLeakedImePrefix("x项目")).toEqual({ leaked: "x", healed: "项目" });
     expect(healLeakedImePrefix("c测试")).toEqual({ leaked: "c", healed: "测试" });
     expect(healLeakedImePrefix("a计划")).toEqual({ leaked: "a", healed: "计划" });
 
-    // Uppercase terms (protected, e.g. B站, C语言)
     expect(healLeakedImePrefix("B站")).toBeNull();
     expect(healLeakedImePrefix("C语言")).toBeNull();
     expect(healLeakedImePrefix("H5页面")).toBeNull();
 
-    // Pure English words (protected, e.g. app, book)
     expect(healLeakedImePrefix("app")).toBeNull();
     expect(healLeakedImePrefix("book")).toBeNull();
 
-    // English letter followed by space then Han (protected, e.g. a 计划)
     expect(healLeakedImePrefix("a 计划")).toBeNull();
     expect(healLeakedImePrefix("b 标题")).toBeNull();
 
-    // Pure Han characters or numbers
     expect(healLeakedImePrefix("标题")).toBeNull();
     expect(healLeakedImePrefix("1. 标题")).toBeNull();
     expect(healLeakedImePrefix("")).toBeNull();

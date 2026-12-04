@@ -195,14 +195,12 @@ describe("card view & layout", () => {
 
   test("card selection with modifier keys supports multi-select", () => {
     const noteIds = sampleNotes.map((n) => n.id);
-    // Click note-1 with Cmd/Ctrl
     const state1 = applyNoteSelectionClick({ ids: new Set(), anchorId: null }, noteIds, {
       id: "note-1",
       metaKey: true,
     });
     expect([...state1.ids]).toEqual(["note-1"]);
 
-    // Toggle note-2 with Cmd/Ctrl
     const state2 = applyNoteSelectionClick(state1, noteIds, {
       id: "note-2",
       metaKey: true,
@@ -211,7 +209,6 @@ describe("card view & layout", () => {
     expect(state2.ids.has("note-2")).toBe(true);
     expect(state2.ids.size).toBe(2);
 
-    // Deselect note-1 with Cmd/Ctrl
     const state3 = applyNoteSelectionClick(state2, noteIds, {
       id: "note-1",
       ctrlKey: true,

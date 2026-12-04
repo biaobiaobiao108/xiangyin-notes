@@ -208,7 +208,6 @@ describe("RealtimeHub", () => {
     expect(sockets[0]!.closed).toBe(true);
     expect(sockets[32]!.closed).toBe(false);
 
-    // Test faulty socket in publish
     let syncSent = false;
     const brokenSocket = {
       data: { userId: "faulty-user", clientId: "broken" },
@@ -345,7 +344,6 @@ describe("Realtime HTTP integration", () => {
       },
     } as unknown as Bun.Server<RealtimeSocketData>;
 
-    // Foreign origin attempt
     const hijacked = await upgradeRealtimeRequest(
       new Request("http://xiangying.test/api/realtime", {
         headers: {
@@ -361,7 +359,6 @@ describe("Realtime HTTP integration", () => {
     const body = await hijacked?.json();
     expect(body?.error?.code).toBe("FORBIDDEN_ORIGIN");
 
-    // Same-origin attempt succeeds
     const legitimate = await upgradeRealtimeRequest(
       new Request("http://xiangying.test/api/realtime", {
         headers: {
@@ -451,7 +448,6 @@ describe("Realtime HTTP integration", () => {
     expect(sourceSuppressed.response.status).toBe(201);
     expect(workspaceChanges(socket)).toHaveLength(1);
 
-    // Link mention event test
     const targetNote = await request(
       "/api/notes",
       {

@@ -179,7 +179,6 @@ export function formatPreview(markdown: string) {
       continue;
     }
 
-    // 4.1 表格行（当前行含 | 且下一行为分隔线时跳过整个表格）
     if (
       lineStr.includes("|") &&
       line.next < markdown.length &&
@@ -194,25 +193,21 @@ export function formatPreview(markdown: string) {
       }
       continue;
     }
-    // 4.2 分割线
     if (HORIZONTAL_RULE_PATTERN.test(lineStr)) {
       flushParagraph();
       cursor = line.truncated ? markdown.length : line.next;
       continue;
     }
-    // 4.3 纯标签行
     if (TAG_ONLY_LINE_PATTERN.test(lineStr)) {
       flushParagraph();
       cursor = line.truncated ? markdown.length : line.next;
       continue;
     }
-    // 4.4 待办任务项
     if (TASK_LIST_ITEM_PATTERN.test(lineStr)) {
       flushParagraph();
       cursor = line.truncated ? markdown.length : line.next;
       continue;
     }
-    // 4.5 Callout 提示块，跳过连续引用行
     if (CALLOUT_START_PATTERN.test(lineStr)) {
       flushParagraph();
       cursor = line.next;
@@ -227,7 +222,6 @@ export function formatPreview(markdown: string) {
 
     const available = NOTE_PREVIEW_LIMIT - outputLength - (output.length > 0 ? 1 : 0);
 
-    // 5.1 标题
     if (HEADING_PATTERN.test(lineStr)) {
       flushParagraph();
       const body = lineStr.replace(/^[ \t]*#{1,6}[ \t\u3000]+/u, "");
@@ -236,7 +230,6 @@ export function formatPreview(markdown: string) {
       continue;
     }
 
-    // 5.2 普通列表项（已在 4.4 排除待办复选框）
     if (LIST_ITEM_PREFIX_PATTERN.test(lineStr)) {
       flushParagraph();
       const body = lineStr.replace(LIST_ITEM_PREFIX_PATTERN, "");
@@ -245,7 +238,6 @@ export function formatPreview(markdown: string) {
       continue;
     }
 
-    // 5.3 普通引用行
     if (BLOCKQUOTE_PREFIX_PATTERN.test(lineStr)) {
       flushParagraph();
       const body = lineStr.replace(BLOCKQUOTE_PREFIX_PATTERN, "");
@@ -254,7 +246,6 @@ export function formatPreview(markdown: string) {
       continue;
     }
 
-    // 5.4 普通正文段落
     const paraAvail = available - paragraphLength - (paragraphLength > 0 ? 1 : 0);
     if (paraAvail <= 0) {
       stopped = true;

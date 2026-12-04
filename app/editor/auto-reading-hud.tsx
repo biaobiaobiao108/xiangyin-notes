@@ -371,7 +371,6 @@ export function AutoReadingHUD({ scrollTargetRef, onExit }: AutoReadingHUDProps)
     setDragOffsetPx(0);
 
     if (!moved) {
-      // 纯点击：计算点击位置相对于中心指针的距离，直接将该刻度对齐到中心指针
       const rect = e.currentTarget.getBoundingClientRect();
       const centerX = rect.width / 2;
       const offsetFromCenter = e.clientX - rect.left - centerX;
@@ -579,7 +578,6 @@ export function AutoReadingHUD({ scrollTargetRef, onExit }: AutoReadingHUDProps)
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [togglePlay, handleSpeedUp, handleSpeedDown, handleRewind, toggleFocusReading]);
 
-  // 滚轮刻度位置（以基准档位为中心的平滑横向位移）
   const baseIndex = isDragging && dragStartRef.current ? dragStartRef.current.index : presetIndex;
   const trackOffset = -(baseIndex * DIAL_TICK_WIDTH) + (isDragging ? dragOffsetPx : 0);
 

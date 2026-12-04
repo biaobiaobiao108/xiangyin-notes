@@ -46,7 +46,6 @@ describe("database vacuum and reclaim", () => {
   });
 
   test("runVacuum opens, optimizes, reclaims, and closes target database", async () => {
-    // Initialize database file
     const initialDb = await openDatabase(dbPath);
     initialDb.close();
 

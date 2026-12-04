@@ -536,18 +536,12 @@ describe("memo composer context menu", () => {
   });
 
   test("isMemoSubmitShortcut recognises Ctrl+Enter across platforms and ignores plain or IME Enter", () => {
-    // Windows Ctrl+Enter
     expect(isMemoSubmitShortcut({ key: "Enter", ctrlKey: true, metaKey: false })).toBe(true);
-    // Mac physical Control+Enter
     expect(isMemoSubmitShortcut({ key: "Enter", ctrlKey: true, metaKey: false })).toBe(true);
-    // Mac Command+Enter
     expect(isMemoSubmitShortcut({ key: "Enter", ctrlKey: false, metaKey: true })).toBe(true);
 
-    // Plain Enter (inserts regular newline)
     expect(isMemoSubmitShortcut({ key: "Enter", ctrlKey: false, metaKey: false })).toBe(false);
-    // Other keys
     expect(isMemoSubmitShortcut({ key: "s", ctrlKey: true, metaKey: false })).toBe(false);
-    // IME composition state
     expect(isMemoSubmitShortcut({ key: "Enter", ctrlKey: true, isComposing: true })).toBe(false);
     expect(isMemoSubmitShortcut({ key: "Enter", ctrlKey: true, keyCode: 229 })).toBe(false);
   });
