@@ -324,7 +324,7 @@
 }
 .quick-memo-heading {
   align-items: center;
-  padding: 20px 20px 6px;
+  padding: 20px 20px 12px;
 }
 .quick-memo-heading h2 {
   margin: 0;
@@ -348,13 +348,7 @@
   box-shadow: 0 0 0 2px var(--focus-ring);
 }
 .quick-memo-dialog .memo-composer {
-  padding: 0 20px 20px;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-}
-.quick-memo-dialog .memo-composer:is(:hover, :focus-within) {
-  background: transparent;
+  margin: 0 20px 20px;
 }
 .memo-feed > .memo-composer {
   --memo-input-height: 160px;
