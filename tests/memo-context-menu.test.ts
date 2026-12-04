@@ -57,8 +57,25 @@ test("keeps memo editing when focus moves into a context menu or fullscreen prev
     expect(shouldSubmitMemoOnBlur(target([".context-menu"]), root)).toBe(false);
     expect(shouldSubmitMemoOnBlur(target([".memo-conflict"]), root)).toBe(false);
     expect(shouldSubmitMemoOnBlur(target([".image-lightbox"]), root)).toBe(false);
+    expect(shouldSubmitMemoOnBlur(target([".quick-memo-close"]), root)).toBe(false);
     expect(shouldSubmitMemoOnBlur(target([".note-row"]), root)).toBe(true);
     expect(shouldSubmitMemoOnBlur(null, root)).toBe(true);
+    expect(
+      shouldSubmitMemoOnBlur(
+        null,
+        root,
+        new FakeElement([".quick-memo-close"]) as unknown as Element,
+        true,
+      ),
+    ).toBe(false);
+    expect(
+      shouldSubmitMemoOnBlur(
+        null,
+        root,
+        new FakeElement([".quick-memo-close"]) as unknown as Element,
+        false,
+      ),
+    ).toBe(true);
   } finally {
     if (previousElement === undefined) delete (globalThis as { Element?: unknown }).Element;
     else (globalThis as { Element?: unknown }).Element = previousElement;

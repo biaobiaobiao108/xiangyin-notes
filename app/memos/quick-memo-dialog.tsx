@@ -1,7 +1,29 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { X } from "lucide-react";
 import { MemoComposer, type MemoComposerHandle } from "./memo-composer";
 import { memoSaveFailure } from "./memo-card";
 import { useMemoWorkspace } from "./memo-workspace";
+
+function visibleFocusTarget(element: HTMLElement | null | undefined) {
+  return element?.isConnected && element.getClientRects().length > 0 ? element : null;
+}
+
+export function QuickMemoHeader({ titleId, onClose }: { titleId: string; onClose: () => void }) {
+  return (
+    <div className="dialog-heading quick-memo-heading">
+      <h2 id={titleId}>新建随记</h2>
+      <button
+        className="icon-button quick-memo-close"
+        type="button"
+        aria-label="关闭新建随记"
+        onPointerDown={(event) => event.preventDefault()}
+        onClick={onClose}
+      >
+        <X size={18} aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
 
 export default function QuickMemoDialog({
   onClose,
@@ -13,6 +35,8 @@ export default function QuickMemoDialog({
   const memo = useMemoWorkspace();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const composerRef = useRef<MemoComposerHandle>(null);
+  const triggerRef = useRef<HTMLElement | null>(null);
+  const titleId = useId();
   const [error, setError] = useState("");
   const [waiting, setWaiting] = useState(memo.creating);
 
@@ -23,9 +47,19 @@ export default function QuickMemoDialog({
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
-    dialog.showModal();
+    const activeElement = document.activeElement;
+    if (activeElement instanceof HTMLElement && !dialog.contains(activeElement))
+      triggerRef.current = activeElement;
+    if (!dialog.open) dialog.showModal();
     return () => {
       if (dialog.open) dialog.close();
+      const trigger =
+        visibleFocusTarget(triggerRef.current) ??
+        visibleFocusTarget(document.querySelector<HTMLElement>(".sidebar-create-memo")) ??
+        visibleFocusTarget(
+          document.querySelector<HTMLElement>(".memo-feed .memo-composer [role='textbox']"),
+        );
+      if (trigger) requestAnimationFrame(() => trigger.focus({ preventScroll: true }));
     };
   }, []);
 
@@ -33,10 +67,20 @@ export default function QuickMemoDialog({
     <dialog
       ref={dialogRef}
       className="quick-memo-dialog"
-      aria-label="新建随记"
+      aria-labelledby={titleId}
       onCancel={(event) => {
         event.preventDefault();
         onClose();
+      }}
+      onPointerDown={(event) => {
+        const target = event.target;
+        if (!(target instanceof Element)) return;
+        if (
+          target === event.currentTarget ||
+          target.closest(".memo-composer, button, input, textarea, select, a, [tabindex]")
+        )
+          return;
+        event.preventDefault();
       }}
       onClick={(event) => {
         if (event.target !== event.currentTarget) return;
@@ -44,6 +88,7 @@ export default function QuickMemoDialog({
         else void composerRef.current.submit();
       }}
     >
+      <QuickMemoHeader titleId={titleId} onClose={onClose} />
       {!waiting && (
         <MemoComposer
           ref={composerRef}

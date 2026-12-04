@@ -156,6 +156,10 @@ export type ViewerSource = {
   revoke?: () => void;
 };
 
+export function viewerFocusTarget(trigger: HTMLElement | null | undefined) {
+  return trigger?.isConnected ? trigger : null;
+}
+
 export function useImageActions({
   rootRef,
   menuLabel,
@@ -198,21 +202,16 @@ export function useImageActions({
     };
   }, [revokeCurrentViewer]);
 
-  const closeViewer = useCallback(
-    (restoreFocus = true) => {
-      viewerRequestRef.current += 1;
-      const trigger =
-        viewerRef.current?.trigger ??
-        (focusTarget && rootRef.current ? focusTarget(rootRef.current) : null);
-      setViewer(undefined);
-      revokeCurrentViewer();
-      if (!restoreFocus) return;
-      requestAnimationFrame(() => {
-        if (trigger?.isConnected) trigger.focus({ preventScroll: true });
-      });
-    },
-    [focusTarget, revokeCurrentViewer, rootRef],
-  );
+  const closeViewer = useCallback(() => {
+    viewerRequestRef.current += 1;
+    const trigger =
+      viewerRef.current?.trigger ??
+      (focusTarget && rootRef.current ? focusTarget(rootRef.current) : null);
+    setViewer(undefined);
+    revokeCurrentViewer();
+    const target = viewerFocusTarget(trigger);
+    if (target) requestAnimationFrame(() => target.focus({ preventScroll: true }));
+  }, [focusTarget, revokeCurrentViewer, rootRef]);
 
   const onContextMenu = (event: ReactMouseEvent<HTMLElement>) => {
     const root = rootRef.current;

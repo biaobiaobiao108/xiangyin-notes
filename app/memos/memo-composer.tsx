@@ -33,14 +33,22 @@ import { normalizeMemoComposerContent } from "./memo-markdown-spacing";
 type EditorWithMarkdown = Editor & { getMarkdown: () => string };
 type SubmitReason = "shortcut" | "blur";
 
-const MEMO_BLUR_KEEP_SELECTOR = ".context-menu, .memo-conflict, .image-lightbox";
+const MEMO_BLUR_KEEP_SELECTOR = ".context-menu, .memo-conflict, .image-lightbox, .quick-memo-close";
 
 export function shouldSubmitMemoOnBlur(
   relatedTarget: EventTarget | null,
   root: HTMLElement,
+  activeElement: Element | null = typeof document === "undefined" ? null : document.activeElement,
+  hasFocus = typeof document === "undefined" ? true : document.hasFocus(),
 ): boolean {
-  if (!(relatedTarget instanceof Element)) return true;
-  return !root.contains(relatedTarget) && !relatedTarget.closest(MEMO_BLUR_KEEP_SELECTOR);
+  const next =
+    relatedTarget instanceof Element
+      ? relatedTarget
+      : hasFocus && activeElement instanceof Element
+        ? activeElement
+        : null;
+  if (!(next instanceof Element)) return true;
+  return !root.contains(next) && !next.closest(MEMO_BLUR_KEEP_SELECTOR);
 }
 
 export function isMemoSubmitShortcut(event: {

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   buildImageMenuItems,
   imageCopyGeometry,
+  viewerFocusTarget,
   writeImageClipboard,
   type ClipboardItemConstructor,
 } from "../app/image-actions";
@@ -23,6 +24,13 @@ function fakeClipboardItem(supported = true) {
 }
 
 describe("Image actions", () => {
+  test("restores focus only to a connected viewer trigger", () => {
+    const connected = { isConnected: true } as HTMLElement;
+    expect(viewerFocusTarget(connected)).toBe(connected);
+    expect(viewerFocusTarget({ isConnected: false } as HTMLElement)).toBeNull();
+    expect(viewerFocusTarget(null)).toBeNull();
+  });
+
   test("builds exactly the copy and expand commands", async () => {
     const calls: string[] = [];
     const items = buildImageMenuItems("复制图片", {

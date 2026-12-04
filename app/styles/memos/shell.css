@@ -322,6 +322,21 @@
   box-shadow: var(--shadow-float);
   overflow: auto;
 }
+.quick-memo-heading {
+  align-items: center;
+  padding: 16px 18px 12px;
+  border-bottom: 1px solid var(--border-soft);
+}
+.quick-memo-heading h2 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.quick-memo-close {
+  flex-shrink: 0;
+}
 .memo-feed > .memo-composer {
   --memo-input-height: 160px;
 }
