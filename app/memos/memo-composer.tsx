@@ -7,6 +7,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -15,6 +16,7 @@ import {
 import { createCommonEditorExtensions } from "../editor/common-extensions";
 import { editorCoreExtensionOptions } from "../editor/editor-config";
 import { useContextMenu } from "../context-menu";
+import { FloatingScrollbar } from "../floating-scrollbar";
 import { copyPlainText } from "../ui/clipboard";
 import { pastePlainTextIntoCodeBlock } from "../editor/code-block-paste";
 import {
@@ -76,6 +78,7 @@ export type MemoComposerProps = {
   autoFocus?: boolean;
   className?: string;
   resetOnSubmit?: boolean;
+  fixedHeight?: boolean;
   onDraftChange?: (markdown: string) => void;
   onSubmit: (markdown: string, unchangedSource?: string) => Promise<void>;
   onSaveError: (reason: unknown) => void;
@@ -94,6 +97,7 @@ export const MemoComposer = forwardRef<MemoComposerHandle, MemoComposerProps>(fu
     autoFocus = false,
     className = "",
     resetOnSubmit = false,
+    fixedHeight = false,
     onDraftChange,
     onSubmit,
     onSaveError,
@@ -102,6 +106,9 @@ export const MemoComposer = forwardRef<MemoComposerHandle, MemoComposerProps>(fu
   ref,
 ) {
   const rootRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const scrollId = useId();
   const editorRef = useRef<EditorWithMarkdown | null>(null);
   const initialDocumentRef = useRef<Editor["state"]["doc"] | null>(null);
   const initialSourceRef = useRef(initialMarkdown);
@@ -473,7 +480,28 @@ export const MemoComposer = forwardRef<MemoComposerHandle, MemoComposerProps>(fu
       }}
       onContextMenu={handleContextMenu}
     >
-      <EditorContent editor={editor} />
+      {fixedHeight ? (
+        <>
+          <div
+            id={scrollId}
+            ref={scrollRef}
+            className="quick-memo-scroll floating-scrollbar-target"
+          >
+            <div ref={contentRef}>
+              <EditorContent editor={editor} />
+            </div>
+          </div>
+          <FloatingScrollbar
+            scrollTargetRef={scrollRef}
+            contentRef={contentRef}
+            controlsId={scrollId}
+            ariaLabel="滚动随记内容"
+            placement="right"
+          />
+        </>
+      ) : (
+        <EditorContent editor={editor} />
+      )}
       <TableScrollbars rootRef={rootRef} />
       {menu}
     </div>

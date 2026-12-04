@@ -156,17 +156,19 @@
 }
 .sidebar-create-note {
   border-radius: var(--radius-md) 0 0 var(--radius-md);
-  background: var(--accent);
-  color: var(--accent-contrast);
+  border-color: var(--border-strong);
+  background: var(--surface);
+  color: var(--ink);
 }
 .sidebar-create-memo {
-  border-color: var(--accent-soft);
+  border-color: var(--accent-border);
+  border-left: 0;
   border-radius: 0 var(--radius-md) var(--radius-md) 0;
   background: var(--accent-soft);
   color: var(--accent-ink);
 }
 .sidebar-create-note:hover {
-  background: var(--accent-dark);
+  background: var(--surface-hover);
 }
 .sidebar-create-memo:hover {
   background: var(--surface-selected);
@@ -179,9 +181,6 @@
   outline: 2px solid var(--focus-ring);
   outline-offset: -3px;
   box-shadow: none;
-}
-.sidebar-create-note:focus-visible {
-  outline-color: var(--accent-contrast);
 }
 .sidebar-create-button:disabled {
   cursor: wait;

@@ -51,6 +51,7 @@ export default function QuickMemoDialog({
           placeholder="记下此刻……"
           ariaLabel="新建随记"
           autoFocus
+          fixedHeight
           onDraftChange={memo.setDraft}
           onCancel={onClose}
           onSubmit={async (markdown) => {
