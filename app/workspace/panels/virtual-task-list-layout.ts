@@ -1,5 +1,9 @@
 import type { TaskSummary } from "../../../shared/types";
-import { readResizedElementHeight } from "../virtual-note-list-layout";
+import {
+  indexAtVirtualOffset,
+  observeVirtualViewport,
+  readResizedElementHeight,
+} from "../../core/virtual-list";
 
 export const VIRTUALIZE_TASKS_AFTER = 140;
 export const VIRTUAL_TASK_OVERSCAN_PX = 640;
@@ -73,18 +77,6 @@ export function offsetsForTaskRows(
   return offsets;
 }
 
-export function indexAtTaskOffset(offsets: readonly number[], offset: number) {
-  const count = offsets.length - 1;
-  let low = 0;
-  let high = count;
-  while (low < high) {
-    const middle = (low + high) >>> 1;
-    if (offsets[middle + 1]! <= offset) low = middle + 1;
-    else high = middle;
-  }
-  return Math.min(low, count);
-}
-
 export function resolveTaskTabFocusStep(options: {
   rows: readonly TaskVirtualRow[];
   indexById: ReadonlyMap<string, number>;
@@ -132,7 +124,6 @@ export function observeTaskListContainer(options: {
   onGroupHeaderHeight: (height: number) => void;
 }) {
   const { container, contentInsetRef, onViewport, onGroupHeaderHeight } = options;
-  let scrollFrame = 0;
   let viewportHeight = container.clientHeight || 800;
   const updateViewport = () => {
     onViewport({ top: container.scrollTop - contentInsetRef.current, height: viewportHeight });
@@ -145,27 +136,8 @@ export function observeTaskListContainer(options: {
     viewportHeight = container.clientHeight || viewportHeight;
     updateViewport();
   };
-  const onScroll = () => {
-    if (scrollFrame) return;
-    scrollFrame = requestAnimationFrame(() => {
-      scrollFrame = 0;
-      updateViewport();
-    });
-  };
-  const resizeObserver =
-    typeof ResizeObserver === "undefined" ? null : new ResizeObserver(updateGeometry);
-  resizeObserver?.observe(container);
   const header = container.querySelector<HTMLElement>(".tasks-virtual-sticky-header");
-  if (header) resizeObserver?.observe(header);
-  container.addEventListener("scroll", onScroll, { passive: true });
-  window.addEventListener("resize", updateGeometry, { passive: true });
-  updateGeometry();
-  return () => {
-    if (scrollFrame) cancelAnimationFrame(scrollFrame);
-    container.removeEventListener("scroll", onScroll);
-    window.removeEventListener("resize", updateGeometry);
-    resizeObserver?.disconnect();
-  };
+  return observeVirtualViewport(container, updateViewport, updateGeometry, header);
 }
 
 export function createTaskRowsResizeObserver(options: {
@@ -191,7 +163,7 @@ export function createTaskRowsResizeObserver(options: {
     onMeasured,
   } = options;
   return new ResizeObserver((entries) => {
-    const anchorIndex = indexAtTaskOffset(
+    const anchorIndex = indexAtVirtualOffset(
       offsetsRef.current,
       Math.max(0, container.scrollTop - contentInsetRef.current),
     );

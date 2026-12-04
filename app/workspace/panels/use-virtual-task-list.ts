@@ -1,3 +1,4 @@
+import { getOrCreateVirtualRefCallback, indexAtVirtualOffset } from "../../core/virtual-list";
 import {
   useCallback,
   useLayoutEffect,
@@ -13,14 +14,12 @@ import { stickyGroupOffset } from "./group-layout";
 import {
   buildVisibleVirtualRows,
   getCachedVirtualRowStyle,
-  getOrCreateVirtualRefCallback,
   pruneRetainedVirtualRows,
 } from "../virtual-note-list-layout";
 import {
   VIRTUALIZE_TASKS_AFTER,
   VIRTUAL_TASK_OVERSCAN_PX,
   createTaskRowsResizeObserver,
-  indexAtTaskOffset,
   observeTaskListContainer,
   offsetsForTaskRows,
   resolveTaskTabFocusStep,
@@ -132,12 +131,12 @@ export function useVirtualTaskList(
   }, [groupHeaderHeight, isVirtualized, scope, scrollRef]);
 
   const startIndex = isVirtualized
-    ? indexAtTaskOffset(layoutOffsets, Math.max(0, viewport.top - VIRTUAL_TASK_OVERSCAN_PX))
+    ? indexAtVirtualOffset(layoutOffsets, Math.max(0, viewport.top - VIRTUAL_TASK_OVERSCAN_PX))
     : 0;
   const endIndex = isVirtualized
     ? Math.min(
         rows.length,
-        indexAtTaskOffset(
+        indexAtVirtualOffset(
           layoutOffsets,
           viewport.top + viewport.height + VIRTUAL_TASK_OVERSCAN_PX,
         ) + 1,
@@ -155,7 +154,7 @@ export function useVirtualTaskList(
     [layoutOffsets, endIndex, indexById, pinnedRowId, rows, startIndex],
   );
   const topVisibleIndex = rows.length
-    ? Math.min(indexAtTaskOffset(layoutOffsets, viewport.top), rows.length - 1)
+    ? Math.min(indexAtVirtualOffset(layoutOffsets, viewport.top), rows.length - 1)
     : -1;
   const nextGroupTop = visibleRows.find(
     ({ row, index }) => index > topVisibleIndex && row.kind === "group",

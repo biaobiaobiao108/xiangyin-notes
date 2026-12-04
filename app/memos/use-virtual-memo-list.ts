@@ -1,4 +1,10 @@
 import {
+  getOrCreateVirtualRefCallback,
+  indexAtVirtualOffset,
+  observeVirtualViewport,
+  readResizedElementHeight,
+} from "../core/virtual-list";
+import {
   useCallback,
   useLayoutEffect,
   useMemo,
@@ -83,18 +89,6 @@ export function memoRowOffsets(rows: readonly MemoVirtualRow[], heights: Map<str
   return offsets;
 }
 
-function indexAtOffset(offsets: readonly number[], offset: number) {
-  const count = offsets.length - 1;
-  let low = 0;
-  let high = count;
-  while (low < high) {
-    const middle = (low + high) >>> 1;
-    if (offsets[middle + 1]! <= offset) low = middle + 1;
-    else high = middle;
-  }
-  return Math.min(low, count);
-}
-
 export function useVirtualMemoList(
   rows: readonly MemoVirtualRow[],
   scrollRef: RefObject<HTMLDivElement | null>,
@@ -155,7 +149,6 @@ export function useVirtualMemoList(
 
   useLayoutEffect(() => {
     if (!container || !isVirtualized) return;
-    let frame = 0;
     let viewportHeight = container.clientHeight || 800;
     const update = () => {
       const list = listElementRef.current;
@@ -167,28 +160,11 @@ export function useVirtualMemoList(
         return current.top === next.top && current.height === next.height ? current : next;
       });
     };
-    const onScroll = () => {
-      if (frame) return;
-      frame = requestAnimationFrame(() => {
-        frame = 0;
-        update();
-      });
-    };
     const onResize = () => {
       viewportHeight = container.clientHeight || viewportHeight;
       update();
     };
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(onResize);
-    observer?.observe(container);
-    container.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("resize", onResize, { passive: true });
-    onResize();
-    return () => {
-      if (frame) cancelAnimationFrame(frame);
-      observer?.disconnect();
-      container.removeEventListener("scroll", onScroll);
-      window.removeEventListener("resize", onResize);
-    };
+    return observeVirtualViewport(container, update, onResize);
   }, [container, isVirtualized, scope]);
 
   useLayoutEffect(() => {
@@ -198,7 +174,7 @@ export function useVirtualMemoList(
       const viewportTop = list
         ? Math.max(0, container.getBoundingClientRect().top - list.getBoundingClientRect().top)
         : container.scrollTop;
-      const anchorIndex = indexAtOffset(offsetsRef.current, viewportTop);
+      const anchorIndex = indexAtVirtualOffset(offsetsRef.current, viewportTop);
       let anchorAdjustment = 0;
       let changed = false;
       for (const entry of entries) {
@@ -207,14 +183,7 @@ export function useVirtualMemoList(
         if (!rowId) continue;
         const index = indexByIdRef.current.get(rowId);
         if (index === undefined) continue;
-        const borderBox = entry.borderBoxSize as unknown as
-          ResizeObserverSize | readonly ResizeObserverSize[] | undefined;
-        const measuredHeight = borderBox
-          ? "blockSize" in borderBox
-            ? borderBox.blockSize
-            : borderBox[0]?.blockSize
-          : undefined;
-        const nextHeight = measuredHeight ?? element.getBoundingClientRect().height;
+        const nextHeight = readResizedElementHeight(entry, element);
         if (!Number.isFinite(nextHeight) || nextHeight <= 0) continue;
         const previousHeight =
           heightsRef.current.get(rowId) ?? estimatedRowHeight(rowsRef.current[index]!);
@@ -236,21 +205,12 @@ export function useVirtualMemoList(
   }, [container, isVirtualized, scope]);
 
   const getRowRef = useCallback((rowId: string) => {
-    let callback = refCallbacksRef.current.get(rowId);
-    if (!callback) {
-      callback = (element) => {
-        const previous = elementsRef.current.get(rowId);
-        if (previous && previous !== element) observerRef.current?.unobserve(previous);
-        if (!element) {
-          elementsRef.current.delete(rowId);
-          return;
-        }
-        elementsRef.current.set(rowId, element);
-        observerRef.current?.observe(element);
-      };
-      refCallbacksRef.current.set(rowId, callback);
-    }
-    return callback;
+    return getOrCreateVirtualRefCallback(
+      rowId,
+      refCallbacksRef.current,
+      elementsRef.current,
+      observerRef,
+    );
   }, []);
 
   const rowStyle = useCallback(
@@ -272,12 +232,12 @@ export function useVirtualMemoList(
   );
 
   const startIndex = isVirtualized
-    ? indexAtOffset(offsets, Math.max(0, viewport.top - OVERSCAN_PX))
+    ? indexAtVirtualOffset(offsets, Math.max(0, viewport.top - OVERSCAN_PX))
     : 0;
   const endIndex = isVirtualized
     ? Math.min(
         rows.length,
-        indexAtOffset(offsets, viewport.top + viewport.height + OVERSCAN_PX) + 1,
+        indexAtVirtualOffset(offsets, viewport.top + viewport.height + OVERSCAN_PX) + 1,
       )
     : rows.length;
   const visibleRows = useMemo(() => {

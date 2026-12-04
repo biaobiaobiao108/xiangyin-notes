@@ -17,7 +17,7 @@ import {
   positionCardMasonryLanes,
   type MeasuredCardHeight,
 } from "./card-masonry";
-import { getOrCreateVirtualRefCallback } from "./virtual-note-list-layout";
+import { getOrCreateVirtualRefCallback } from "../core/virtual-list";
 import {
   CARD_OVERSCAN_PX,
   captureCardScrollAnchor,

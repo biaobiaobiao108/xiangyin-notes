@@ -4,7 +4,7 @@ import {
   type CardMasonryPlacement,
   type MeasuredCardHeight,
 } from "./card-masonry";
-import { readResizedElementHeight } from "./virtual-note-list-layout";
+import { readResizedElementHeight } from "../core/virtual-list";
 
 export const CARD_OVERSCAN_PX = 900;
 const TAB_STOP_SELECTOR =

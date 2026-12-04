@@ -1,3 +1,8 @@
+import {
+  getOrCreateVirtualRefCallback,
+  observeVirtualViewport,
+  readResizedElementHeight,
+} from "../../core/virtual-list";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { KanbanCard } from "../../../shared/types";
 
@@ -75,21 +80,12 @@ export function useVirtualKanbanColumn(
   );
 
   const getCardRef = useCallback((noteId: string) => {
-    let callback = refCallbacksRef.current.get(noteId);
-    if (!callback) {
-      callback = (element) => {
-        const previous = elementsRef.current.get(noteId);
-        if (previous && previous !== element) observerRef.current?.unobserve(previous);
-        if (!element) {
-          elementsRef.current.delete(noteId);
-          return;
-        }
-        elementsRef.current.set(noteId, element);
-        observerRef.current?.observe(element);
-      };
-      refCallbacksRef.current.set(noteId, callback);
-    }
-    return callback;
+    return getOrCreateVirtualRefCallback(
+      noteId,
+      refCallbacksRef.current,
+      elementsRef.current,
+      observerRef,
+    );
   }, []);
 
   useLayoutEffect(() => {
@@ -109,32 +105,13 @@ export function useVirtualKanbanColumn(
     const element = scrollRef.current;
     if (!element || !isVirtualized) return;
 
-    let frame = 0;
     const update = () => {
       setViewport((current) => {
         const next = { top: element.scrollTop, height: element.clientHeight || 800 };
         return current.top === next.top && current.height === next.height ? current : next;
       });
     };
-    const onScroll = () => {
-      if (frame) return;
-      frame = requestAnimationFrame(() => {
-        frame = 0;
-        update();
-      });
-    };
-    const resizeObserver =
-      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
-    resizeObserver?.observe(element);
-    element.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("resize", update, { passive: true });
-    update();
-    return () => {
-      if (frame) cancelAnimationFrame(frame);
-      resizeObserver?.disconnect();
-      element.removeEventListener("scroll", onScroll);
-      window.removeEventListener("resize", update);
-    };
+    return observeVirtualViewport(element, update, update);
   }, [isVirtualized, scrollRef]);
 
   useLayoutEffect(() => {
@@ -145,14 +122,7 @@ export function useVirtualKanbanColumn(
         const element = entry.target as HTMLElement;
         const noteId = element.dataset.kanbanNoteId;
         if (!noteId) continue;
-        const borderBox = entry.borderBoxSize as unknown as
-          ResizeObserverSize | readonly ResizeObserverSize[] | undefined;
-        const measuredHeight = borderBox
-          ? "blockSize" in borderBox
-            ? borderBox.blockSize
-            : borderBox[0]?.blockSize
-          : undefined;
-        const nextHeight = measuredHeight ?? element.getBoundingClientRect().height;
+        const nextHeight = readResizedElementHeight(entry, element);
         if (!Number.isFinite(nextHeight) || nextHeight <= 0) continue;
         const previousHeight = heightsRef.current.get(noteId) ?? ESTIMATED_CARD_HEIGHT;
         if (Math.abs(previousHeight - nextHeight) < 0.5) continue;

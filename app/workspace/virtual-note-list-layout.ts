@@ -1,3 +1,8 @@
+import {
+  indexAtVirtualOffset,
+  observeVirtualViewport,
+  readResizedElementHeight,
+} from "../core/virtual-list";
 import type { CSSProperties } from "react";
 import type { NoteSummary } from "../../shared/types";
 import type { NoteGroup } from "./helpers";
@@ -49,29 +54,6 @@ export function offsetsForRows(rows: readonly VirtualNoteListRow[], heights: Map
         : (heights.get(row.id) ?? estimatedNoteRowHeight(row)));
   }
   return baseOffsets;
-}
-
-export function indexAtNoteOffset(offsets: readonly number[], offset: number) {
-  const count = offsets.length - 1;
-  let low = 0;
-  let high = count;
-  while (low < high) {
-    const middle = (low + high) >>> 1;
-    if (offsets[middle + 1]! <= offset) low = middle + 1;
-    else high = middle;
-  }
-  return Math.min(low, count);
-}
-
-export function readResizedElementHeight(entry: ResizeObserverEntry, element: HTMLElement) {
-  const borderBox = entry.borderBoxSize as unknown as
-    ResizeObserverSize | readonly ResizeObserverSize[] | undefined;
-  const measuredHeight = borderBox
-    ? "blockSize" in borderBox
-      ? borderBox.blockSize
-      : borderBox[0]?.blockSize
-    : undefined;
-  return measuredHeight ?? element.getBoundingClientRect().height;
 }
 
 export function resolveNoteTabFocusStep(options: {
@@ -131,7 +113,6 @@ export function observeNoteListContainer(options: {
   onStickyHeaderHeight: (height: number) => void;
 }) {
   const { container, contentInsetRef, onViewport, onStickyHeaderHeight } = options;
-  let scrollFrame = 0;
   let viewportHeight = container.clientHeight || 800;
   const updateViewport = () => {
     onViewport({
@@ -148,27 +129,8 @@ export function observeNoteListContainer(options: {
     viewportHeight = container.clientHeight || viewportHeight;
     updateViewport();
   };
-  const onScroll = () => {
-    if (scrollFrame) return;
-    scrollFrame = requestAnimationFrame(() => {
-      scrollFrame = 0;
-      updateViewport();
-    });
-  };
-  const resizeObserver =
-    typeof ResizeObserver === "undefined" ? null : new ResizeObserver(updateGeometry);
-  resizeObserver?.observe(container);
   const header = container.querySelector<HTMLElement>(".note-list-group-header.is-virtual-sticky");
-  if (header) resizeObserver?.observe(header);
-  container.addEventListener("scroll", onScroll, { passive: true });
-  window.addEventListener("resize", updateGeometry, { passive: true });
-  updateGeometry();
-  return () => {
-    if (scrollFrame) cancelAnimationFrame(scrollFrame);
-    container.removeEventListener("scroll", onScroll);
-    window.removeEventListener("resize", updateGeometry);
-    resizeObserver?.disconnect();
-  };
+  return observeVirtualViewport(container, updateViewport, updateGeometry, header);
 }
 
 export function createNoteRowsResizeObserver(options: {
@@ -183,7 +145,7 @@ export function createNoteRowsResizeObserver(options: {
   const { container, contentInsetRef, offsetsRef, indexByIdRef, rowsRef, heightsRef, onMeasured } =
     options;
   return new ResizeObserver((entries) => {
-    const anchorIndex = indexAtNoteOffset(
+    const anchorIndex = indexAtVirtualOffset(
       offsetsRef.current,
       Math.max(0, container.scrollTop - contentInsetRef.current),
     );
@@ -272,34 +234,6 @@ export function pruneRetainedVirtualRows(
   }
 }
 
-export function getOrCreateVirtualRefCallback<T extends HTMLElement>(
-  id: string,
-  callbacks: Map<string, (element: T | null) => void>,
-  elements: Map<string, T>,
-  observerRef: { current: ResizeObserver | null },
-  deleteCallbackOnUnmount = false,
-) {
-  let callback = callbacks.get(id);
-  if (!callback) {
-    callback = (element) => {
-      const previous = elements.get(id);
-      if (element) {
-        if (previous && previous !== element) observerRef.current?.unobserve(previous);
-        if (previous !== element) {
-          elements.set(id, element);
-          observerRef.current?.observe(element);
-        }
-      } else if (previous) {
-        observerRef.current?.unobserve(previous);
-        elements.delete(id);
-        if (deleteCallbackOnUnmount) callbacks.delete(id);
-      }
-    };
-    callbacks.set(id, callback);
-  }
-  return callback;
-}
-
 export function computeNoteRowScrollTarget(options: {
   index: number;
   offsets: readonly number[];
@@ -328,15 +262,15 @@ export function computeVirtualNoteWindowIndices(options: {
   const { offsets, viewportTop, viewportHeight, stickyHeaderHeight, rowCount, isVirtualized } =
     options;
   const startIndex = isVirtualized
-    ? indexAtNoteOffset(offsets, Math.max(0, viewportTop - VIRTUAL_NOTE_OVERSCAN_PX))
+    ? indexAtVirtualOffset(offsets, Math.max(0, viewportTop - VIRTUAL_NOTE_OVERSCAN_PX))
     : 0;
   const topVisibleIndex = rowCount
-    ? Math.min(indexAtNoteOffset(offsets, viewportTop - stickyHeaderHeight), rowCount - 1)
+    ? Math.min(indexAtVirtualOffset(offsets, viewportTop - stickyHeaderHeight), rowCount - 1)
     : -1;
   const endIndex = isVirtualized
     ? Math.min(
         rowCount,
-        indexAtNoteOffset(offsets, viewportTop + viewportHeight + VIRTUAL_NOTE_OVERSCAN_PX) + 1,
+        indexAtVirtualOffset(offsets, viewportTop + viewportHeight + VIRTUAL_NOTE_OVERSCAN_PX) + 1,
       )
     : rowCount;
   return { startIndex, topVisibleIndex, endIndex };

@@ -1,3 +1,4 @@
+import { getOrCreateVirtualRefCallback } from "../core/virtual-list";
 import {
   useCallback,
   useLayoutEffect,
@@ -17,7 +18,6 @@ import {
   computeVirtualNoteWindowIndices,
   createNoteRowsResizeObserver,
   getCachedVirtualRowStyle,
-  getOrCreateVirtualRefCallback,
   observeNoteListContainer,
   offsetsForRows,
   pruneRetainedVirtualRows,
