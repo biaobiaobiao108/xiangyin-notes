@@ -95,7 +95,7 @@ function assertBatchNoteStates(
 }
 
 function batchConflictResponse(error: BatchNoteConflictError) {
-  // AGENTS.md requires every version conflict to surface as 409 VERSION_CONFLICT.
+  // Keep version conflicts on the shared 409 VERSION_CONFLICT contract.
   return json(
     {
       error: {
