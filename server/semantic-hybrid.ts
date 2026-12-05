@@ -91,7 +91,13 @@ export async function rerankPassages(
   if (!address || !documents.length) return;
   const protocol = env.XIANGYING_RERANK_PROTOCOL?.trim() || "tei";
   if (protocol !== "tei" && protocol !== "jina") return;
-  const timeout = AbortSignal.timeout(750);
+  const deadline = z.coerce
+    .number()
+    .int()
+    .min(100)
+    .max(3000)
+    .safeParse(env.XIANGYING_RERANK_TIMEOUT_MS?.trim() || "750");
+  const timeout = AbortSignal.timeout(deadline.success ? deadline.data : 750);
   try {
     const url = new URL(address);
     if (

@@ -1103,6 +1103,7 @@ test("semantic evidence shortlists use the final best score instead of scan orde
 test("structured search builds beside the live index and reranks actual source passages", async () => {
   const seen: string[][] = [];
   let failRerank = false;
+  let rerankDelay = 0;
   let onRerank = () => {};
   const provider = Bun.serve({
     hostname: "127.0.0.1",
@@ -1112,6 +1113,7 @@ test("structured search builds beside the live index and reranks actual source p
         const { texts: documents } = (await request.json()) as { texts: string[] };
         seen.push(documents);
         onRerank();
+        if (rerankDelay) await Bun.sleep(rerankDelay);
         if (failRerank) return new Response(null, { status: 503 });
         return Response.json(
           documents
@@ -1218,6 +1220,13 @@ test("structured search builds beside the live index and reranks actual source p
     });
     expect(fallback.notes?.every((note) => !note.semanticSnippet)).toBe(true);
     failRerank = false;
+    rerankDelay = 200;
+    expect(
+      await semanticSearch(database, { ...env, XIANGYING_RERANK_TIMEOUT_MS: "100" }, "u", {
+        query,
+      }),
+    ).toMatchObject({ reranked: false, incomplete: false });
+    rerankDelay = 0;
     database.query("UPDATE notes SET title = ? WHERE id = ?").run("更新后的内部手册", privateGuide);
     expect(
       database.query("SELECT 1 FROM semantic_structured_jobs WHERE note_id = ?").get(privateLink),

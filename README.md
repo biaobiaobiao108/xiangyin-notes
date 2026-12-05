@@ -151,7 +151,7 @@ docker logs -f xiangying-notes
 
 网页与 MCP 共用混合排序。段落、列表项、表格行和代码块带小节上下文独立索引。向量与 SQLite 全文各最多召回 48 个片段，提交最多 24 个片段重排，每篇最多 3 个。笔记按其中排名最高的段落排序。混合模式的 `total` 是向量达标和全文候选的去重笔记数，`semanticScore` 仍是向量相似度。达到重排门槛时返回原文摘要 `semanticSnippet`、小节和主要锚点 `semanticEvidence`，以及可选的补充引文与锚点 `semanticRelatedEvidence`。点击搜索结果走主要锚点，点击编辑器上方的引文可跳至各自位置。未达到门槛或重排不可用时保留结果及可确认的小节路径。混合响应中的 `reranked` 表示该次查询是否成功重排。
 
-重排端点接收本次查询与候选片段，超时 750 毫秒。推荐在受信任的服务部署 `BAAI/bge-reranker-v2-m3`。以 Hugging Face Text Embeddings Inference 为例，填写完整的 `XIANGYING_RERANK_URL`（如 `https://rank.example.com/rerank`），默认协议 `tei`。使用 Jina 兼容接口时设为 `XIANGYING_RERANK_PROTOCOL=jina` 并填写 `XIANGYING_RERANK_MODEL`。可用 `XIANGYING_RERANK_API_KEY` 发送 Bearer 凭证。远程需 HTTPS，环回地址可用 HTTP。重排门槛 `XIANGYING_RERANK_MIN_SCORE` 默认 0.5，应按所用模型的标注评测校准。[TEI 重排接口](https://huggingface.co/docs/text-embeddings-inference/en/quick_tour#re-rankers)
+重排端点接收本次查询与候选片段，默认超时 750 毫秒，可用 `XIANGYING_RERANK_TIMEOUT_MS` 在 100–3000 毫秒内调整。推荐在受信任的服务部署 `BAAI/bge-reranker-v2-m3`。以 Hugging Face Text Embeddings Inference 为例，填写完整的 `XIANGYING_RERANK_URL`（如 `https://rank.example.com/rerank`），默认协议 `tei`。使用 Jina 兼容接口时设为 `XIANGYING_RERANK_PROTOCOL=jina` 并填写 `XIANGYING_RERANK_MODEL`。可用 `XIANGYING_RERANK_API_KEY` 发送 Bearer 凭证。远程需 HTTPS，环回地址可用 HTTP。重排门槛 `XIANGYING_RERANK_MIN_SCORE` 默认 0.5，应按所用模型的标注评测校准。[TEI 重排接口](https://huggingface.co/docs/text-embeddings-inference/en/quick_tour#re-rankers)
 
 评测命令 `bun run bench:semantic tests/fixtures/semantic-benchmark.json holdout` 在内存数据库上比较两代索引，统计 Recall@10、首条结果、引文与锚点准确率、无答案查询的错误摘录率、p95 以及索引时间和向量字节数。样本按原文隔离为 `tune` 和 `holdout`，可传 `both` 依次评测。命令将标注指定的 Markdown 和查询发送到当前环境配置的服务，只有配置目标重排端点才能评估完整链路。
 
