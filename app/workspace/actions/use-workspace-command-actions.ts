@@ -158,6 +158,7 @@ export function useWorkspaceCommandActions(
     deferredQuery,
     searchMode: collection.searchMode,
     resultSearchTokenRef: searchState.resultSearchTokenRef,
+    notesRef: collection.notesRef,
   });
 
   return { navigation, commands, searchActions };

@@ -38,6 +38,8 @@ import { useEditorAnnotations } from "./editor/annotation-overlay";
 import { useScrollEdges } from "./ui/use-scroll-edges";
 import { AutoReadingHUD } from "./editor/auto-reading-hud";
 import { useEditorSearch } from "./editor/use-editor-search";
+import { findSemanticNavigationMatch } from "./editor/semantic-navigation";
+import { findEditorReplaceMatches, searchHighlightPluginKey } from "./editor-search";
 import { useEditorImageUpload } from "./editor/use-editor-image-upload";
 import { useEditorNoteLifecycle } from "./editor/use-editor-note-lifecycle";
 import { useNoteEditorInstance } from "./editor/use-note-editor-instance";
@@ -50,6 +52,7 @@ export function NoteEditor({
   contentMarkdown = note.contentMarkdown,
   searchQuery = "",
   searchNavigationToken = 0,
+  semanticNavigation = null,
   replaceRequest = null,
   onReplaceRequestHandled,
   taskNavigation = null,
@@ -110,6 +113,12 @@ export function NoteEditor({
   contentMarkdown?: string;
   searchQuery?: string;
   searchNavigationToken?: number;
+  semanticNavigation?: {
+    snippet: string;
+    position?: number;
+    version: number;
+    token: number;
+  } | null;
   replaceRequest?: { noteId: string; token: number; query: string } | null;
   onReplaceRequestHandled?: (token: number) => void;
   taskNavigation?: { noteId: string; ordinal: number; text: string; token: number } | null;
@@ -336,6 +345,7 @@ export function NoteEditor({
     title: note.title,
     searchQuery,
     searchNavigationToken,
+    semanticNavigationActive: Boolean(semanticNavigation),
     reloadToken,
     replaceRequest,
     onReplaceRequestHandled,
@@ -474,6 +484,78 @@ export function NoteEditor({
       if (frame !== null) cancelAnimationFrame(frame);
     };
   }, [alignTypewriterRef, editor, editorScrollRef, typewriterMode]);
+
+  const semanticSnippet = semanticNavigation?.snippet;
+  const semanticPosition = semanticNavigation?.position;
+  const semanticVersion = semanticNavigation?.version;
+  const semanticToken = semanticNavigation?.token;
+  useEffect(() => {
+    if (!editor || isLoading || !semanticSnippet || semanticVersion !== note.version) return;
+    const container = editorScrollRef.current;
+    if (!container) return;
+    let frame: number | null = null;
+    const navigate = () => {
+      if (editor.isDestroyed) return;
+      const match = findSemanticNavigationMatch(
+        editor.state.doc,
+        semanticSnippet,
+        semanticPosition,
+      );
+      if (!match) return;
+      editor.view.dispatch(
+        editor.state.tr.setMeta(searchHighlightPluginKey, {
+          type: "query",
+          query: match.query,
+          literal: true,
+          activeIndex: findEditorReplaceMatches(editor.state.doc, match.query).findIndex(
+            (item) => item.from === match.from,
+          ),
+        }),
+      );
+      beginExternalScroll();
+      if (frame !== null) cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        frame = null;
+        if (editor.isDestroyed) return;
+        startScrollIntent({
+          container,
+          content: documentRef.current,
+          resolveTop: () => {
+            if (editor.isDestroyed || match.from > editor.state.doc.content.size) return null;
+            const coordinates = editor.view.coordsAtPos(match.from);
+            return (
+              container.scrollTop +
+              coordinates.top -
+              container.getBoundingClientRect().top -
+              container.clientHeight / 3
+            );
+          },
+        });
+      });
+    };
+    editor.on("mount", navigate);
+    navigate();
+    return () => {
+      editor.off("mount", navigate);
+      if (frame !== null) cancelAnimationFrame(frame);
+      cancelScrollIntent(container);
+      if (container.isConnected && !editor.isDestroyed)
+        editor.view.dispatch(
+          editor.state.tr.setMeta(searchHighlightPluginKey, { type: "query", query: "" }),
+        );
+    };
+  }, [
+    editor,
+    isLoading,
+    note.id,
+    note.version,
+    reloadToken,
+    semanticSnippet,
+    semanticPosition,
+    semanticVersion,
+    semanticToken,
+    beginExternalScroll,
+  ]);
 
   const scrollToOutlineItem = useEditorOutlineNavigation({
     editor,

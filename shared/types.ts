@@ -45,6 +45,7 @@ export type NoteSummary = {
   match?: { field: string; snippet?: string };
   semanticScore?: number;
   semanticSnippet?: string;
+  semanticPosition?: number;
   createdAt: number;
   updatedAt: number;
 };

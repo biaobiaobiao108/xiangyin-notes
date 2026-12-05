@@ -24,6 +24,7 @@ type WorkspaceEditorPaneProps = {
   replaceRequest: { noteId: string; token: number; query: string } | null;
   onReplaceRequestHandled: (token: number) => void;
   searchNavigationToken: number;
+  semanticNavigation: { snippet: string; position?: number; version: number; token: number } | null;
   taskNavigation: { noteId: string; ordinal: number; text: string; token: number } | null;
   onTaskNavigationMissing: () => void;
   onClearSearch?: () => void;
@@ -108,7 +109,14 @@ export type WorkspaceEditorAreaProps = {
   handleCreateAndLinkNote: (title: string) => Promise<{ id: string; title: string } | null>;
   selectNote: (id: string | null) => void;
   openInSplit: (id: string) => void;
-  resultSearch: { id: string; query: string; token: number } | null;
+  resultSearch: {
+    id: string;
+    query: string;
+    token: number;
+    semanticSnippet?: string;
+    semanticPosition?: number;
+    version?: number;
+  } | null;
   inNoteSearchQuery: string;
   replaceRequest: { noteId: string; token: number; query: string } | null;
   handleReplaceRequestHandled: (token: number) => void;
@@ -293,6 +301,18 @@ export const WorkspaceEditorArea = memo(function WorkspaceEditorArea({
         replaceRequest={replaceRequest?.noteId === renderedNote.id ? replaceRequest : null}
         onReplaceRequestHandled={handleReplaceRequestHandled}
         searchNavigationToken={resultSearch?.id === renderedNote.id ? resultSearch.token : 0}
+        semanticNavigation={
+          resultSearch?.id === renderedNote.id &&
+          resultSearch.semanticSnippet &&
+          resultSearch.version !== undefined
+            ? {
+                snippet: resultSearch.semanticSnippet,
+                position: resultSearch.semanticPosition,
+                version: resultSearch.version,
+                token: resultSearch.token,
+              }
+            : null
+        }
         taskNavigation={taskNavigation?.noteId === renderedNote.id ? taskNavigation : null}
         onTaskNavigationMissing={handleTaskNavigationMissing}
         onClearSearch={
@@ -411,6 +431,18 @@ export const WorkspaceEditorArea = memo(function WorkspaceEditorArea({
                 onReplaceRequestHandled={handleReplaceRequestHandled}
                 searchNavigationToken={
                   resultSearch?.id === splitRenderedNote.id ? resultSearch.token : 0
+                }
+                semanticNavigation={
+                  resultSearch?.id === splitRenderedNote.id &&
+                  resultSearch.semanticSnippet &&
+                  resultSearch.version !== undefined
+                    ? {
+                        snippet: resultSearch.semanticSnippet,
+                        position: resultSearch.semanticPosition,
+                        version: resultSearch.version,
+                        token: resultSearch.token,
+                      }
+                    : null
                 }
                 taskNavigation={
                   taskNavigation?.noteId === splitRenderedNote.id ? taskNavigation : null

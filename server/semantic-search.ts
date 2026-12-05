@@ -399,10 +399,10 @@ export async function semanticSearch(
   }
   const rows = database
     .query<
-      { id: string; embedding: Uint8Array; text: string },
+      { id: string; embedding: Uint8Array; text: string; ordinal: number },
       [string, string, string, string, string, string]
     >(
-      `SELECT n.id, c.embedding, c.text FROM notes n JOIN semantic_note_index i ON i.note_id = n.id AND i.version = n.version AND i.config_hash = ? JOIN semantic_note_chunks c ON c.note_id = n.id JOIN notebooks b ON b.id = n.notebook_id WHERE n.user_id = ? AND n.deleted_at IS NULL AND (? = '' OR n.notebook_id = ?) AND (? != 'favorites' OR n.is_favorite = 1) AND (? != 'inbox' OR b.is_system = 1)`,
+      `SELECT n.id, c.embedding, c.text, c.ordinal FROM notes n JOIN semantic_note_index i ON i.note_id = n.id AND i.version = n.version AND i.config_hash = ? JOIN semantic_note_chunks c ON c.note_id = n.id JOIN notebooks b ON b.id = n.notebook_id WHERE n.user_id = ? AND n.deleted_at IS NULL AND (? = '' OR n.notebook_id = ?) AND (? != 'favorites' OR n.is_favorite = 1) AND (? != 'inbox' OR b.is_system = 1)`,
     )
     .iterate(
       config.hash,
@@ -412,7 +412,7 @@ export async function semanticSearch(
       input.view ?? "all",
       input.view ?? "all",
     );
-  const scores = new Map<string, { score: number; text: string }>();
+  const scores = new Map<string, { score: number; text: string; ordinal: number }>();
   for (const row of rows) {
     if (row.embedding.byteLength !== vector.byteLength)
       return {
@@ -432,13 +432,16 @@ export async function semanticSearch(
     if (!Number.isFinite(score))
       return { error: { code: "SEMANTIC_INDEX_INVALID", message: "语义索引数据无效" } };
     if (!scores.has(row.id) || score > scores.get(row.id)!.score)
-      scores.set(row.id, { score, text: row.text });
+      scores.set(row.id, { score, text: row.text, ordinal: row.ordinal });
   }
   const ranked = [...scores]
     .sort((a, b) => b[1].score - a[1].score || a[0].localeCompare(b[0]))
     .slice(0, Math.max(1, Math.min(input.limit ?? 100, 100)));
   const read = database.query<NoteRow & { tags_json: string }, [string, string]>(
     `SELECT ${NOTE_LIST_SELECT} FROM ${NOTE_FROM} WHERE n.id = ? AND n.user_id = ? AND n.deleted_at IS NULL`,
+  );
+  const readLastOrdinal = database.query<{ ordinal: number }, [string]>(
+    "SELECT ordinal FROM semantic_note_chunks WHERE note_id = ? ORDER BY ordinal DESC LIMIT 1",
   );
   const notes = ranked.flatMap(([id, match]) => {
     const row = read.get(id, userId);
@@ -447,9 +450,10 @@ export async function semanticSearch(
           {
             ...toNote(row, parseIndexedTags(row.tags_json)),
             semanticScore: match.score,
+            semanticPosition: match.ordinal / ((readLastOrdinal.get(id)?.ordinal ?? 0) + 1),
             semanticSnippet: match.text.slice(
-              (config.documentPrefix + row.title + "\n").length,
-              (config.documentPrefix + row.title + "\n").length + 180,
+              (config.documentPrefix + (row.title.trim() || "未命名笔记") + "\n").length,
+              (config.documentPrefix + (row.title.trim() || "未命名笔记") + "\n").length + 180,
             ),
           },
         ]

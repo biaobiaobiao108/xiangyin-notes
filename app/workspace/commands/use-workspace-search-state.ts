@@ -1,7 +1,14 @@
 import { useRef } from "react";
 import { useWorkspaceUISlice } from "../workspace-ui-store";
 
-export type WorkspaceResultSearch = { id: string; query: string; token: number } | null;
+export type WorkspaceResultSearch = {
+  id: string;
+  query: string;
+  token: number;
+  semanticSnippet?: string;
+  semanticPosition?: number;
+  version?: number;
+} | null;
 
 export function useWorkspaceSearchState() {
   const searchRef = useRef<HTMLInputElement>(null);

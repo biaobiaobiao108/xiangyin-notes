@@ -1,9 +1,16 @@
 import { useCallback, type Dispatch, type SetStateAction } from "react";
-import type { Note } from "../../../shared/types";
+import type { Note, NoteSummary } from "../../../shared/types";
 import { parseTagQuery } from "../../../shared/tags";
 import type { useMobileNavigation } from "../use-mobile-navigation";
 type Setter<T> = Dispatch<SetStateAction<T>>;
-type Result = { id: string; query: string; token: number } | null;
+type Result = {
+  id: string;
+  query: string;
+  token: number;
+  semanticSnippet?: string;
+  semanticPosition?: number;
+  version?: number;
+} | null;
 export function useWorkspaceSearch({
   setCommandOpen,
   setCommandInitialQuery,
@@ -18,6 +25,7 @@ export function useWorkspaceSearch({
   deferredQuery,
   searchMode,
   resultSearchTokenRef,
+  notesRef,
 }: {
   setCommandOpen: Setter<boolean>;
   setCommandInitialQuery: Setter<string>;
@@ -32,6 +40,7 @@ export function useWorkspaceSearch({
   deferredQuery: string;
   searchMode: "keyword" | "semantic";
   resultSearchTokenRef: { current: number };
+  notesRef: { current: NoteSummary[] };
 }) {
   const closeCommandMenu = useCallback(() => {
     setCommandOpen(false);
@@ -80,13 +89,30 @@ export function useWorkspaceSearch({
     (id: string) => {
       const term = deferredQuery.trim();
       setInNoteSearchQuery("");
+      const note = notesRef.current.find((item) => item.id === id);
       setResultSearch(
-        term && searchMode !== "semantic" && !parseTagQuery(term)
-          ? { id, query: term, token: ++resultSearchTokenRef.current }
-          : null,
+        term && searchMode === "semantic" && note?.semanticSnippet
+          ? {
+              id,
+              query: "",
+              semanticSnippet: note.semanticSnippet,
+              semanticPosition: note.semanticPosition,
+              version: note.version,
+              token: ++resultSearchTokenRef.current,
+            }
+          : term && searchMode !== "semantic" && !parseTagQuery(term)
+            ? { id, query: term, token: ++resultSearchTokenRef.current }
+            : null,
       );
     },
-    [deferredQuery, searchMode, resultSearchTokenRef, setInNoteSearchQuery, setResultSearch],
+    [
+      deferredQuery,
+      searchMode,
+      notesRef,
+      resultSearchTokenRef,
+      setInNoteSearchQuery,
+      setResultSearch,
+    ],
   );
   return {
     closeCommandMenu,

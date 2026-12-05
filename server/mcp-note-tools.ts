@@ -35,14 +35,36 @@ export function registerMcpNoteTools(
     {
       title: "语义搜索笔记",
       description:
-        "按语义搜索非回收站笔记；查询会发送至配置的远程嵌入服务，索引未完成时结果不完整。",
+        "用自然语言描述主题，按语义相似度搜索笔记；查询发送至远程嵌入服务。按相似度排序，返回 semanticScore、semanticSnippet 及 incomplete、pending；total 为返回条数，不支持分页。索引未完成时结果不完整，不含回收站和随记。",
       inputSchema: z
         .object({
-          query: z.string().trim().min(1).max(80),
-          notebookId: z.string().min(1).max(200).optional(),
-          notebookName: z.string().trim().min(1).max(40).optional(),
-          view: z.enum(["all", "inbox", "favorites"]).optional(),
-          limit: z.number().int().min(1).max(100).optional(),
+          query: z
+            .string()
+            .trim()
+            .min(1)
+            .max(80)
+            .describe("描述要查找的主题或含义，最多 80 个字符"),
+          notebookId: z
+            .string()
+            .min(1)
+            .max(200)
+            .optional()
+            .describe("仅搜索指定笔记本；同时提供名称时优先使用 ID"),
+          notebookName: z
+            .string()
+            .trim()
+            .min(1)
+            .max(40)
+            .optional()
+            .describe("仅搜索指定名称的笔记本"),
+          view: z.enum(["all", "inbox", "favorites"]).optional().describe("搜索范围，默认 all"),
+          limit: z
+            .number()
+            .int()
+            .min(1)
+            .max(100)
+            .optional()
+            .describe("最多返回的笔记数，默认 100，最大 100"),
         })
         .strict(),
     },

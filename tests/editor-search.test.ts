@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Editor } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
+import { findSemanticNavigationMatch } from "../app/editor/semantic-navigation";
 import { createMarkdownExtension } from "../app/editor/markdown-config";
 import { Schema } from "@tiptap/pm/model";
 import { history } from "@tiptap/pm/history";
@@ -17,6 +18,71 @@ import {
 } from "../app/editor-search";
 
 describe("editor search", () => {
+  test("locates semantic snippets across formatted text and block boundaries", () => {
+    const editor = new Editor({
+      element: null,
+      extensions: [StarterKit],
+      content: {
+        type: "doc",
+        content: [
+          { type: "paragraph", content: [{ type: "text", text: "前面的内容" }] },
+          {
+            type: "paragraph",
+            content: [
+              { type: "text", text: "这里是" },
+              { type: "text", text: "需要定位的语义片段测试文字", marks: [{ type: "bold" }] },
+            ],
+          },
+        ],
+      },
+    });
+    try {
+      const match = findSemanticNavigationMatch(
+        editor.state.doc,
+        "前面的内容 这里是需要定位的语义片段测试文字",
+      );
+      expect(match).not.toBeNull();
+      expect(editor.state.doc.textBetween(match!.from, match!.to)).toBe(match!.query);
+      expect(findSemanticNavigationMatch(editor.state.doc, "完全不存在的片段内容")).toBeNull();
+    } finally {
+      editor.destroy();
+    }
+  });
+
+  test("prefers a distinctive passage over repeated text in a semantic snippet", () => {
+    const editor = new Editor({
+      element: null,
+      extensions: [StarterKit],
+      content: {
+        type: "doc",
+        content: [
+          {
+            type: "paragraph",
+            content: [{ type: "text", text: "重复填充内容重复填充内容重复填充内容" }],
+          },
+          {
+            type: "paragraph",
+            content: [{ type: "text", text: "重复填充内容重复填充内容重复填充内容" }],
+          },
+          {
+            type: "paragraph",
+            content: [{ type: "text", text: "这里才是需要寻找的独特语义命中段落" }],
+          },
+        ],
+      },
+    });
+    try {
+      const match = findSemanticNavigationMatch(
+        editor.state.doc,
+        "重复填充内容重复填充内容重复填充内容 这里才是需要寻找的独特语义命中段落",
+        0.6,
+      );
+      expect(match?.query).toContain("语义命中");
+    } finally {
+      editor.destroy();
+    }
+  });
+
   test("querying, switching and clearing real editor highlights do not emit edits", () => {
     let updates = 0;
     const editor = new Editor({

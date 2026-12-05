@@ -10,6 +10,7 @@ import {
   MCP_RATE_LIMIT_MAX_REQUESTS,
 } from "../server/mcp-transport";
 import { createNote } from "../server/routes/notes";
+import { indexOneSemanticNote, semanticConfig } from "../server/semantic-search";
 import { NOTE_BODY_MAX_BYTES } from "../server/core";
 import { REALTIME_CLIENT_ID_HEADER, RealtimeHub } from "../server/realtime";
 
@@ -1796,6 +1797,73 @@ describe("remote MCP endpoint", () => {
     expect(validOrigin.response.status).toBe(200);
   });
 
+  test("semantic MCP search reports an unconfigured embedding service", async () => {
+    const result = toolData((await callTool("semantic_search_notes", { query: "水果" })).body!);
+    expect(result.error.code).toBe("SEMANTIC_NOT_CONFIGURED");
+  });
+
+  test("semantic search returns indexed results, progress and provider errors through MCP", async () => {
+    let unavailable = false;
+    const embedding = Bun.serve({
+      port: 0,
+      fetch: () =>
+        unavailable
+          ? new Response(null, { status: 503 })
+          : Response.json({ data: [{ index: 0, embedding: [1, 0] }] }),
+    });
+    const environment = {
+      ...credentials,
+      XIANGYING_MCP_TOKEN: token,
+      XIANGYING_EMBEDDING_URL: String(embedding.url),
+      XIANGYING_EMBEDDING_MODEL: "test",
+    };
+    try {
+      const first = toolData(
+        (
+          await callTool(
+            "save_note",
+            { title: "语义笔记", contentMarkdown: "苹果和水果" },
+            1,
+            environment,
+          )
+        ).body!,
+      ).note;
+      await callTool("save_note", { title: "另一篇", contentMarkdown: "其他内容" }, 2, environment);
+      const config = semanticConfig(environment)!;
+      await indexOneSemanticNote(database, config);
+      let result = toolData(
+        (await callTool("semantic_search_notes", { query: "水果", limit: 1 }, 3, environment))
+          .body!,
+      );
+      expect(result.incomplete).toBe(true);
+      expect(result.pending).toBeGreaterThan(0);
+      while (await indexOneSemanticNote(database, config)) {}
+      result = toolData(
+        (
+          await callTool(
+            "semantic_search_notes",
+            { query: "水果", notebookName: first.notebookName, limit: 1 },
+            4,
+            environment,
+          )
+        ).body!,
+      );
+      expect(result.notes).toHaveLength(1);
+      expect(result.notes[0].semanticScore).toBeNumber();
+      expect(result.notes[0].semanticPosition).toBeNumber();
+      expect(result.notes[0].semanticSnippet).toBeString();
+      expect(result.incomplete).toBe(false);
+      expect(result.pending).toBe(0);
+      unavailable = true;
+      const failed = toolData(
+        (await callTool("semantic_search_notes", { query: "水果" }, 5, environment)).body!,
+      );
+      expect(failed.error.code).toBe("SEMANTIC_PROVIDER_ERROR");
+    } finally {
+      await embedding.stop(true);
+    }
+  });
+
   test("provides server-level usage instructions during discovery", async () => {
     const discovered = await callMcp(modernMcpRequest("server/discover", 1), {
       ...credentials,
@@ -1810,6 +1878,7 @@ describe("remote MCP endpoint", () => {
     expect(instructions).toMatch(
       /Pele.+Mermaid.+全部内置图表类型.+优先使用.+`mermaid`.+围栏代码块/,
     );
+    expect(instructions).toMatch(/semantic_search_notes.+incomplete.+pending/);
     expect(instructions).toMatch(/structuredContent.+ok.+error\.code/);
     expect(instructions).toMatch(/note\.version.+expectedVersion.+expectedUpdatedAt.+先重读/);
   });
@@ -1819,8 +1888,13 @@ describe("remote MCP endpoint", () => {
     const listed = await callMcp(modernMcpRequest("tools/list", 1), environment);
     const tools = resultOf(listed.body!).tools as Array<{
       name: string;
+      description: string;
       inputSchema: Record<string, any>;
     }>;
+    const semanticSearchTool = tools.find((tool) => tool.name === "semantic_search_notes")!;
+    expect(semanticSearchTool.description).toContain("远程嵌入服务");
+    expect(semanticSearchTool.inputSchema.properties.limit.description).toContain("默认 100");
+    expect(semanticSearchTool.inputSchema.properties.query.description).toContain("主题");
     const search = tools.find((tool) => tool.name === "search_notes")!;
     expect(search.inputSchema.properties.tag).toBeUndefined();
     expect(search.inputSchema.properties.tags.items).toMatchObject({

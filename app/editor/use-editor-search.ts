@@ -24,6 +24,7 @@ type UseEditorSearchOptions = {
   title: string;
   searchQuery: string;
   searchNavigationToken: number;
+  semanticNavigationActive: boolean;
   reloadToken: number;
   replaceRequest: ReplaceRequest;
   onReplaceRequestHandled?: (token: number) => void;
@@ -43,6 +44,7 @@ export function useEditorSearch({
   title,
   searchQuery,
   searchNavigationToken,
+  semanticNavigationActive,
   reloadToken,
   replaceRequest,
   onReplaceRequestHandled,
@@ -198,7 +200,7 @@ export function useEditorSearch({
   }, [replaceOpen, editor, closeReplace]);
 
   useEffect(() => {
-    if (!editor || isLoading) return;
+    if (!editor || isLoading || (semanticNavigationActive && !replaceOpen && !searchQuery)) return;
     const trimmedQuery = replaceOpen ? replaceQuery : searchQuery.trim();
     const titleMatches = replaceOpen ? [] : findTextMatches(title, trimmedQuery);
     editor.view.dispatch(
@@ -250,6 +252,7 @@ export function useEditorSearch({
     replaceOpen,
     replaceQuery,
     searchNavigationToken,
+    semanticNavigationActive,
     scrollToMatch,
     scrollToTop,
     syncSearchNavigation,

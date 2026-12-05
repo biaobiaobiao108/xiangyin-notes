@@ -127,7 +127,13 @@ export function useMobileCaret(
             if (scroll && hasScrollIntent(scroll)) return;
             enqueue();
           });
-    contentObserver?.observe(editor.view.dom);
+    const observeEditor = () => {
+      if (!editor.isDestroyed) contentObserver?.observe(editor.view.dom);
+    };
+    const unobserveEditor = () => contentObserver?.disconnect();
+    editor.on("mount", observeEditor);
+    editor.on("unmount", unobserveEditor);
+    observeEditor();
     // Let the workspace apply new viewport geometry before measuring its controls.
     const viewportChanged = () => {
       cancelAnimationFrame(frame);
@@ -154,6 +160,8 @@ export function useMobileCaret(
       viewport?.removeEventListener("scroll", viewportChanged);
       for (const event of ["focusin", "input", "select", "selectionchange", "compositionend"])
         document.removeEventListener(event, enqueue);
+      editor.off("mount", observeEditor);
+      editor.off("unmount", unobserveEditor);
       editor.off("focus", enqueue);
       editor.off("selectionUpdate", enqueue);
       editor.off("update", enqueue);
