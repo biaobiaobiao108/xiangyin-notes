@@ -1294,3 +1294,132 @@ test("structured search builds beside the live index and reranks actual source p
     await provider.stop(true);
   }
 });
+
+test("structured window intent picks the matching action instead of the top-ranked summary", async () => {
+  const provider = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      if (new URL(request.url).pathname === "/rerank") {
+        const { query, texts } = (await request.json()) as { query: string; texts: string[] };
+        return Response.json(
+          texts.map((text, index) => ({
+            index,
+            score: (() => {
+              if (query.includes("关闭所有")) return 0.05;
+              if (query.includes("什么是")) {
+                if (text.includes("分屏是窗口布局")) return 0.99;
+              } else if (query.includes("关闭当前")) {
+                if (text.includes("→ o") && text.includes("→ q")) return 0.99;
+                if (text.includes("→ o")) return 0.98;
+                if (text.includes("→ q")) return 0.97;
+              } else if (query.includes("关闭其他")) {
+                if (text.includes("→ o") && text.includes("→ q")) return 0.99;
+                if (text.includes("→ o")) return 0.98;
+                if (text.includes("→ q")) return 0.97;
+              } else if (query.includes("移动到左边")) {
+                if (text.includes("H/J/K/L")) return 0.99;
+                if (text.includes("→ w")) return 0.9;
+                if (text.includes("→ q") || text.includes("→ o")) return 0.85;
+                if (text.includes("h/j/k/l")) return 0.1;
+              } else if (query.includes("焦点切到右侧")) {
+                if (text.includes("→ w")) return 0.98;
+                if (text.includes("H/J/K/L")) return 0.97;
+                if (text.includes("h/j/k/l")) return 0.8;
+              } else if (query.includes("下一个窗口")) {
+                if (text.includes("→ w")) return 0.99;
+                if (text.includes("h/j/k/l")) return 0.1;
+              } else if (query.includes("旁边的窗口") || query.includes("右边的窗口")) {
+                if (text.includes("→ w")) return 0.98;
+                if (text.includes("H/J/K/L")) return 0.97;
+                if (text.includes("h/j/k/l")) return 0.1;
+              }
+              return 0.05;
+            })(),
+          })),
+        );
+      }
+      return Response.json({ data: [{ index: 0, embedding: [1, 0] }] });
+    },
+  });
+  const database = await openDatabase(":memory:");
+  try {
+    database.exec(`INSERT INTO users (id, username, password_hash, password_salt, created_at) VALUES ('u', 'u', 'h', 's', 1);
+      INSERT INTO notebooks (id, user_id, name, created_at, updated_at) VALUES ('b', 'u', 'B', 1, 1);`);
+    const note = createNote(
+      database,
+      "u",
+      "b",
+      "Helix 指南",
+      [
+        "# Helix 指南",
+        "",
+        "## 14.1 分屏（Window）",
+        "",
+        "| 快捷键 | 功能 |",
+        "| --- | --- |",
+        "| `Ctrl+w` → `h/j/k/l` | 聚焦左/下/上/右 |",
+        "| `Ctrl+w` → `w` | 切换到下一个窗口 |",
+        "| `Ctrl+w` → `q` | 关闭当前窗口 |",
+        "| `Ctrl+w` → `o` | 只保留当前窗口，关闭其他窗口 |",
+        "| `Ctrl+w` → `H/J/K/L` | 将当前窗口向左/下/上/右移动 |",
+        "",
+        "分屏是窗口布局，不是复制文件。",
+        "",
+        "## 14.8 推荐实战工作流",
+        "",
+        "完成后用 `Ctrl+w` → `o` 只保留当前窗口，或用 `Ctrl+w` → `q` 关闭当前窗口。",
+      ].join("\n"),
+    );
+    const env = {
+      XIANGYING_EMBEDDING_URL: String(provider.url),
+      XIANGYING_EMBEDDING_MODEL: "fixture",
+      XIANGYING_SEMANTIC_MODE: "hybrid",
+      XIANGYING_RERANK_URL: new URL("/rerank", provider.url).href,
+      XIANGYING_RERANK_MIN_SCORE: "0.5",
+    };
+    const embed = async (input: string | string[]) =>
+      (Array.isArray(input) ? input : [input]).map((text) =>
+        text.includes("h/j/k/l")
+          ? Float32Array.of(0.05, Math.sqrt(1 - 0.05 ** 2))
+          : Float32Array.of(1, 0),
+      );
+    const structured = structuredSemanticConfig(semanticConfig(env)!);
+    while (await indexOneSemanticNote(database, structured, new Set(), embed)) {}
+    expect(activateStructuredIndex(database, structured)).toBe(true);
+
+    const cases = [
+      ["把编辑器分成两个窗口以后，不用鼠标就能切到旁边的窗口", "Ctrl+w → h/j/k/l 聚焦左/下/上/右"],
+      ["Helix 分屏怎么切到下一个窗口", "Ctrl+w → w 切换到下一个窗口"],
+      [
+        "Helix 分屏怎么把窗口移动到左边，不是切焦点",
+        "Ctrl+w → H/J/K/L 将当前窗口向左/下/上/右移动",
+      ],
+      ["Helix 分屏把焦点切到右侧，不是移动窗口", "Ctrl+w → h/j/k/l 聚焦左/下/上/右"],
+      ["Helix 如何关闭当前窗口，不要关闭其他窗口", "Ctrl+w → q 关闭当前窗口"],
+      ["只保留当前窗口，关闭其他窗口", "Ctrl+w → o 只保留当前窗口，关闭其他窗口"],
+      ["什么是 Helix 的分屏", "分屏是窗口布局，不是复制文件。"],
+    ] as const;
+    for (const [query, expected] of cases) {
+      const result = await semanticSearch(database, env, "u", { query });
+      expect(result.notes?.[0]?.id).toBe(note);
+      expect(result.notes?.[0]?.semanticSnippet).toBe(expected);
+      expect(result.notes?.[0]?.semanticEvidence?.anchor).toMatchObject({
+        kind: "text",
+        quote: expected,
+      });
+      expect(result.notes?.[0]?.semanticEvidence?.heading).toEqual([
+        "Helix 指南",
+        "14.1 分屏（Window）",
+      ]);
+    }
+    const lowScore = await semanticSearch(database, env, "u", {
+      query: "Helix 分屏怎么关闭所有窗口",
+    });
+    expect(lowScore.notes?.[0]?.semanticSnippet).toBeUndefined();
+    expect(lowScore.notes?.[0]?.semanticEvidence?.anchor).toBeUndefined();
+  } finally {
+    database.close();
+    await provider.stop(true);
+  }
+});

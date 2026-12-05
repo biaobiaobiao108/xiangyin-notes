@@ -15,6 +15,7 @@ import {
   type WikiLinkText,
 } from "./semantic-chunks";
 import {
+  isExplicitWindowQuery,
   SEMANTIC_EVIDENCE_CANDIDATES,
   SEMANTIC_EVIDENCE_SCORE_GAP,
   selectSemanticEvidence,
@@ -1605,6 +1606,7 @@ async function structuredSearchResults(
   `);
   const wikiText = wikiLinkTextForUser(database, userId);
   const notes: NoteSummary[] = [];
+  const windowQuery = isExplicitWindowQuery(query);
   for (const [id, matches] of byNote) {
     if (notes.length === limit) break;
     const primary = matches[0];
@@ -1632,7 +1634,16 @@ async function structuredSearchResults(
       continue;
     }
     const source = projectSemanticSource(row.evidence_markdown, wikiText, true);
-    const extract = (passage: typeof primary) =>
+    type EvidencePassage = {
+      ordinal: number;
+      text: string;
+      start_offset: number;
+      end_offset: number;
+      heading: string;
+      relevance?: number;
+      fusion?: number;
+    };
+    const extract = (passage: EvidencePassage) =>
       selectSemanticEvidence(
         row.title,
         source,
@@ -1641,28 +1652,108 @@ async function structuredSearchResults(
           {
             ordinal: passage.ordinal,
             text: passage.text,
-            score: passage.relevance ?? passage.fusion,
+            score: passage.relevance ?? passage.fusion ?? 0,
             range: { start: passage.start_offset, end: passage.end_offset },
           },
         ],
         query,
       );
-    const { semanticEvidence, semanticSnippet } = extract(primary);
+    let chosenPassage: EvidencePassage = primary;
+    let chosenEvidence = extract(primary);
+    if (windowQuery) {
+      type DirectEvidence = {
+        passage: EvidencePassage;
+        evidence: ReturnType<typeof extract>;
+        sameHeading: boolean;
+        relevance: number;
+      };
+      const direct: DirectEvidence[] = [];
+      const evaluated = new Set<number>();
+      const consider = (
+        passage: EvidencePassage,
+        evidence: ReturnType<typeof extract>,
+        sameHeading: boolean,
+        relevance: number,
+      ) => {
+        if (!evidence.direct || !evidence.semanticSnippet || !evidence.semanticEvidence.anchor)
+          return;
+        direct.push({ passage, evidence, sameHeading, relevance });
+      };
+      consider(primary, chosenEvidence, true, primary.relevance ?? 0);
+      evaluated.add(primary.ordinal);
+      for (const passage of matches.slice(1)) {
+        if (passage.relevance !== undefined && passage.relevance < minimumScore) continue;
+        evaluated.add(passage.ordinal);
+        consider(
+          passage,
+          extract(passage),
+          passage.heading === primary.heading,
+          passage.relevance ?? 0,
+        );
+      }
+      if (!direct.length) {
+        const sectionKeys = new Set(matches.map((passage) => passage.heading));
+        let scanned = 0;
+        for (const [ordinal, chunk] of [
+          ...structuredSemanticChunks(row.title, source, config),
+        ].entries()) {
+          if (scanned >= 200) break;
+          if (evaluated.has(ordinal)) continue;
+          const heading = JSON.stringify(chunk.heading);
+          if (!sectionKeys.has(heading)) continue;
+          scanned++;
+          const passage: EvidencePassage = {
+            ordinal,
+            text: chunk.text,
+            start_offset: chunk.start,
+            end_offset: chunk.end,
+            heading,
+            relevance: 0,
+          };
+          consider(passage, extract(passage), heading === primary.heading, 0);
+        }
+      }
+      if (direct.length) {
+        direct.sort(
+          (left, right) =>
+            Number(right.sameHeading) - Number(left.sameHeading) ||
+            right.relevance - left.relevance ||
+            left.passage.ordinal - right.passage.ordinal,
+        );
+        chosenPassage = direct[0].passage;
+        chosenEvidence = direct[0].evidence;
+      }
+    }
+    if (windowQuery && chosenEvidence.direct !== true) {
+      const heading: string[] = JSON.parse(primary.heading);
+      notes.push({
+        ...summary,
+        semanticEvidence: { version: 1, heading: heading.length ? heading : undefined },
+      });
+      continue;
+    }
+    const { semanticEvidence, semanticSnippet } = chosenEvidence;
     const related: NonNullable<NoteSummary["semanticRelatedEvidence"]> = [];
     if (semanticSnippet && semanticEvidence.anchor) {
       const quoted = new Set([semanticSnippet]);
+      const chosenDirect = chosenEvidence.direct === true;
       for (const passage of matches.slice(1)) {
+        if (passage.ordinal === chosenPassage.ordinal) continue;
         // Similar sibling rows often describe competing choices within one section.
-        if (passage.heading === primary.heading) continue;
+        if (passage.heading === chosenPassage.heading) continue;
         if (
           passage.relevance === undefined ||
           passage.relevance < Math.max(minimumScore, relevance - 0.08)
         )
           continue;
-        if (passage.start_offset < primary.end_offset && primary.start_offset < passage.end_offset)
+        if (
+          passage.start_offset < chosenPassage.end_offset &&
+          chosenPassage.start_offset < passage.end_offset
+        )
           continue;
         const additional = extract(passage);
         if (
+          (!windowQuery || !chosenDirect || additional.direct) &&
           additional.semanticSnippet &&
           additional.semanticEvidence.anchor &&
           !quoted.has(additional.semanticSnippet)
@@ -1677,6 +1768,7 @@ async function structuredSearchResults(
     }
     notes.push({
       ...summary,
+      semanticPosition: chosenPassage.ordinal / (primary.last_ordinal + 1),
       semanticSnippet,
       semanticEvidence,
       semanticRelatedEvidence: related.length ? related : undefined,

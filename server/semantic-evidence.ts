@@ -83,6 +83,16 @@ function explicitAnswerIntent(query: string) {
   if (!action) return;
   return {
     kind: "window",
+    keys:
+      action.kind === "next"
+        ? (["w"] as const)
+        : action.kind === "close"
+          ? action.scope === "unspecified"
+            ? undefined
+            : ([action.scope === "others" ? "o" : "q"] as const)
+          : action.kind === "move"
+            ? (["H", "J", "K", "L"] as const)
+            : (["h", "j", "k", "l"] as const),
     matches: (text: string) =>
       text.split(/[。！？!?；;]/u).some((clause) => {
         if (
@@ -92,7 +102,7 @@ function explicitAnswerIntent(query: string) {
           )
         )
           return false;
-        const match = windowAction(clause);
+        const match = windowAction(clause, true);
         if (!match || match.kind !== action.kind) return false;
         if (match.kind === "next") return true;
         if (match.kind === "close")
@@ -203,8 +213,30 @@ const ENGLISH_DEFINITION = /^what (?:is|are)\s+(?:(?:a|an|the)\s+)?(.+?)\s*[?]*$
 type AnswerContext = { kind: Span["kind"]; heading?: string[]; introduction?: string };
 type AnswerIntent = {
   kind: "definition" | "window" | "procedure" | "measurement";
+  keys?: readonly string[];
   matches(text: string, context: AnswerContext): boolean;
 };
+
+const SHORTCUT =
+  /(?:ctrl|control|cmd|command|alt|option|shift|meta)\s*\+\s*([a-z0-9])(?:\s*(?:→|->)\s*([a-z]+(?:\/[a-z]+)*))?/giu;
+
+function shortcutKeys(text: string) {
+  return [...text.matchAll(SHORTCUT)].flatMap((match) => (match[2] ?? match[1]).split("/"));
+}
+
+function pureWindowEvidence(intent: AnswerIntent | undefined, text: string) {
+  if (intent?.kind !== "window" || !intent.keys) return true;
+  const allowed = intent.keys;
+  const keys = shortcutKeys(text);
+  return keys.length > 0 && keys.every((key) => allowed.includes(key));
+}
+
+export function isExplicitWindowQuery(query: string) {
+  return (
+    explicitAnswerIntent(normalizeSemanticText(query).normalize("NFKC").toLowerCase())?.kind ===
+    "window"
+  );
+}
 
 function answerIntent(query: string): AnswerIntent | undefined {
   const explicit = explicitAnswerIntent(query);
@@ -277,6 +309,7 @@ function queryEvidence(query: string, structured = false) {
   const diagramSource = diagram && /源码|语法|代码|\b(?:source|syntax|code)\b/iu.test(query);
   const narrative = /经过|起因|来龙去脉|怎么发生|发生了什么/u.test(query);
   const rights = /授权|许可|转载|copyright|licen[cs]e/iu;
+  const explicit = explicitAnswerIntent(phrase);
   const relevance = (text: string, heading?: string[]) => {
     const body = text.normalize("NFKC").toLowerCase();
     const sections = heading?.map((part) => part.normalize("NFKC").toLowerCase()) ?? [];
@@ -295,7 +328,11 @@ function queryEvidence(query: string, structured = false) {
     diagram: diagram || structured,
     diagramSource,
     relevance,
-    intent: structured ? undefined : answerIntent(phrase),
+    intent: structured
+      ? explicit?.kind === "window"
+        ? explicit
+        : undefined
+      : answerIntent(phrase),
     structured,
     withoutEcho: structured ? removeQueryEcho(query) : undefined,
   };
@@ -472,6 +509,7 @@ function makePassage(
       span.kind !== "heading" &&
       span.kind !== "diagram" &&
       query.intent?.matches(text, context) === true &&
+      pureWindowEvidence(query.intent, text) &&
       query.intent.matches(
         prefix(text, MAX_SNIPPET_LENGTH - 2, MAX_SNIPPET_GRAPHEMES - 2),
         context,
@@ -655,6 +693,7 @@ export function selectSemanticEvidence(
   semanticEvidence: SemanticEvidence;
   semanticSnippet?: string;
   ordinal?: number;
+  direct?: boolean;
   fallback?: "unaligned" | "empty" | "preview";
 } {
   const matches = new Map(candidates.map((candidate) => [candidate.ordinal, candidate]));
@@ -713,9 +752,19 @@ export function selectSemanticEvidence(
   }
   if (!selected) return { semanticEvidence: { version: 1 }, fallback: "empty" };
   if (!selected.passage.answersQuery) {
-    if (structured) return { ...presentation(source, selected.passage), ordinal: selected.ordinal };
+    if (structured)
+      return {
+        ...presentation(source, selected.passage),
+        ordinal: selected.ordinal,
+        direct: false,
+      };
     const nearby = nearbyAnswer(source, selected.passage, queryInfo);
-    if (nearby) return { ...presentation(source, nearby), ordinal: selected.ordinal };
+    if (nearby)
+      return {
+        ...presentation(source, nearby),
+        ordinal: selected.ordinal,
+        direct: nearby.answersQuery,
+      };
   }
   const preview = compactNotePreview(source, hits.get(0), selected.passage, headings, queryInfo);
   if (preview)
@@ -724,6 +773,11 @@ export function selectSemanticEvidence(
       semanticEvidence: { version: 1 },
       fallback: "preview",
       ordinal: selected.ordinal,
+      direct: false,
     };
-  return { ...presentation(source, selected.passage), ordinal: selected.ordinal };
+  return {
+    ...presentation(source, selected.passage),
+    ordinal: selected.ordinal,
+    direct: selected.passage.answersQuery,
+  };
 }
