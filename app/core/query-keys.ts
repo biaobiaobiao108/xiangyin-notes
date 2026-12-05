@@ -12,6 +12,12 @@ export type NoteListQueryScope = {
   searchMode?: "keyword" | "semantic";
 };
 
+export function effectiveNoteSearchMode(scope: NoteListQueryScope) {
+  return scope.query.trim() && scope.view !== "trash" && scope.searchMode === "semantic"
+    ? "semantic"
+    : "keyword";
+}
+
 export const queryKeys = {
   notebooks: (userId: string) => ["notebooks", userId] as const,
   tasks: (userId: string, filters: TaskQueryFilters) => ["tasks", userId, filters] as const,
@@ -20,7 +26,16 @@ export const queryKeys = {
   kanbanPrefix: (userId: string) => ["kanban", userId] as const,
   notes: {
     all: (userId: string) => ["notes", userId] as const,
-    list: (userId: string, scope: NoteListQueryScope) => ["notes", userId, "list", scope] as const,
+    list: (userId: string, scope: NoteListQueryScope) => {
+      const { view, query, notebookId } = scope;
+      const normalized: NoteListQueryScope = {
+        view,
+        query,
+        ...(notebookId !== undefined ? { notebookId } : {}),
+        ...(effectiveNoteSearchMode(scope) === "semantic" ? { searchMode: "semantic" } : {}),
+      };
+      return ["notes", userId, "list", normalized] as const;
+    },
     listPrefix: (userId: string) => ["notes", userId, "list"] as const,
     detail: (userId: string, noteId: string) => ["notes", userId, "detail", noteId] as const,
   },

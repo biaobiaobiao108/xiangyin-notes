@@ -1,3 +1,4 @@
+import { queryKeys } from "../app/core/query-keys";
 import { describe, expect, test } from "bun:test";
 import type { KanbanCard, TaskSummary } from "../shared/types";
 import {
@@ -123,4 +124,20 @@ describe("kanban query cache updates", () => {
     const current = kanbanPages([card("note-1", 1)]);
     expect(removeCardFromKanbanPages(current, "missing")).toEqual(current);
   });
+});
+
+test("search mode shares the ordinary list cache until a semantic query is submitted", () => {
+  const base = { view: "all" as const, query: "" };
+  expect(queryKeys.notes.list("user", { ...base, searchMode: "keyword" })).toEqual(
+    queryKeys.notes.list("user", { ...base, searchMode: "semantic" }),
+  );
+  expect(queryKeys.notes.list("user", { ...base, query: "   ", searchMode: "keyword" })).toEqual(
+    queryKeys.notes.list("user", { ...base, query: "   ", searchMode: "semantic" }),
+  );
+  expect(
+    queryKeys.notes.list("user", { ...base, query: "想法", searchMode: "keyword" }),
+  ).not.toEqual(queryKeys.notes.list("user", { ...base, query: "想法", searchMode: "semantic" }));
+  expect(
+    queryKeys.notes.list("user", { view: "trash", query: "想法", searchMode: "keyword" }),
+  ).toEqual(queryKeys.notes.list("user", { view: "trash", query: "想法", searchMode: "semantic" }));
 });

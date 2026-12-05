@@ -1,5 +1,6 @@
 import { useCallback, useDeferredValue, useRef, useState } from "react";
 import type { NoteSummary, NoteView } from "../../../shared/types";
+import { effectiveNoteSearchMode } from "../../core/query-keys";
 import { useNoteSelection } from "./use-note-selection";
 
 export function useWorkspaceCollectionState() {
@@ -55,11 +56,21 @@ export function useWorkspaceCollectionState() {
   const emptyingTrashRef = useRef(false);
   const [emptyingTrash, setEmptyingTrash] = useState(false);
 
-  const requestedListScope = JSON.stringify([view, notebookId, query, searchMode]);
+  const requestedListScope = JSON.stringify([
+    view,
+    notebookId,
+    query,
+    effectiveNoteSearchMode({ view, query, searchMode }),
+  ]);
   const listScope =
     query === deferredQuery
       ? requestedListScope
-      : JSON.stringify([view, notebookId, deferredQuery, searchMode]);
+      : JSON.stringify([
+          view,
+          notebookId,
+          deferredQuery,
+          effectiveNoteSearchMode({ view, query: deferredQuery, searchMode }),
+        ]);
   const listScopeRef = useRef(listScope);
   if (listScopeRef.current !== listScope) nextNotesCursorRef.current = null;
   listScopeRef.current = listScope;
