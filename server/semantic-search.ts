@@ -1443,6 +1443,18 @@ function rerankBudget(
   return agree && margin >= 0.005 && simple ? short : max;
 }
 
+export function isShortKeywordQuery(query: string) {
+  const text = query.trim();
+  return (
+    textCharacters(text).length <= 8 &&
+    /\p{Script=Han}/u.test(text) &&
+    !/[?？!！。；;]/u.test(text) &&
+    !/怎么|如何|什么|为什么|哪|吗|是否|多少|多久|能不能|可不可以|有没有|没[\p{Script=Han}]|不[\p{Script=Han}]|无法|不能|不会|不要|并非/u.test(
+      text,
+    )
+  );
+}
+
 function structuredLexicalCandidates(
   database: SqliteDatabase,
   config: Config,
@@ -1563,7 +1575,8 @@ async function structuredSearchResults(
     .min(0)
     .max(1)
     .safeParse(env.XIANGYING_RERANK_MIN_SCORE?.trim() || "0.5");
-  const minimumScore = minimum.success ? minimum.data : 0.5;
+  const baseMinimumScore = minimum.success ? minimum.data : 0.5;
+  const minimumScore = baseMinimumScore * (isShortKeywordQuery(query) ? 0.75 : 1);
   const noAnswerMargin = z.coerce
     .number()
     .min(0)

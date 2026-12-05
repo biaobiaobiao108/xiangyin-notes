@@ -10,6 +10,7 @@ import {
   activateStructuredIndex,
   clearStructuredSemanticIndex,
   indexOneSemanticNote,
+  isShortKeywordQuery,
   SEMANTIC_INDEX_VECTOR_SIZE_KEY,
   semanticConfig,
   semanticIndexProgress,
@@ -22,6 +23,15 @@ import {
   checkSemanticSearchRateLimit,
   SEMANTIC_SEARCH_RATE_LIMIT_MAX_REQUESTS,
 } from "../server/semantic-rate-limit";
+
+test("short keyword queries are distinguished from questions", () => {
+  expect(isShortKeywordQuery("阿诺打人")).toBe(true);
+  expect(isShortKeywordQuery("备份数据库")).toBe(true);
+  expect(isShortKeywordQuery("怎么备份数据库")).toBe(false);
+  expect(isShortKeywordQuery("阿诺打人？")).toBe(false);
+  expect(isShortKeywordQuery("阿诺没打人")).toBe(false);
+  expect(isShortKeywordQuery("backup")).toBe(false);
+});
 
 test("semantic index respects versions, user scope, trash and model changes", async () => {
   const requests: string[] = [];

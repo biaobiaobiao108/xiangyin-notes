@@ -165,5 +165,9 @@ export function findSemanticEvidenceTarget(
     if (targets.length > 1) break;
   }
   if (targets.length === 1) return targets[0];
+  if (!anchor && sections.length === 1) {
+    const node = doc.nodeAt(sections[0]);
+    if (node) return { kind: "text", from: sections[0] + 1, to: sections[0] + node.nodeSize - 1 };
+  }
   return sections.length === 1 ? { kind: "block", from: sections[0] } : null;
 }

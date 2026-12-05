@@ -111,6 +111,14 @@ describe("editor search", () => {
       if (result?.kind !== "text") throw new Error("Missing evidence range");
       expect(doc.textBetween(result.from, result.to)).toBe("重复步骤。");
       expect(result.from).toBeGreaterThan(doc.textContent.indexOf("正式方案"));
+      const headingOnly = findSemanticEvidenceTarget(
+        doc,
+        { version: 1, heading: ["正式方案"] },
+        new Map(),
+      );
+      expect(headingOnly?.kind).toBe("text");
+      if (headingOnly?.kind !== "text") throw new Error("Missing heading range");
+      expect(doc.textBetween(headingOnly.from, headingOnly.to)).toBe("正式方案");
       expect(
         findSemanticEvidenceTarget(
           doc,
