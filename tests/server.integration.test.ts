@@ -21,6 +21,7 @@ import {
 } from "../server/routes/assets";
 import { IMPORT_RATE_LIMIT_MAX_REQUESTS } from "../server/routes/import";
 import { loginClientKey, recordFailedLogin } from "../server/routes/auth";
+import { SEMANTIC_SEARCH_RATE_LIMIT_MAX_REQUESTS } from "../server/semantic-rate-limit";
 
 let database: SqliteDatabase;
 let assetRoot: string;
@@ -3848,5 +3849,63 @@ describe("Bun Server API", () => {
     );
     expect(badKanbanOrder.response.status).toBe(400);
     expect(badKanbanOrder.body?.error.code).toBe("INVALID_ARGUMENT");
+  });
+
+  test("rate limits semantic search requests after the per-user budget", async () => {
+    let embeds = 0;
+    const embeddingServer = Bun.serve({
+      port: 0,
+      fetch: () => {
+        embeds++;
+        return Response.json({ data: [{ index: 0, embedding: [1, 0] }] });
+      },
+    });
+    const semanticEnvironment = {
+      ...environment,
+      XIANGYING_EMBEDDING_URL: String(embeddingServer.url),
+      XIANGYING_EMBEDDING_MODEL: "test",
+    };
+    try {
+      const login = await request(
+        "/api/auth/login",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            username: environment.XIANGYING_USERNAME,
+            password: environment.XIANGYING_PASSWORD,
+          }),
+        },
+        undefined,
+        semanticEnvironment,
+      );
+      for (let index = 0; index < SEMANTIC_SEARCH_RATE_LIMIT_MAX_REQUESTS; index++) {
+        const search = await request(
+          "/api/notes/semantic-search",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ query: "测试" }),
+          },
+          login.cookie,
+          semanticEnvironment,
+        );
+        expect(search.response.status).toBe(200);
+      }
+      const limited = await request(
+        "/api/notes/semantic-search",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ query: "测试" }),
+        },
+        login.cookie,
+        semanticEnvironment,
+      );
+      expect(limited.response.status).toBe(429);
+      expect(limited.body?.error.code).toBe("TOO_MANY_SEMANTIC_SEARCHES");
+      expect(embeds).toBe(SEMANTIC_SEARCH_RATE_LIMIT_MAX_REQUESTS);
+    } finally {
+      await embeddingServer.stop(true);
+    }
   });
 });

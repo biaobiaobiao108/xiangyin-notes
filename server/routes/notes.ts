@@ -1,4 +1,5 @@
 import { semanticSearch } from "../semantic-search";
+import { checkSemanticSearchRateLimit } from "../semantic-rate-limit";
 import { normalizeNoteId } from "../../shared/note-id";
 import {
   getNote,
@@ -48,10 +49,16 @@ export async function handleNotesRoute(
       (input.notebookId !== undefined && typeof input.notebookId !== "string")
     )
       return jsonError(400, "INVALID_ARGUMENT", "语义搜索参数无效");
+    const rateLimit = checkSemanticSearchRateLimit(database, user.id);
+    if (rateLimit)
+      return jsonError(429, "TOO_MANY_SEMANTIC_SEARCHES", "语义搜索请求过于频繁，请稍后再试", {
+        "Retry-After": String(rateLimit.retryAfter),
+      });
     const result = await semanticSearch(database, options.environment ?? {}, user.id, {
       query: input.query,
       view: input.view,
       notebookId: input.notebookId,
+      signal: request.signal,
     });
     if ("error" in result && result.error)
       return jsonError(

@@ -7,12 +7,13 @@ export function useWorkspaceCollectionState() {
   const [view, setView] = useState<NoteView>("all");
   const [notebookId, setNotebookId] = useState<string>();
   const [query, setQueryState] = useState("");
+  const [queryDraft, setQueryDraft] = useState("");
   const [searchMode, setSearchModeState] = useState<"keyword" | "semantic">("keyword");
   const setSearchMode = useCallback((mode: "keyword" | "semantic") => {
     setSearchModeState(mode);
     setQueryState("");
+    setQueryDraft("");
   }, []);
-  const [queryDraft, setQueryDraft] = useState("");
   const deferredKeywordQuery = useDeferredValue(query);
   const deferredQuery = searchMode === "semantic" ? query : deferredKeywordQuery;
   const setQuery = useCallback((next: string) => {

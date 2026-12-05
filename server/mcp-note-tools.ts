@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { listNotes } from "./note-query";
 import { SEMANTIC_SEARCH_LIMIT, semanticSearch } from "./semantic-search";
+import { checkSemanticSearchRateLimit } from "./semantic-rate-limit";
 import {
   all,
   NOTE_CONTENT_MAX_LENGTH,
@@ -35,7 +36,7 @@ export function registerMcpNoteTools(
     {
       title: "语义搜索笔记",
       description:
-        "用自然语言描述主题，按语义相似度搜索笔记；查询发送至远程嵌入服务。按相似度排序，返回 semanticScore、semanticSnippet 及 incomplete、pending；total 为返回条数，不支持分页。索引未完成时结果不完整，不含回收站和随记。",
+        "用自然语言描述主题，按语义相似度搜索笔记；查询发送至远程嵌入服务并按用户限流。按相似度排序，返回 semanticScore、semanticSnippet 及 incomplete、pending；total 为返回条数，不支持分页。索引未完成时结果不完整，不含回收站和随记。",
       inputSchema: z
         .object({
           query: z
@@ -72,6 +73,18 @@ export function registerMcpNoteTools(
       if (!user)
         return responseValue(
           { error: { code: "UNAUTHENTICATED", message: "MCP 请求未通过认证" } },
+          true,
+        );
+      const rateLimit = checkSemanticSearchRateLimit(options.database, user.id);
+      if (rateLimit)
+        return responseValue(
+          {
+            error: {
+              code: "TOO_MANY_SEMANTIC_SEARCHES",
+              message: `语义搜索请求过于频繁，请 ${rateLimit.retryAfter} 秒后重试`,
+              retryAfter: rateLimit.retryAfter,
+            },
+          },
           true,
         );
       const resolved = resolveNotebook(options, user, { notebookId, notebookName });

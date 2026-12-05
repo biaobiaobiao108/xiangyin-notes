@@ -58,6 +58,8 @@ export function semanticConfig(env: Environment): Config | null {
     throw new Error("嵌入并发数必须为 1 到 16 的整数");
   const documentPrefix = env.XIANGYING_EMBEDDING_DOCUMENT_PREFIX ?? "";
   const queryPrefix = env.XIANGYING_EMBEDDING_QUERY_PREFIX ?? "";
+  if (Array.from(documentPrefix).length + 3 > chunkSize)
+    throw new Error("文档前缀过长，分段长度至少需比文档前缀多 3 个字符");
   const rawMinScore = env.XIANGYING_EMBEDDING_MIN_SCORE?.trim();
   const minScore = rawMinScore ? Number(rawMinScore) : 0.5;
   if (!Number.isFinite(minScore) || minScore < -1 || minScore > 1)
@@ -88,7 +90,7 @@ const responseSchema = z.object({
     }),
   ),
 });
-async function embed(config: Config, input: string): Promise<Float32Array> {
+async function embed(config: Config, input: string, signal?: AbortSignal): Promise<Float32Array> {
   const headers = new Headers({ "Content-Type": "application/json" });
   if (config.key) headers.set("Authorization", `Bearer ${config.key}`);
   let response: Response;
@@ -101,7 +103,9 @@ async function embed(config: Config, input: string): Promise<Float32Array> {
         input,
         ...(config.dimensions !== undefined ? { dimensions: config.dimensions } : {}),
       }),
-      signal: AbortSignal.timeout(30_000),
+      signal: signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(30_000)])
+        : AbortSignal.timeout(30_000),
     });
   } catch {
     throw new Error("网络错误或请求超时");
@@ -130,8 +134,25 @@ async function embed(config: Config, input: string): Promise<Float32Array> {
   return vector;
 }
 
+function fittedTitle(title: string, maxCharacters: number) {
+  const characters = Array.from(title);
+  if (characters.length <= maxCharacters) return title;
+  if (maxCharacters === 1) return characters[0];
+  return `${characters.slice(0, maxCharacters - 1).join("")}…`;
+}
+
+function chunkPrefix(title: string, config: Config) {
+  const fullTitle = title.trim() || "未命名笔记";
+  const availableTitleCharacters = config.chunkSize - Array.from(config.documentPrefix).length - 2;
+  const maxTitleCharacters =
+    Array.from(fullTitle).length <= availableTitleCharacters
+      ? availableTitleCharacters
+      : Math.max(1, Math.min(availableTitleCharacters, Math.floor(config.chunkSize / 2)));
+  return `${config.documentPrefix}${fittedTitle(fullTitle, maxTitleCharacters)}\n`;
+}
+
 function chunks(title: string, content: string, config: Config): string[] {
-  const prefix = `${config.documentPrefix}${title.trim() || "未命名笔记"}\n`;
+  const prefix = chunkPrefix(title, config);
   const budget = config.chunkSize - Array.from(prefix).length;
   if (budget < 1) throw new Error("笔记标题和文档前缀超过分段长度");
   const text = Array.from(content.trim());
@@ -386,7 +407,13 @@ export async function semanticSearch(
   database: SqliteDatabase,
   env: Environment,
   userId: string,
-  input: { query: string; view?: string; notebookId?: string; limit?: number },
+  input: {
+    query: string;
+    view?: string;
+    notebookId?: string;
+    limit?: number;
+    signal?: AbortSignal;
+  },
 ) {
   const startedAt = performance.now();
   let config: Config | null;
@@ -403,7 +430,7 @@ export async function semanticSearch(
     return { error: { code: "INVALID_VIEW", message: "语义搜索不支持此视图" } };
   let vector: Float32Array;
   try {
-    vector = await embed(config, config.queryPrefix + query);
+    vector = await embed(config, config.queryPrefix + query, input.signal);
   } catch {
     return { error: { code: "SEMANTIC_PROVIDER_ERROR", message: "嵌入服务不可用，请稍后重试" } };
   }
@@ -466,19 +493,16 @@ export async function semanticSearch(
   );
   const notes = ranked.flatMap(([id, match]) => {
     const row = read.get(id, userId);
-    return row
-      ? [
-          {
-            ...toNote(row, parseIndexedTags(row.tags_json)),
-            semanticScore: match.score,
-            semanticPosition: match.ordinal / ((readLastOrdinal.get(id)?.ordinal ?? 0) + 1),
-            semanticSnippet: match.text.slice(
-              (config.documentPrefix + (row.title.trim() || "未命名笔记") + "\n").length,
-              (config.documentPrefix + (row.title.trim() || "未命名笔记") + "\n").length + 180,
-            ),
-          },
-        ]
-      : [];
+    if (!row) return [];
+    const prefixLength = chunkPrefix(row.title, config).length;
+    return [
+      {
+        ...toNote(row, parseIndexedTags(row.tags_json)),
+        semanticScore: match.score,
+        semanticPosition: match.ordinal / ((readLastOrdinal.get(id)?.ordinal ?? 0) + 1),
+        semanticSnippet: match.text.slice(prefixLength, prefixLength + 180),
+      },
+    ];
   });
   const pending =
     database

@@ -11,6 +11,10 @@ import {
   semanticIndexProgress,
   semanticSearch,
 } from "../server/semantic-search";
+import {
+  checkSemanticSearchRateLimit,
+  SEMANTIC_SEARCH_RATE_LIMIT_MAX_REQUESTS,
+} from "../server/semantic-rate-limit";
 
 test("semantic index respects versions, user scope, trash and model changes", async () => {
   const requests: string[] = [];
@@ -301,5 +305,59 @@ test("semantic search returns at most the ten best matching notes", async () => 
   } finally {
     db.close();
     await server.stop(true);
+  }
+});
+
+test("long titles are fitted into the chunk prefix instead of blocking indexing", async () => {
+  const requests: string[] = [];
+  const server = Bun.serve({
+    port: 0,
+    fetch: async (request) => {
+      const body = (await request.json()) as { input: string };
+      requests.push(body.input);
+      return Response.json({ data: [{ index: 0, embedding: [1, 0] }] });
+    },
+  });
+  const db = await openDatabase(":memory:");
+  try {
+    db.exec(`INSERT INTO users (id, username, password_hash, password_salt, created_at) VALUES ('u', 'u', 'h', 's', 1);
+      INSERT INTO notebooks (id, user_id, name, created_at, updated_at) VALUES ('b', 'u', 'B', 1, 1);`);
+    const title = "长标题".repeat(50);
+    const id = createNote(db, "u", "b", title, "正文".repeat(100));
+    const env = {
+      XIANGYING_EMBEDDING_URL: String(server.url),
+      XIANGYING_EMBEDDING_MODEL: "m",
+      XIANGYING_EMBEDDING_CHUNK_SIZE: "64",
+    };
+    const config = semanticConfig(env)!;
+    expect(await indexOneSemanticNote(db, config)).toBe(true);
+    expect(requests.length).toBeGreaterThan(1);
+    const result = await semanticSearch(db, env, "u", { query: "正文" });
+    expect(result.notes?.[0]?.id).toBe(id);
+    expect(result.notes?.[0]?.semanticSnippet?.startsWith("正文")).toBe(true);
+    expect(() =>
+      semanticConfig({
+        XIANGYING_EMBEDDING_URL: String(server.url),
+        XIANGYING_EMBEDDING_MODEL: "m",
+        XIANGYING_EMBEDDING_CHUNK_SIZE: "64",
+        XIANGYING_EMBEDDING_DOCUMENT_PREFIX: "x".repeat(62),
+      }),
+    ).toThrow("文档前缀过长");
+  } finally {
+    db.close();
+    await server.stop(true);
+  }
+});
+
+test("semantic search rate limits are scoped to the user and reset by window", async () => {
+  const db = await openDatabase(":memory:");
+  try {
+    for (let index = 0; index < SEMANTIC_SEARCH_RATE_LIMIT_MAX_REQUESTS; index++)
+      expect(checkSemanticSearchRateLimit(db, "u", 1000)).toBeNull();
+    expect(checkSemanticSearchRateLimit(db, "u", 1000)).toEqual({ retryAfter: 60 });
+    expect(checkSemanticSearchRateLimit(db, "v", 1000)).toBeNull();
+    expect(checkSemanticSearchRateLimit(db, "u", 1060)).toBeNull();
+  } finally {
+    db.close();
   }
 });
