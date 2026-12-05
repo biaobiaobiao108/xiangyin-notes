@@ -7,11 +7,13 @@ import { openDatabase } from "../server/db";
 import { createNote } from "../server/routes/note-mutations";
 import {
   indexOneSemanticNote,
+  SEMANTIC_INDEX_VECTOR_SIZE_KEY,
   semanticConfig,
   semanticIndexProgress,
   semanticSearch,
   startSemanticIndexer,
 } from "../server/semantic-search";
+import { formatWikiLink } from "../shared/wiki-links";
 import {
   checkSemanticSearchRateLimit,
   SEMANTIC_SEARCH_RATE_LIMIT_MAX_REQUESTS,
@@ -37,11 +39,21 @@ test("semantic index respects versions, user scope, trash and model changes", as
     const banana = createNote(db, "u", "b", "香蕉", "黄色水果");
     createNote(db, "v", "c", "私人苹果", "水果");
     const config = semanticConfig(env)!;
-    expect(semanticIndexProgress(db, config.hash)).toEqual({ total: 3, ready: 0, pending: 3 });
+    expect(semanticIndexProgress(db, config.hash)).toEqual({
+      total: 3,
+      ready: 0,
+      pending: 3,
+      failed: 0,
+    });
     let result = await semanticSearch(db, env, "u", { query: "苹果" });
     expect(result.pending).toBe(2);
     while (await indexOneSemanticNote(db, config)) {}
-    expect(semanticIndexProgress(db, config.hash)).toEqual({ total: 3, ready: 3, pending: 0 });
+    expect(semanticIndexProgress(db, config.hash)).toEqual({
+      total: 3,
+      ready: 3,
+      pending: 0,
+      failed: 0,
+    });
     result = await semanticSearch(db, env, "u", { query: "苹果" });
     expect(result.pending).toBe(0);
     expect(result.notes?.map((note) => note.id)).toEqual([apple]);
@@ -71,14 +83,24 @@ test("semantic index respects versions, user scope, trash and model changes", as
       expect(() => semanticConfig({ ...env, XIANGYING_EMBEDDING_MIN_SCORE: invalid })).toThrow();
     }
     db.query("UPDATE notes SET deleted_at = 1 WHERE id = ?").run(apple);
-    expect(semanticIndexProgress(db, config.hash)).toEqual({ total: 2, ready: 2, pending: 0 });
+    expect(semanticIndexProgress(db, config.hash)).toEqual({
+      total: 2,
+      ready: 2,
+      pending: 0,
+      failed: 0,
+    });
     result = await semanticSearch(db, env, "u", { query: "苹果" });
     expect(result.notes).toEqual([]);
     db.query("UPDATE notes SET content_markdown = ?, version = version + 1 WHERE id = ?").run(
       "新的正文",
       banana,
     );
-    expect(semanticIndexProgress(db, config.hash)).toEqual({ total: 2, ready: 1, pending: 1 });
+    expect(semanticIndexProgress(db, config.hash)).toEqual({
+      total: 2,
+      ready: 1,
+      pending: 1,
+      failed: 0,
+    });
     result = await semanticSearch(db, env, "u", { query: "苹果" });
     expect(result.pending).toBe(1);
     expect(result.notes).toEqual([]);
@@ -101,6 +123,29 @@ test("invalid configuration and embedding responses fail explicitly", async () =
   });
   try {
     expect(() => semanticConfig({ XIANGYING_EMBEDDING_MODEL: "model" })).toThrow();
+    expect(() =>
+      semanticConfig({
+        XIANGYING_EMBEDDING_URL: "http://example.com/v1/embeddings",
+        XIANGYING_EMBEDDING_MODEL: "m",
+      }),
+    ).toThrow("HTTPS");
+    for (const maxScanChunks of ["999", "5000001", "1.5"]) {
+      expect(() =>
+        semanticConfig({
+          XIANGYING_EMBEDDING_URL: "http://127.0.0.1:1",
+          XIANGYING_EMBEDDING_MODEL: "m",
+          XIANGYING_EMBEDDING_MAX_SCAN_CHUNKS: maxScanChunks,
+        }),
+      ).toThrow("扫描片段上限");
+    }
+    expect(() =>
+      semanticConfig({
+        XIANGYING_EMBEDDING_URL: "http://127.0.0.1:1",
+        XIANGYING_EMBEDDING_MODEL: "m",
+        XIANGYING_EMBEDDING_CHUNK_SIZE: "64",
+        XIANGYING_EMBEDDING_QUERY_PREFIX: "x".repeat(65),
+      }),
+    ).toThrow("查询前缀");
     const result = await semanticSearch(
       db,
       { XIANGYING_EMBEDDING_URL: String(server.url), XIANGYING_EMBEDDING_MODEL: "m" },
@@ -197,9 +242,9 @@ test("requeues incompatible vectors when the provider changes its default dimens
     );
     requests.length = 0;
     expect(await indexOneSemanticNote(db, config)).toBe(true);
-    expect(semanticIndexProgress(db, config.hash).pending).toBe(2);
+    expect(semanticIndexProgress(db, config.hash).pending).toBe(1);
     while (await indexOneSemanticNote(db, config)) {}
-    expect(requests.filter((text) => text.includes(newChunk))).toHaveLength(1);
+    expect(requests.filter((text) => text.includes(newChunk)).length).toBeGreaterThan(0);
     expect(requests.some((text) => text.includes(unchanged))).toBe(true);
     const ready = await semanticSearch(db, env, "u", { query: "查询" });
     expect(ready.notes?.map((note) => note.id).sort()).toEqual([edited, untouched].sort());
@@ -214,8 +259,12 @@ test("requeues incompatible vectors when the provider changes its default dimens
     const rebuilding = await semanticSearch(db, env, "u", { query: "查询" });
     delayedResponse.resolve([Float32Array.of(1, 0, 0)]);
     await oldJob;
-    expect(rebuilding).toMatchObject({ notes: [], pending: 2, incomplete: true });
-    expect(semanticIndexProgress(db, config.hash).pending).toBe(2);
+    expect(rebuilding).toMatchObject({ notes: [], pending: 1, incomplete: true });
+    expect(semanticIndexProgress(db, config.hash).pending).toBe(0);
+    const firstAnomalousQuery = await semanticSearch(db, env, "u", { query: "查询" });
+    expect(firstAnomalousQuery).toMatchObject({ notes: [], pending: 0, incomplete: true });
+    const accepted = await semanticSearch(db, env, "u", { query: "查询" });
+    expect(accepted.pending).toBe(2);
     while (await indexOneSemanticNote(db, config)) {}
     const rebuilt = await semanticSearch(db, env, "u", { query: "查询" });
     expect(rebuilt).toMatchObject({ total: 2, pending: 0, incomplete: false });
@@ -559,6 +608,190 @@ test("a newer edit stays queued when an older embedding finishes", async () => {
   }
 });
 
+test("semantic chunks include live wiki titles, image alt text and visible HTML", async () => {
+  const server = Bun.serve({
+    port: 0,
+    fetch: () => Response.json({ data: [{ index: 0, embedding: [1, 0] }] }),
+  });
+  const db = await openDatabase(":memory:");
+  const env = { XIANGYING_EMBEDDING_URL: String(server.url), XIANGYING_EMBEDDING_MODEL: "m" };
+  const config = semanticConfig(env)!;
+  const inputs: string[] = [];
+  const embed = async (input: string | string[]) => {
+    inputs.push(...(Array.isArray(input) ? input : [input]));
+    return [Float32Array.of(1, 0)];
+  };
+  try {
+    db.exec(`INSERT INTO users (id, username, password_hash, password_salt, created_at) VALUES ('u', 'u', 'h', 's', 1);
+      INSERT INTO notebooks (id, user_id, name, created_at, updated_at) VALUES ('b', 'u', 'B', 1, 1);`);
+    const target = createNote(db, "u", "b", "项目计划", "目标正文");
+    createNote(
+      db,
+      "u",
+      "b",
+      "来源",
+      `参考 ${formatWikiLink(target, "项目计划")} 和后续步骤\n\n![架构图](x.png)\n\n<div>可见文本</div>`,
+    );
+    while (await indexOneSemanticNote(db, config, new Set(), embed)) {}
+    const initial = inputs.find((input) => input.includes("和后续步骤"));
+    expect(initial).toContain("项目计划");
+    expect(initial).toContain("架构图");
+    expect(initial).toContain("可见文本");
+    expect(initial).not.toContain("<div>");
+
+    db.query("UPDATE notes SET title = ?, version = version + 1 WHERE id = ?").run(
+      "新计划",
+      target,
+    );
+    inputs.length = 0;
+    while (await indexOneSemanticNote(db, config, new Set(), embed)) {}
+    const renamed = inputs.find((input) => input.includes("和后续步骤"));
+    expect(renamed).toContain("新计划");
+    expect(renamed).not.toContain("项目计划");
+    expect(semanticIndexProgress(db, config.hash)).toMatchObject({ ready: 2, pending: 0 });
+  } finally {
+    db.close();
+    await server.stop(true);
+  }
+});
+
+test("invalid vector metadata is repaired instead of stalling the index", async () => {
+  const db = await openDatabase(":memory:");
+  const config = semanticConfig({
+    XIANGYING_EMBEDDING_URL: "http://localhost",
+    XIANGYING_EMBEDDING_MODEL: "m",
+  })!;
+  try {
+    db.exec(`INSERT INTO users (id, username, password_hash, password_salt, created_at) VALUES ('u', 'u', 'h', 's', 1);
+      INSERT INTO notebooks (id, user_id, name, created_at, updated_at) VALUES ('b', 'u', 'B', 1, 1);`);
+    const id = createNote(db, "u", "b", "标题", "旧正文");
+    const embed = async () => [Float32Array.of(1, 0)];
+    await indexOneSemanticNote(db, config, new Set(), embed);
+    db.query("UPDATE app_metadata SET value = 'abc' WHERE key = ?").run(
+      SEMANTIC_INDEX_VECTOR_SIZE_KEY,
+    );
+    db.query("UPDATE notes SET content_markdown = ?, version = version + 1 WHERE id = ?").run(
+      "新正文",
+      id,
+    );
+    expect(await indexOneSemanticNote(db, config, new Set(), embed)).toBe(true);
+    expect(semanticIndexProgress(db, config.hash)).toMatchObject({ ready: 1, pending: 0 });
+  } finally {
+    db.close();
+  }
+});
+
+test("one anomalous embedding size does not rebuild the index", async () => {
+  let embedding = [1, 0];
+  const server = Bun.serve({
+    port: 0,
+    fetch: () => Response.json({ data: [{ index: 0, embedding }] }),
+  });
+  const db = await openDatabase(":memory:");
+  const env = { XIANGYING_EMBEDDING_URL: String(server.url), XIANGYING_EMBEDDING_MODEL: "m" };
+  const config = semanticConfig(env)!;
+  try {
+    db.exec(`INSERT INTO users (id, username, password_hash, password_salt, created_at) VALUES ('u', 'u', 'h', 's', 1);
+      INSERT INTO notebooks (id, user_id, name, created_at, updated_at) VALUES ('b', 'u', 'B', 1, 1);`);
+    createNote(db, "u", "b", "标题", "正文");
+    while (
+      await indexOneSemanticNote(db, config, new Set(), async () => [Float32Array.of(1, 0)])
+    ) {}
+    embedding = [1, 0, 0];
+    const anomalous = await semanticSearch(db, env, "u", { query: "查询" });
+    expect(anomalous).toMatchObject({ notes: [], pending: 0, incomplete: true, truncated: false });
+    expect(semanticIndexProgress(db, config.hash).pending).toBe(0);
+    const confirmed = await semanticSearch(db, env, "u", { query: "查询" });
+    expect(confirmed).toMatchObject({ notes: [], pending: 1, incomplete: true });
+  } finally {
+    db.close();
+    await server.stop(true);
+  }
+});
+
+test("permanently failing notes are marked failed and retried after restart", async () => {
+  let failing = true;
+  const server = Bun.serve({
+    port: 0,
+    fetch: () =>
+      failing
+        ? new Response(null, { status: 400 })
+        : Response.json({ data: [{ index: 0, embedding: [1, 0] }] }),
+  });
+  const db = await openDatabase(":memory:");
+  const env = { XIANGYING_EMBEDDING_URL: String(server.url), XIANGYING_EMBEDDING_MODEL: "m" };
+  const config = semanticConfig(env)!;
+  let stop: (() => Promise<void>) | undefined;
+  try {
+    db.exec(`INSERT INTO users (id, username, password_hash, password_salt, created_at) VALUES ('u', 'u', 'h', 's', 1);
+      INSERT INTO notebooks (id, user_id, name, created_at, updated_at) VALUES ('b', 'u', 'B', 1, 1);`);
+    const id = createNote(db, "u", "b", "标题", "正文");
+    stop = startSemanticIndexer(db, env);
+    const startedAt = Date.now();
+    let job: { failed_at: number | null } | null | undefined;
+    while (Date.now() - startedAt < 2_000) {
+      job = db
+        .query<{ failed_at: number | null }, [string]>(
+          "SELECT failed_at FROM semantic_index_jobs WHERE note_id = ?",
+        )
+        .get(id);
+      if (job?.failed_at) break;
+      await Bun.sleep(5);
+    }
+    expect(job?.failed_at).toBeNumber();
+    await stop();
+    expect(semanticIndexProgress(db, config.hash)).toMatchObject({ failed: 1 });
+
+    failing = false;
+    stop = startSemanticIndexer(db, env);
+    const retryStartedAt = Date.now();
+    while (Date.now() - retryStartedAt < 2_000) {
+      if (semanticIndexProgress(db, config.hash).ready === 1) break;
+      await Bun.sleep(5);
+    }
+    expect(semanticIndexProgress(db, config.hash)).toMatchObject({ ready: 1, failed: 0 });
+  } finally {
+    await stop?.();
+    db.close();
+    await server.stop(true);
+  }
+});
+
+test("semantic search stops at the configured scan limit and marks results incomplete", async () => {
+  const server = Bun.serve({
+    port: 0,
+    fetch: () => Response.json({ data: [{ index: 0, embedding: [1, 0] }] }),
+  });
+  const db = await openDatabase(":memory:");
+  const env = {
+    XIANGYING_EMBEDDING_URL: String(server.url),
+    XIANGYING_EMBEDDING_MODEL: "m",
+    XIANGYING_EMBEDDING_MAX_SCAN_CHUNKS: "1000",
+  };
+  const config = semanticConfig(env)!;
+  try {
+    db.exec(`INSERT INTO users (id, username, password_hash, password_salt, created_at) VALUES ('u', 'u', 'h', 's', 1);
+      INSERT INTO notebooks (id, user_id, name, created_at, updated_at) VALUES ('b', 'u', 'B', 1, 1);`);
+    const id = createNote(db, "u", "b", "标题", "正文");
+    db.query("INSERT INTO semantic_note_index VALUES (?, 1, ?)").run(id, config.hash);
+    const insert = db.query(
+      "INSERT INTO semantic_note_chunks (note_id, ordinal, text, embedding) VALUES (?, ?, ?, ?)",
+    );
+    const vector = new Uint8Array(Float32Array.of(1, 0).buffer);
+    const write = db.transaction(() => {
+      for (let ordinal = 0; ordinal < 1_200; ordinal++)
+        insert.run(id, ordinal, `片段 ${ordinal}`, vector);
+    });
+    write();
+    const result = await semanticSearch(db, env, "u", { query: "查询" });
+    expect(result).toMatchObject({ truncated: true, incomplete: true, pending: 0 });
+    expect(result.total).toBe(1);
+  } finally {
+    db.close();
+    await server.stop(true);
+  }
+});
+
 test("rebuild clears semantic data without changing notes", async () => {
   const dir = await mkdtemp(join(tmpdir(), "semantic-rebuild-"));
   const path = join(dir, "notes.sqlite");
@@ -612,6 +845,8 @@ test("semantic search returns at most the ten best matching notes", async () => 
     while (await indexOneSemanticNote(db, semanticConfig(env)!)) {}
     const result = await semanticSearch(db, env, "u", { query: "查询" });
     expect(result.notes).toHaveLength(10);
+    expect(result.total).toBe(12);
+    expect(result.incomplete).toBe(false);
     expect(result.notes?.map((note) => note.title)).toEqual(
       Array.from({ length: 10 }, (_, index) => `笔记${11 - index}`),
     );

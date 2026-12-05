@@ -1,7 +1,24 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
-import type { NoteView } from "../../../shared/types";
+import type { NoteSummary, NoteView, SemanticSearchResponse } from "../../../shared/types";
 import { api } from "../../api";
 import { queryKeys } from "../../core/query-keys";
+
+const SEMANTIC_SEARCH_REFRESH_MS = 4_000;
+
+type NotesPage =
+  | SemanticSearchResponse
+  | {
+      notes: NoteSummary[];
+      total?: number;
+      hasMore?: boolean;
+      nextCursor?: string;
+    };
+
+export function semanticSearchPage(page: unknown): SemanticSearchResponse | null {
+  return page && typeof page === "object" && "pending" in page
+    ? (page as SemanticSearchResponse)
+    : null;
+}
 
 export function useNotesListQuery({
   userId,
@@ -20,7 +37,7 @@ export function useNotesListQuery({
 }) {
   return useInfiniteQuery({
     queryKey: queryKeys.notes.list(userId ?? "", { view, notebookId, query, searchMode }),
-    queryFn: ({ pageParam, signal }) =>
+    queryFn: ({ pageParam, signal }): Promise<NotesPage> =>
       searchMode === "semantic" && query.trim() && view !== "trash"
         ? api.semanticSearch({ view, query, notebookId }, { signal })
         : api.listNotes(
@@ -34,9 +51,17 @@ export function useNotesListQuery({
             { signal },
           ),
     initialPageParam: undefined as string | undefined,
-    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+    getNextPageParam: (lastPage) =>
+      "nextCursor" in lastPage ? (lastPage.nextCursor ?? undefined) : undefined,
     retry: searchMode === "semantic" && Boolean(query.trim()) ? false : undefined,
     refetchOnWindowFocus: searchMode === "semantic" && Boolean(query.trim()) ? false : undefined,
+    refetchInterval: (currentQuery) => {
+      if (searchMode !== "semantic" || !query.trim() || view === "trash") return false;
+      const page = semanticSearchPage(currentQuery.state.data?.pages[0]);
+      if (!page) return false;
+      if (page.failed > 0 || page.truncated) return false;
+      return page.pending > 0 || page.incomplete ? SEMANTIC_SEARCH_REFRESH_MS : false;
+    },
     enabled: enabled && Boolean(userId),
   });
 }

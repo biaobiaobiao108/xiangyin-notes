@@ -76,9 +76,14 @@ export function syncNoteShortSearchTerms(
 export function searchableNoteTextFromMarkdown(
   markdown: string,
   parsedTokens?: ReturnType<Lexer["lex"]>,
+  wikiLinkText?: Parameters<typeof searchableTextFromMarkdown>[2],
 ) {
   // Live link titles are looked up at query time. Keep aliases in full-text search.
-  return searchableTextFromMarkdown(markdown, parsedTokens, (link) => link.alias || " ");
+  return searchableTextFromMarkdown(
+    markdown,
+    parsedTokens,
+    wikiLinkText ?? ((link) => link.alias || " "),
+  );
 }
 
 export function syncNoteTitleShortSearchTerms(

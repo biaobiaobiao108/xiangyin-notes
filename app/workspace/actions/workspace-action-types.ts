@@ -114,6 +114,7 @@ export const commandActionKeys = [
   "navigationIntentRef",
   "searchOriginRef",
   "kanbanReturnRef",
+  "reloadNotes",
   "mobile",
 ] as const satisfies readonly (keyof UseWorkspaceActionsOptions)[];
 

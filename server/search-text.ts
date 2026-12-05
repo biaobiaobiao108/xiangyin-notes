@@ -36,7 +36,15 @@ type MarkdownTextToken = {
 };
 
 function appendMarkdownText(token: MarkdownTextToken, output: string[]) {
-  if (token.type === "html" || token.type === "image") return;
+  if (token.type === "image") {
+    if (typeof token.text === "string") output.push(token.text);
+    return;
+  }
+  if (token.type === "html") {
+    const text = visibleHtmlText(token.text ?? "");
+    if (text) output.push(text);
+    return;
+  }
   if (token.type === "br" || token.type === "space") {
     output.push("\n");
     return;
@@ -70,6 +78,40 @@ function appendMarkdownText(token: MarkdownTextToken, output: string[]) {
     token.type === "code"
   )
     output.push("\n");
+}
+
+const HTML_ENTITIES: Record<string, string> = {
+  amp: "&",
+  apos: "'",
+  gt: ">",
+  lt: "<",
+  nbsp: " ",
+  quot: '"',
+};
+
+function decodeHtmlEntities(value: string) {
+  return value.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (match, entity: string) => {
+    if (entity.startsWith("#")) {
+      const codePoint =
+        entity[1]?.toLowerCase() === "x"
+          ? Number.parseInt(entity.slice(2), 16)
+          : Number(entity.slice(1));
+      return Number.isInteger(codePoint) && codePoint > 0 && codePoint <= 0x10ffff
+        ? String.fromCodePoint(codePoint)
+        : match;
+    }
+    return HTML_ENTITIES[entity.toLowerCase()] ?? match;
+  });
+}
+
+function visibleHtmlText(value: string) {
+  if (!value.includes("<")) return decodeHtmlEntities(value);
+  return decodeHtmlEntities(
+    value
+      .replace(/<!--[\s\S]*?-->/g, " ")
+      .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ")
+      .replace(/<[^>]*>/g, " "),
+  );
 }
 
 export function normalizeSearchTitle(title: string) {

@@ -54,6 +54,15 @@ export type Note = NoteSummary & {
   contentMarkdown: string;
 };
 
+export type SemanticSearchResponse = {
+  notes: NoteSummary[];
+  total: number;
+  incomplete: boolean;
+  pending: number;
+  failed: number;
+  truncated: boolean;
+};
+
 export type Memo = {
   id: string;
   contentMarkdown: string;

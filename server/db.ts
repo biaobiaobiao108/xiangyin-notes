@@ -18,7 +18,7 @@ const DEFAULT_SCHEMA_PATH = "./database/schema.sql";
 const BASELINE_SCHEMA_VERSION = 1;
 
 export const MIN_SUPPORTED_SCHEMA_VERSION = BASELINE_SCHEMA_VERSION;
-export const CURRENT_SCHEMA_VERSION = 17;
+export const CURRENT_SCHEMA_VERSION = 18;
 export const SEARCH_INDEX_REBUILD_KEY = "search-index-rebuild-required";
 export const NOTE_SEARCH_REVISION_KEY = "note-search-revision";
 
@@ -412,6 +412,69 @@ const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
         INSERT INTO semantic_index_jobs (note_id)
           SELECT new.id WHERE new.deleted_at IS NULL
           ON CONFLICT(note_id) DO UPDATE SET available_at = 0;
+      END;
+    `),
+  },
+  {
+    sourceVersion: 17,
+    targetVersion: 18,
+    migrate: (database) =>
+      database.exec(`
+      ALTER TABLE semantic_index_jobs ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE semantic_index_jobs ADD COLUMN last_error TEXT;
+      ALTER TABLE semantic_index_jobs ADD COLUMN failed_at INTEGER;
+      CREATE INDEX semantic_index_jobs_pending
+        ON semantic_index_jobs(available_at, note_id) WHERE failed_at IS NULL;
+
+      DROP TRIGGER semantic_index_note_update;
+      CREATE TRIGGER semantic_index_note_update
+      AFTER UPDATE OF title, content_markdown, deleted_at ON notes
+      WHEN old.title IS NOT new.title OR old.content_markdown IS NOT new.content_markdown
+        OR old.deleted_at IS NOT new.deleted_at
+      BEGIN
+        UPDATE notes SET semantic_revision = old.semantic_revision + 1 WHERE id = new.id;
+        DELETE FROM semantic_index_jobs WHERE note_id = new.id AND new.deleted_at IS NOT NULL;
+        INSERT INTO semantic_index_jobs (note_id)
+          SELECT new.id WHERE new.deleted_at IS NULL
+          ON CONFLICT(note_id) DO UPDATE SET
+            available_at = 0, attempts = 0, last_error = NULL, failed_at = NULL;
+      END;
+
+      CREATE TRIGGER semantic_index_link_update
+      AFTER UPDATE OF title, deleted_at ON notes
+      WHEN old.title IS NOT new.title OR old.deleted_at IS NOT new.deleted_at
+      BEGIN
+        INSERT INTO semantic_index_jobs (note_id)
+          SELECT DISTINCT l.source_note_id
+          FROM note_links l
+          JOIN notes s ON s.id = l.source_note_id AND s.deleted_at IS NULL
+          WHERE l.target_note_id = new.id AND l.user_id = new.user_id
+          ON CONFLICT(note_id) DO UPDATE SET
+            available_at = 0, attempts = 0, last_error = NULL, failed_at = NULL;
+      END;
+
+      CREATE TRIGGER semantic_index_link_insert
+      AFTER INSERT ON notes
+      BEGIN
+        INSERT INTO semantic_index_jobs (note_id)
+          SELECT DISTINCT l.source_note_id
+          FROM note_links l
+          JOIN notes s ON s.id = l.source_note_id AND s.deleted_at IS NULL
+          WHERE l.target_note_id = new.id AND l.user_id = new.user_id
+          ON CONFLICT(note_id) DO UPDATE SET
+            available_at = 0, attempts = 0, last_error = NULL, failed_at = NULL;
+      END;
+
+      CREATE TRIGGER semantic_index_link_delete
+      AFTER DELETE ON notes
+      BEGIN
+        INSERT INTO semantic_index_jobs (note_id)
+          SELECT DISTINCT l.source_note_id
+          FROM note_links l
+          JOIN notes s ON s.id = l.source_note_id AND s.deleted_at IS NULL
+          WHERE l.target_note_id = old.id AND l.user_id = old.user_id
+          ON CONFLICT(note_id) DO UPDATE SET
+            available_at = 0, attempts = 0, last_error = NULL, failed_at = NULL;
       END;
     `),
   },

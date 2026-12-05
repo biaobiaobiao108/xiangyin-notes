@@ -21,9 +21,10 @@ import {
   toNoteSummary,
   type NoteUpdatedPosition,
 } from "../helpers";
-import { useNotesListQuery } from "./notes-query";
+import { semanticSearchPage, useNotesListQuery } from "./notes-query";
 
 type Ref<T> = { current: T };
+
 type Options = {
   userId: string | null;
   view: NoteView;
@@ -145,7 +146,7 @@ export function useWorkspaceNoteList({
     const orderedNotes = sortNotes(notesToDisplay);
     const total = Math.max(pages[0]?.total ?? 0, orderedNotes.length);
     const lastPage = pages.at(-1);
-    const nextCursor = lastPage?.nextCursor ?? null;
+    const nextCursor = lastPage && "nextCursor" in lastPage ? (lastPage.nextCursor ?? null) : null;
     const boundary = lastPage?.notes.at(-1) ?? null;
     setTotalNotes(total);
     setHasMoreNotes(Boolean(hasNextPage));
@@ -229,10 +230,10 @@ export function useWorkspaceNoteList({
   }, [invalidateInactiveLists, refetch]);
 
   return {
-    semanticPending:
-      data?.pages[0] && "pending" in data.pages[0] && typeof data.pages[0].pending === "number"
-        ? data.pages[0].pending
-        : 0,
+    semanticPending: semanticSearchPage(data?.pages[0])?.pending ?? 0,
+    semanticFailed: semanticSearchPage(data?.pages[0])?.failed ?? 0,
+    semanticIncomplete: semanticSearchPage(data?.pages[0])?.incomplete ?? false,
+    semanticTruncated: semanticSearchPage(data?.pages[0])?.truncated ?? false,
     loadMoreNotes,
     loadMoreError,
     isLoadingMore: isFetchingNextPage,

@@ -26,6 +26,7 @@ export type UseWorkspaceNavigationOptions = {
   kanbanReturnRef: Ref<boolean>;
   searchOriginRef: Ref<{ view: NoteView; notebookId?: string } | null>;
   requestListTransition: () => void;
+  refreshNotes: () => void;
   openMobileList: Mobile["openMobileList"];
   openMobileTasks: Mobile["openMobileTasks"];
   openMobileKanban: Mobile["openMobileKanban"];
@@ -147,6 +148,7 @@ export function applyWorkspaceQueryChange(options: UseWorkspaceNavigationOptions
       query: next,
       searchOrigin: options.searchOriginRef.current,
     });
+    if (next === options.query) options.refreshNotes();
     return;
   }
   if (options.query) options.requestListTransition();

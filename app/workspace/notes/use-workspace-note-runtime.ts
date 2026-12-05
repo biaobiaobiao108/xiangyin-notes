@@ -177,6 +177,9 @@ export function useWorkspaceNoteRuntime(options: UseWorkspaceNoteRuntimeOptions)
     noteList: {
       visibleNotes,
       semanticPending: noteList.semanticPending,
+      semanticFailed: noteList.semanticFailed,
+      semanticIncomplete: noteList.semanticIncomplete,
+      semanticTruncated: noteList.semanticTruncated,
       status: listStatus,
       total: collection.totalNotes,
       hasMore: collection.hasMoreNotes,

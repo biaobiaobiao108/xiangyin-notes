@@ -16,7 +16,7 @@ import { playEntranceAnimation } from "../animation";
 import { FloatingScrollbar } from "../floating-scrollbar";
 import { resolveNoteClickAction, type NoteSelectionClick } from "./note-list-selection";
 import { EmptyTrashButton } from "./panels/empty-trash-button";
-import { getNoteTags, relativeDate, sortNotes } from "./helpers";
+import { getNoteTags, relativeDate, semanticSearchNotice, sortNotes } from "./helpers";
 import { NOTE_DRAG_MIME_TYPE, setNoteDragImage } from "../ui/note-drag-drop";
 import { NoteTags } from "./note-tags";
 import { useVirtualCardMasonry } from "./use-virtual-card-masonry";
@@ -41,6 +41,9 @@ export type NoteCardGridPanelProps = {
   query: string;
   semanticSearch?: boolean;
   semanticPending?: number;
+  semanticFailed?: number;
+  semanticIncomplete?: boolean;
+  semanticTruncated?: boolean;
   onClearQuery: () => void;
   notebooks: Notebook[];
   onToggleFavoriteNote: (note: NoteSummary) => void;
@@ -72,6 +75,9 @@ export const NoteCardGridPanel = memo(function NoteCardGridPanel({
   query,
   semanticSearch = false,
   semanticPending = 0,
+  semanticFailed = 0,
+  semanticIncomplete = false,
+  semanticTruncated = false,
   onClearQuery,
   notebooks,
   onToggleFavoriteNote,
@@ -88,6 +94,12 @@ export const NoteCardGridPanel = memo(function NoteCardGridPanel({
   inert = false,
 }: NoteCardGridPanelProps) {
   const panelRef = useRef<HTMLElement>(null);
+  const semanticNotice = semanticSearchNotice(
+    semanticPending,
+    semanticFailed,
+    semanticIncomplete,
+    semanticTruncated,
+  );
   const gridScrollRef = useRef<HTMLDivElement>(null);
   const loadMoreSentinelRef = useRef<HTMLDivElement>(null);
   const sortedNotes = useMemo(() => sortNotes(notes), [notes]);
@@ -271,8 +283,8 @@ export const NoteCardGridPanel = memo(function NoteCardGridPanel({
             disabled={trashBusy || total === 0}
           />
         )}
-        {semanticSearch && query && semanticPending > 0 && (
-          <p role="status">{semanticPending} 篇待索引，结果不完整</p>
+        {semanticSearch && query && semanticNotice && (
+          <p role={semanticFailed > 0 ? "alert" : "status"}>{semanticNotice}</p>
         )}
         <div
           id="card-grid-scroll-region"

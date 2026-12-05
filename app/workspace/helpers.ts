@@ -89,10 +89,24 @@ export function searchResultLabel(query: string, total: number) {
   return `包含“${query}”的笔记 · 共 ${total} 篇`;
 }
 
+export function semanticSearchNotice(
+  pending: number,
+  failed: number,
+  incomplete: boolean,
+  truncated: boolean,
+) {
+  const parts: string[] = [];
+  if (failed > 0) parts.push(`${failed} 篇索引失败`);
+  if (pending > 0) parts.push(`${pending} 篇待索引`);
+  if (truncated) parts.push("索引数据量过大");
+  if (!parts.length && incomplete) parts.push("索引状态更新中");
+  return parts.length ? `${parts.join("，")}，结果不完整` : "";
+}
+
 export function sortNotes(notes: NoteSummary[]) {
   return [...notes].sort((a, b) =>
     a.semanticScore !== undefined && b.semanticScore !== undefined
-      ? b.semanticScore - a.semanticScore || compareUpdatedPosition(a, b)
+      ? b.semanticScore - a.semanticScore || a.id.localeCompare(b.id)
       : compareUpdatedPosition(a, b),
   );
 }

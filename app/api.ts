@@ -14,6 +14,7 @@ import type {
   KanbanPlacement,
   Memo,
   MemoFacets,
+  SemanticSearchResponse,
 } from "../shared/types";
 import { normalizeNoteId } from "../shared/note-id";
 import { createUuid } from "./uuid";
@@ -92,10 +93,11 @@ export const api = {
     params: { query: string; view: NoteView; notebookId?: string },
     options?: RequestOptions,
   ) =>
-    request<{ notes: NoteSummary[]; total: number; incomplete: boolean; pending: number }>(
-      "/api/notes/semantic-search",
-      { ...options, method: "POST", body: JSON.stringify(params) },
-    ),
+    request<SemanticSearchResponse>("/api/notes/semantic-search", {
+      ...options,
+      method: "POST",
+      body: JSON.stringify(params),
+    }),
   getNote: (id: string, options?: RequestOptions) =>
     request<{ note: Note }>(`/api/notes/${id}`, options),
   getNoteSummary: (id: string, options?: RequestOptions) =>

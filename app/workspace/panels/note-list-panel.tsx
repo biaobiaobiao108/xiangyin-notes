@@ -18,7 +18,14 @@ import { playEntranceAnimation } from "../../animation";
 import { EmptyTrashButton } from "./empty-trash-button";
 import type { OutlineItem } from "../../editor-metrics";
 import { FloatingScrollbar } from "../../floating-scrollbar";
-import { groupNotes, type NoteGroup, searchResultLabel, sortNotes, viewLabel } from "../helpers";
+import {
+  groupNotes,
+  type NoteGroup,
+  searchResultLabel,
+  semanticSearchNotice,
+  sortNotes,
+  viewLabel,
+} from "../helpers";
 import { NOTE_DRAG_MIME_TYPE, setNoteDragImage } from "../../ui/note-drag-drop";
 import { NoteListRow } from "../note-list-row";
 import {
@@ -49,6 +56,9 @@ type NoteListPanelProps = {
   query: string;
   semanticSearch?: boolean;
   semanticPending?: number;
+  semanticFailed?: number;
+  semanticIncomplete?: boolean;
+  semanticTruncated?: boolean;
   currentNotebookName?: string;
   onNewNote?: () => void;
   creatingNote?: boolean;
@@ -93,6 +103,9 @@ export const NoteListPanel = memo(function NoteListPanel({
   query,
   semanticSearch = false,
   semanticPending = 0,
+  semanticFailed = 0,
+  semanticIncomplete = false,
+  semanticTruncated = false,
   currentNotebookName,
   onNewNote,
   creatingNote = false,
@@ -334,7 +347,14 @@ export const NoteListPanel = memo(function NoteListPanel({
   const heading = query ? "搜索结果" : (currentNotebookName ?? viewLabel(view));
   const truncated = hasMore;
   const hasLoadMoreRow = hasMore && Boolean(onLoadMore);
-  const listSize = Math.max(total, sortedNotes.length);
+  const semanticResults = semanticSearch && Boolean(query);
+  const listSize = semanticResults ? sortedNotes.length : Math.max(total, sortedNotes.length);
+  const semanticNotice = semanticSearchNotice(
+    semanticPending,
+    semanticFailed,
+    semanticIncomplete,
+    semanticTruncated,
+  );
   const listStyle: CSSProperties | undefined = virtualList.isVirtualized
     ? { position: "relative", height: `${virtualList.totalHeight + (hasLoadMoreRow ? 76 : 0)}px` }
     : undefined;
@@ -440,6 +460,9 @@ export const NoteListPanel = memo(function NoteListPanel({
               query={query}
               semanticSearch={semanticSearch}
               semanticPending={semanticPending}
+              semanticFailed={semanticFailed}
+              semanticIncomplete={semanticIncomplete}
+              semanticTruncated={semanticTruncated}
               onBack={onOpenSidebar}
               onEmptyTrash={onEmptyTrash}
               trashBusy={trashBusy}
@@ -460,7 +483,7 @@ export const NoteListPanel = memo(function NoteListPanel({
                   <p>
                     {query
                       ? semanticSearch
-                        ? `语义搜索 · ${total} 篇${semanticPending ? ` · ${semanticPending} 篇待索引，结果不完整` : ""}`
+                        ? `语义搜索 · ${total} 篇${total > notes.length ? ` · 已显示 ${notes.length} 篇` : ""}${semanticNotice ? ` · ${semanticNotice}` : ""}`
                         : searchResultLabel(query, total)
                       : `${truncated ? total : notes.length} 篇笔记`}
                     {truncated && <> · 已显示最近 {notes.length} 篇</>}

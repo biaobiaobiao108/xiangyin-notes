@@ -1,6 +1,6 @@
 import { ChevronLeft } from "lucide-react";
 import { EmptyTrashButton } from "./empty-trash-button";
-import { searchResultLabel } from "../helpers";
+import { searchResultLabel, semanticSearchNotice } from "../helpers";
 
 type MobileCollectionHeaderProps = {
   heading: string;
@@ -10,6 +10,9 @@ type MobileCollectionHeaderProps = {
   query: string;
   semanticSearch?: boolean;
   semanticPending?: number;
+  semanticFailed?: number;
+  semanticIncomplete?: boolean;
+  semanticTruncated?: boolean;
   onBack: () => void;
   onEmptyTrash?: () => void;
   trashBusy?: boolean;
@@ -24,10 +27,19 @@ export function MobileCollectionHeader({
   query,
   semanticSearch = false,
   semanticPending = 0,
+  semanticFailed = 0,
+  semanticIncomplete = false,
+  semanticTruncated = false,
   onBack,
   onEmptyTrash,
   trashBusy = false,
 }: MobileCollectionHeaderProps) {
+  const semanticNotice = semanticSearchNotice(
+    semanticPending,
+    semanticFailed,
+    semanticIncomplete,
+    semanticTruncated,
+  );
   return (
     <header className="list-header mobile-collection-header">
       <button
@@ -45,7 +57,7 @@ export function MobileCollectionHeader({
           <p>
             {query
               ? semanticSearch
-                ? `语义搜索 · ${total} 篇${semanticPending ? ` · ${semanticPending} 篇待索引，结果不完整` : ""}`
+                ? `语义搜索 · ${total} 篇${semanticNotice ? ` · ${semanticNotice}` : ""}`
                 : searchResultLabel(query, total)
               : `${total} 篇笔记`}
             {shown < total && <> · 已显示 {shown} 篇</>}
