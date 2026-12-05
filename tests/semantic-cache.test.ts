@@ -5,6 +5,7 @@ import {
   clearSemanticCaches,
   clearVectorRowsForNote,
   storeVectorRows,
+  waitForShared,
 } from "../server/semantic-cache";
 
 test("query cache deduplicates in-flight loads and serves the cached vector", async () => {
@@ -38,5 +39,27 @@ test("vector cache is bounded and can be cleared per note", () => {
   expect(cachedVectorRows("hash:f32:b:1:2", 1024)).toBe(b);
   storeVectorRows("hash:f32:c:1:2", a, 1);
   expect(cachedVectorRows("hash:f32:c:1:2", 1024)).toBeUndefined();
+  clearSemanticCaches();
+});
+
+test("one caller cancelling does not cancel a shared query", async () => {
+  clearSemanticCaches();
+  let calls = 0;
+  let resolve!: (value: Float32Array) => void;
+  const gate = new Promise<Float32Array>((done) => {
+    resolve = done;
+  });
+  const load = () => {
+    calls++;
+    return gate;
+  };
+  const controller = new AbortController();
+  const cancelled = waitForShared(cachedQueryVector("shared", 4, 60_000, load), controller.signal);
+  const waiting = waitForShared(cachedQueryVector("shared", 4, 60_000, load), undefined);
+  controller.abort();
+  await expect(cancelled).rejects.toMatchObject({ name: "AbortError" });
+  resolve(Float32Array.from([1, 0]));
+  await expect(waiting).resolves.toEqual(Float32Array.from([1, 0]));
+  expect(calls).toBe(1);
   clearSemanticCaches();
 });

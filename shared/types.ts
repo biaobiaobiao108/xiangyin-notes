@@ -75,8 +75,15 @@ export type Note = NoteSummary & {
 export type SemanticSearchResponse = {
   reranked?: boolean;
   rerankStatus?: "success" | "disabled" | "invalid" | "timeout" | "http_error";
+  lexicalStatus?: "success" | "error";
   degraded?: boolean;
-  degradedReason?: "embedding_timeout" | "embedding_error";
+  degradedReason?:
+    | "embedding_timeout"
+    | "embedding_error"
+    | "rerank_invalid"
+    | "rerank_timeout"
+    | "rerank_http_error"
+    | "lexical_error";
   notes: NoteSummary[];
   total: number;
   incomplete: boolean;

@@ -16,6 +16,8 @@ import {
 } from "./semantic-chunks";
 import {
   isExplicitWindowQuery,
+  isOperationQuery,
+  queryWindowActionMatchers,
   SEMANTIC_EVIDENCE_CANDIDATES,
   SEMANTIC_EVIDENCE_SCORE_GAP,
   selectSemanticEvidence,
@@ -27,6 +29,7 @@ import {
   clearSemanticCaches,
   clearVectorRowsForNote,
   storeVectorRows,
+  waitForShared,
   type CachedVectorRow,
 } from "./semantic-cache";
 import { dotFloat32, dotInt8, quantizeVector, toFloat32 } from "./semantic-vector";
@@ -1144,13 +1147,14 @@ export async function semanticSearch(
   const structured = useStructured(config);
   let vector: Float32Array;
   let lexical: Array<{ id: string; ordinal: number }> = [];
+  let lexicalStatus: "success" | "error" = "success";
   try {
     const queryKey = `${config.hash}\0${config.queryPrefix}${query}`;
     const embedding = cachedQueryVector(queryKey, config.queryCacheSize, 3_600_000, async () => {
       const [value] = await embed(
         config,
         config.queryPrefix + query,
-        input.signal,
+        undefined,
         config.queryTimeoutMs,
       );
       return value;
@@ -1160,9 +1164,10 @@ export async function semanticSearch(
         lexical = structuredLexicalCandidates(database, config, userId, input, query);
       } catch {
         lexical = [];
+        lexicalStatus = "error";
       }
     }
-    vector = await embedding;
+    vector = await waitForShared(embedding, input.signal);
   } catch (error) {
     if (input.signal?.aborted)
       return { error: { code: "SEMANTIC_SEARCH_CANCELLED", message: "语义搜索已取消" } };
@@ -1185,6 +1190,7 @@ export async function semanticSearch(
         false,
         true,
         degradedReason,
+        lexicalStatus,
       );
     }
     return { error: { code: "SEMANTIC_PROVIDER_ERROR", message: "嵌入服务不可用，请稍后重试" } };
@@ -1287,6 +1293,7 @@ export async function semanticSearch(
       dimensionsChanged,
       false,
       undefined,
+      lexicalStatus,
     );
   }
   const ranked: (ScoredNote & { id: string })[] = [];
@@ -1499,10 +1506,17 @@ const SUBJECT_STOP = new Set([
   "can",
   "could",
   "should",
+  "would",
   "the",
   "and",
   "for",
   "with",
+  "from",
+  "into",
+  "this",
+  "that",
+  "these",
+  "those",
   "ctrl",
   "control",
   "cmd",
@@ -1513,26 +1527,106 @@ const SUBJECT_STOP = new Set([
   "meta",
   "fn",
   "tab",
+  "tabs",
   "esc",
   "enter",
   "space",
   "arrow",
+  "return",
+  "backspace",
+  "delete",
+  "home",
+  "end",
+  "page",
+  "close",
+  "closed",
+  "closing",
+  "open",
+  "reopen",
+  "restore",
+  "move",
+  "focus",
+  "switch",
+  "next",
+  "previous",
+  "prev",
+  "current",
+  "window",
+  "windows",
+  "pane",
+  "panes",
+  "split",
+  "terminal",
+  "editor",
+  "shell",
+  "screen",
+  "mode",
+  "key",
+  "keys",
+  "shortcut",
+  "shortcuts",
+  "layout",
+  "buffer",
+  "session",
+  "sessions",
+  "config",
+  "settings",
+  "file",
+  "files",
+  "note",
+  "notes",
+  "search",
+  "query",
+  "index",
+  "remove",
+  "keep",
+  "only",
+  "all",
+  "left",
+  "right",
+  "up",
+  "down",
   "mac",
   "macos",
+  "macbook",
+  "imac",
+  "iphone",
+  "ipad",
+  "ios",
+  "android",
+  "linux",
+  "pc",
 ]);
 
-function subjectToken(text: string) {
+function subjectTokens(text: string) {
   const tokens = text.normalize("NFKC").match(/\b[A-Za-z][A-Za-z0-9.+-]{2,}\b/g) ?? [];
-  return tokens.find((token) => {
-    if (SUBJECT_STOP.has(token.toLowerCase())) return false;
-    return /^[A-Z]/u.test(token) || /[A-Z]/u.test(token.slice(1)) || /\d/u.test(token);
-  });
+  return [
+    ...new Set(
+      tokens.map((token) => token.toLowerCase()).filter((token) => !SUBJECT_STOP.has(token)),
+    ),
+  ];
 }
 
-function noteMatchesSubject(title: string, heading: string, subject: string) {
-  const target = subject.toLowerCase();
-  return subjectToken(title)?.toLowerCase() === target || heading.toLowerCase().includes(target);
+function headingSubjects(heading: string) {
+  try {
+    const path = JSON.parse(heading);
+    return new Set(subjectTokens(Array.isArray(path) ? path.join(" ") : String(path)));
+  } catch {
+    return new Set<string>();
+  }
 }
+
+function evidenceMatchesTargets(title: string, heading: string, targets: Set<string>) {
+  if (!targets.size) return true;
+  const owners = headingSubjects(heading);
+  if (owners.size) return [...owners].some((owner) => targets.has(owner));
+  const primary = subjectTokens(title)[0];
+  return primary !== undefined && targets.has(primary);
+}
+
+const FIELD_QUERY = /(?:什么|哪个|哪些)\s*(?:版本)?字段|字段(?:名|是什么)|需要什么字段/u;
+const FIELD_VALUE =
+  /`[^`]+`|\b[a-z]+[A-Z][A-Za-z0-9]*\b|\b[a-z]+_[a-z0-9_]+\b|\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b|--[a-z][\w-]*/u;
 
 async function structuredSearchResults(
   database: SqliteDatabase,
@@ -1548,6 +1642,7 @@ async function structuredSearchResults(
   dimensionsChanged: boolean,
   degraded: boolean,
   degradedReason: string | undefined,
+  lexicalStatus: "success" | "error",
 ) {
   const startedAt = performance.now();
   const scope = `${input.notebookId ? " AND n.notebook_id = ?" : ""}${input.view === "favorites" ? " AND n.is_favorite = 1" : ""}${input.view === "inbox" ? " AND EXISTS (SELECT 1 FROM notebooks b WHERE b.id = n.notebook_id AND b.is_system = 1)" : ""}`;
@@ -1653,7 +1748,9 @@ async function structuredSearchResults(
   const wikiText = wikiLinkTextForUser(database, userId);
   const notes: NoteSummary[] = [];
   const windowQuery = isExplicitWindowQuery(query);
-  const subject = windowQuery ? subjectToken(query) : undefined;
+  const operationQuery = isOperationQuery(query);
+  const actionMatchers = windowQuery ? (queryWindowActionMatchers(query) ?? []) : [];
+  const targets = new Set(subjectTokens(query));
   for (const [id, matches] of byNote) {
     if (notes.length === limit) break;
     const primary = matches[0];
@@ -1673,14 +1770,6 @@ async function structuredSearchResults(
       relevance < 0.85 &&
       relevance - secondRelevance < 0.1;
     if (relevance === undefined || relevance < minimumScore || noAnswer || lexicalWeak) {
-      const heading: string[] = JSON.parse(primary.heading);
-      notes.push({
-        ...summary,
-        semanticEvidence: { version: 1, heading: heading.length ? heading : undefined },
-      });
-      continue;
-    }
-    if (subject && !noteMatchesSubject(row.title, primary.heading, subject)) {
       const heading: string[] = JSON.parse(primary.heading);
       notes.push({
         ...summary,
@@ -1715,72 +1804,144 @@ async function structuredSearchResults(
       );
     let chosenPassage: EvidencePassage = primary;
     let chosenEvidence = extract(primary);
+    const actionEvidence: Array<{
+      passage: EvidencePassage;
+      evidence: ReturnType<typeof extract>;
+    }> = [];
     if (windowQuery) {
-      type DirectEvidence = {
+      type ReviewedEvidence = {
         passage: EvidencePassage;
         evidence: ReturnType<typeof extract>;
         sameHeading: boolean;
         relevance: number;
       };
-      const direct: DirectEvidence[] = [];
+      const reviewed: ReviewedEvidence[] = [];
       const evaluated = new Set<number>();
-      const consider = (
-        passage: EvidencePassage,
-        evidence: ReturnType<typeof extract>,
-        sameHeading: boolean,
-        relevance: number,
-      ) => {
-        if (!evidence.direct || !evidence.semanticSnippet || !evidence.semanticEvidence.anchor)
-          return;
-        direct.push({ passage, evidence, sameHeading, relevance });
+      let fallbackHeading: string | undefined;
+      const owned = (heading: string) => evidenceMatchesTargets(row.title, heading, targets);
+      const review = (passage: EvidencePassage, sameHeading: boolean, relevance: number) => {
+        if (evaluated.has(passage.ordinal)) return;
+        evaluated.add(passage.ordinal);
+        if (!owned(passage.heading)) return;
+        fallbackHeading ??= passage.heading;
+        const evidence = passage === primary ? chosenEvidence : extract(passage);
+        if (!evidence.semanticSnippet || !evidence.semanticEvidence.anchor) return;
+        reviewed.push({ passage, evidence, sameHeading, relevance });
       };
-      consider(primary, chosenEvidence, true, primary.relevance ?? 0);
-      evaluated.add(primary.ordinal);
+      const primaryOwned = owned(primary.heading);
+      review(primary, primaryOwned, primary.relevance ?? 0);
       for (const passage of matches.slice(1)) {
         if (passage.relevance !== undefined && passage.relevance < minimumScore) continue;
-        evaluated.add(passage.ordinal);
-        consider(
+        review(
           passage,
-          extract(passage),
-          passage.heading === primary.heading,
+          passage.heading === primary.heading && primaryOwned,
           passage.relevance ?? 0,
         );
       }
-      if (!direct.length) {
-        const sectionKeys = new Set(matches.map((passage) => passage.heading));
-        let scanned = 0;
-        for (const [ordinal, chunk] of [
-          ...structuredSemanticChunks(row.title, source, config),
-        ].entries()) {
-          if (scanned >= 200) break;
-          if (evaluated.has(ordinal)) continue;
+      const covered = () =>
+        actionMatchers.every((matchesAction) =>
+          reviewed.some(({ evidence }) => matchesAction(evidence.semanticSnippet ?? "")),
+        );
+      let scanned = 0;
+      let scannedCharacters = 0;
+      let iterated = 0;
+      if (actionMatchers.length && !covered()) {
+        let ordinal = 0;
+        for (const chunk of structuredSemanticChunks(row.title, source, config)) {
+          if (
+            iterated++ >= 2000 ||
+            scanned >= 200 ||
+            scannedCharacters >= 120_000 ||
+            input.signal?.aborted
+          )
+            break;
+          const current = ordinal++;
+          if (evaluated.has(current)) continue;
           const heading = JSON.stringify(chunk.heading);
-          if (!sectionKeys.has(heading)) continue;
+          if (!owned(heading)) continue;
           scanned++;
-          const passage: EvidencePassage = {
-            ordinal,
-            text: chunk.text,
-            start_offset: chunk.start,
-            end_offset: chunk.end,
-            heading,
-            relevance: 0,
-          };
-          consider(passage, extract(passage), heading === primary.heading, 0);
+          scannedCharacters += chunk.text.length;
+          review(
+            {
+              ordinal: current,
+              text: chunk.text,
+              start_offset: chunk.start,
+              end_offset: chunk.end,
+              heading,
+              relevance: 0,
+            },
+            heading === primary.heading && primaryOwned,
+            0,
+          );
+          if (covered()) break;
         }
       }
-      if (direct.length) {
-        direct.sort(
+      if (!fallbackHeading) {
+        let ordinal = 0;
+        for (const chunk of structuredSemanticChunks(row.title, source, config)) {
+          if (ordinal++ >= 200) break;
+          const heading = JSON.stringify(chunk.heading);
+          if (owned(heading)) {
+            fallbackHeading = heading;
+            break;
+          }
+        }
+        fallbackHeading ??= JSON.stringify([row.title]);
+      }
+      const best = actionMatchers.map((matchesAction) => {
+        const candidates = reviewed.filter(({ evidence }) =>
+          matchesAction(evidence.semanticSnippet ?? ""),
+        );
+        candidates.sort(
           (left, right) =>
             Number(right.sameHeading) - Number(left.sameHeading) ||
             right.relevance - left.relevance ||
             left.passage.ordinal - right.passage.ordinal,
         );
-        chosenPassage = direct[0].passage;
-        chosenEvidence = direct[0].evidence;
+        return candidates[0];
+      });
+      if (best.length && best.every((entry) => entry !== undefined)) {
+        chosenPassage = best[0]!.passage;
+        chosenEvidence = { ...best[0]!.evidence, direct: true };
+        const seen = new Set([chosenPassage.ordinal]);
+        for (const entry of best.slice(1)) {
+          if (!entry || seen.has(entry.passage.ordinal)) continue;
+          seen.add(entry.passage.ordinal);
+          actionEvidence.push({ passage: entry.passage, evidence: entry.evidence });
+        }
+      } else {
+        chosenEvidence = { semanticEvidence: { version: 1 }, direct: false };
+        if (fallbackHeading) chosenPassage = { ...primary, heading: fallbackHeading };
       }
     }
     if (windowQuery && chosenEvidence.direct !== true) {
-      const heading: string[] = JSON.parse(primary.heading);
+      const heading: string[] = JSON.parse(chosenPassage.heading);
+      notes.push({
+        ...summary,
+        semanticEvidence: { version: 1, heading: heading.length ? heading : undefined },
+      });
+      continue;
+    }
+    if (
+      !windowQuery &&
+      operationQuery &&
+      targets.size &&
+      !evidenceMatchesTargets(row.title, chosenPassage.heading, targets)
+    ) {
+      const heading: string[] = JSON.parse(chosenPassage.heading);
+      notes.push({
+        ...summary,
+        semanticEvidence: { version: 1, heading: heading.length ? heading : undefined },
+      });
+      continue;
+    }
+    if (
+      !windowQuery &&
+      FIELD_QUERY.test(query) &&
+      chosenEvidence.semanticSnippet &&
+      !FIELD_VALUE.test(chosenEvidence.semanticSnippet)
+    ) {
+      const heading: string[] = JSON.parse(chosenPassage.heading);
       notes.push({
         ...summary,
         semanticEvidence: { version: 1, heading: heading.length ? heading : undefined },
@@ -1791,8 +1952,17 @@ async function structuredSearchResults(
     const related: NonNullable<NoteSummary["semanticRelatedEvidence"]> = [];
     if (semanticSnippet && semanticEvidence.anchor) {
       const quoted = new Set([semanticSnippet]);
+      for (const entry of actionEvidence) {
+        if (!entry.evidence.semanticSnippet || !entry.evidence.semanticEvidence.anchor) continue;
+        if (quoted.has(entry.evidence.semanticSnippet)) continue;
+        quoted.add(entry.evidence.semanticSnippet);
+        related.push({
+          snippet: entry.evidence.semanticSnippet,
+          evidence: entry.evidence.semanticEvidence,
+        });
+      }
       const chosenDirect = chosenEvidence.direct === true;
-      for (const passage of matches.slice(1)) {
+      for (const passage of actionMatchers.length > 1 ? [] : matches.slice(1)) {
         if (passage.ordinal === chosenPassage.ordinal) continue;
         // Similar sibling rows often describe competing choices within one section.
         if (passage.heading === chosenPassage.heading) continue;
@@ -1829,6 +1999,11 @@ async function structuredSearchResults(
       semanticRelatedEvidence: related.length ? related : undefined,
     });
   }
+  if (operationQuery)
+    notes.sort(
+      (left, right) =>
+        Number(Boolean(right.semanticSnippet)) - Number(Boolean(left.semanticSnippet)),
+    );
   const progress = database
     .query<{ pending: number; failed: number }, string[]>(
       `
@@ -1840,17 +2015,28 @@ async function structuredSearchResults(
     .get(...scopeParams);
   const pending = progress?.pending ?? 0;
   const failed = progress?.failed ?? 0;
+  const rerankDegraded = modelCandidates.length > 0 && !reranked && rerank.status !== "disabled";
+  const finalDegraded = degraded || rerankDegraded;
+  const finalReason =
+    degradedReason ?? (rerankDegraded ? (`rerank_${rerank.status}` as const) : undefined);
   console.info(
-    `[semantic] 混合召回：向量 ${dense.length} 段，全文 ${lexical.length} 段，候选 ${passages.length} 段，重排 ${reranked ? `成功（${modelCandidates.length} 段）` : rerank.status}，拒答 ${noAnswer ? "是" : "否"}，用时 ${Math.round(performance.now() - startedAt)}ms`,
+    `[semantic] 混合召回：向量 ${dense.length} 段，全文 ${lexical.length} 段（${lexicalStatus}），候选 ${passages.length} 段，重排 ${reranked ? `成功（${modelCandidates.length} 段）` : rerank.status}，拒答 ${noAnswer ? "是" : "否"}，用时 ${Math.round(performance.now() - startedAt)}ms`,
   );
   return {
     notes,
     total: new Set([...eligible.map(([id]) => id), ...lexical.map(({ id }) => id)]).size,
     reranked: Boolean(reranked),
     rerankStatus: rerank.status,
-    degraded,
-    degradedReason,
-    incomplete: pending > 0 || failed > 0 || truncated || dimensionsChanged || degraded,
+    lexicalStatus,
+    degraded: finalDegraded,
+    degradedReason: finalReason,
+    incomplete:
+      pending > 0 ||
+      failed > 0 ||
+      truncated ||
+      dimensionsChanged ||
+      finalDegraded ||
+      lexicalStatus === "error",
     pending,
     failed,
     truncated,

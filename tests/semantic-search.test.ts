@@ -1253,7 +1253,12 @@ test("structured search builds beside the live index and reranks actual source p
       await semanticSearch(database, { ...env, XIANGYING_RERANK_TIMEOUT_MS: "100" }, "u", {
         query,
       }),
-    ).toMatchObject({ reranked: false, incomplete: false });
+    ).toMatchObject({
+      reranked: false,
+      incomplete: true,
+      degraded: true,
+      degradedReason: "rerank_timeout",
+    });
     rerankDelay = 0;
     database.query("UPDATE notes SET title = ? WHERE id = ?").run("更新后的内部手册", privateGuide);
     expect(
@@ -1309,6 +1314,16 @@ test("structured window intent picks the matching action instead of the top-rank
               if (query.includes("关闭所有")) return 0.05;
               if (query.includes("什么是")) {
                 if (text.includes("分屏是窗口布局")) return 0.99;
+              } else if (query.includes("不关闭窗口")) {
+                if (text.includes("→ o")) return 0.99;
+                if (text.includes("H/J/K/L")) return 0.98;
+              } else if (query.includes("关闭所有分屏")) {
+                if (text.includes("→ o")) return 0.99;
+                if (text.includes("H/J/K/L")) return 0.5;
+              } else if (query.includes("关闭当前窗口并切到下一个")) {
+                if (text.includes("→ q")) return 0.99;
+                if (text.includes("→ w")) return 0.98;
+                if (text.includes("→ o")) return 0.9;
               } else if (query.includes("关闭当前")) {
                 if (text.includes("→ o") && text.includes("→ q")) return 0.99;
                 if (text.includes("→ o")) return 0.98;
@@ -1330,9 +1345,10 @@ test("structured window intent picks the matching action instead of the top-rank
                 if (text.includes("→ w")) return 0.99;
                 if (text.includes("h/j/k/l")) return 0.1;
               } else if (query.includes("旁边的窗口") || query.includes("右边的窗口")) {
-                if (text.includes("→ w")) return 0.98;
-                if (text.includes("H/J/K/L")) return 0.97;
-                if (text.includes("h/j/k/l")) return 0.1;
+                if (text.includes("边界反例")) return 0.99;
+                if (text.includes("h/j/k/l")) return 0.98;
+                if (text.includes("→ w")) return 0.5;
+                if (text.includes("H/J/K/L")) return 0.5;
               }
               return 0.05;
             })(),
@@ -1371,6 +1387,28 @@ test("structured window intent picks the matching action instead of the top-rank
         "完成后用 `Ctrl+w` → `o` 只保留当前窗口，或用 `Ctrl+w` → `q` 关闭当前窗口。",
       ].join("\n"),
     );
+    createNote(
+      database,
+      "u",
+      "b",
+      "修复记录",
+      [
+        "# 修复记录",
+        "",
+        "## 4. 上线门槛",
+        "",
+        "| 边界反例 | 结果 |",
+        "| --- | --- |",
+        "| 旁边窗口 | 摘 Ctrl+w → h/j/k/l，已通过，不能回归 |",
+      ].join("\n"),
+    );
+    createNote(
+      database,
+      "u",
+      "b",
+      "无关记录",
+      ["# 无关记录", "", "## 其他", "", "窗口尺寸按终端实际大小计算，没有快捷键。"].join("\n"),
+    );
     const env = {
       XIANGYING_EMBEDDING_URL: String(provider.url),
       XIANGYING_EMBEDDING_MODEL: "fixture",
@@ -1395,6 +1433,7 @@ test("structured window intent picks the matching action instead of the top-rank
         "Helix 分屏怎么把窗口移动到左边，不是切焦点",
         "Ctrl+w → H/J/K/L 将当前窗口向左/下/上/右移动",
       ],
+      ["Helix 怎么不关闭窗口，只移动到左侧", "Ctrl+w → H/J/K/L 将当前窗口向左/下/上/右移动"],
       ["Helix 分屏把焦点切到右侧，不是移动窗口", "Ctrl+w → h/j/k/l 聚焦左/下/上/右"],
       ["Helix 如何关闭当前窗口，不要关闭其他窗口", "Ctrl+w → q 关闭当前窗口"],
       ["只保留当前窗口，关闭其他窗口", "Ctrl+w → o 只保留当前窗口，关闭其他窗口"],
@@ -1413,6 +1452,31 @@ test("structured window intent picks the matching action instead of the top-rank
         "14.1 分屏（Window）",
       ]);
     }
+    const all = await semanticSearch(database, env, "u", {
+      query: "Helix 怎么关闭所有分屏",
+    });
+    expect(all.notes?.every((entry) => entry.semanticSnippet === undefined)).toBe(true);
+    expect(all.notes?.[0]?.semanticEvidence?.heading).toEqual([
+      "Helix 指南",
+      "14.1 分屏（Window）",
+    ]);
+    const multiAction = await semanticSearch(database, env, "u", {
+      query: "Helix 关闭当前窗口并切到下一个",
+    });
+    expect(multiAction.notes?.[0]?.semanticSnippet).toBe("Ctrl+w → q 关闭当前窗口");
+    expect(
+      multiAction.notes?.[0]?.semanticRelatedEvidence?.map((entry) => entry.snippet),
+    ).toContain("Ctrl+w → w 切换到下一个窗口");
+    const adjacent = await semanticSearch(database, env, "u", {
+      query: "把编辑器分成两个窗口以后，不用鼠标就能切到旁边的窗口",
+    });
+    expect(adjacent.notes?.[0]?.id).toBe(note);
+    expect(
+      adjacent.notes?.find((entry) => entry.title === "修复记录")?.semanticSnippet,
+    ).toBeUndefined();
+    expect(
+      adjacent.notes?.find((entry) => entry.title === "无关记录")?.semanticSnippet,
+    ).toBeUndefined();
     const lowScore = await semanticSearch(database, env, "u", {
       query: "Helix 分屏怎么关闭所有窗口",
     });
@@ -1439,12 +1503,25 @@ test("structured window intent reads macOS shortcuts instead of assuming Helix k
                 if (text.includes("Alt+X")) return 0.99;
               } else if (query.includes("只保留当前窗格")) {
                 if (text.includes("→ o")) return 0.99;
+              } else if (query.includes("完全删除")) {
+                if (text.includes("下一个窗格")) return 0.99;
+              } else if (query.includes("分别")) {
+                if (text.includes("下一个")) return 0.99;
+              } else if (query.includes("MacBook")) {
+                if (text.includes("⌘W")) return 0.99;
+              } else if (query.includes("重新打开")) {
+                if (text.includes("恢复最近关闭")) return 0.99;
+                if (text.includes("⌘W")) return 0.9;
+              } else if (query.includes("上一个窗格")) {
+                if (text.includes("切换活动窗格")) return 0.99;
+                if (text.includes("上一个 / 下一个窗格")) return 0.98;
               } else if (query.includes("关闭当前")) {
                 if (text.includes("恢复最近关闭")) return 0.99;
                 if (text.includes("⌘W")) return 0.98;
               } else if (query.includes("下一个窗格")) {
                 if (text.includes("⌘W")) return 0.99;
                 if (text.includes("下一个窗格")) return 0.98;
+                if (text.includes("下一个窗口")) return 0.98;
                 if (text.includes("切换活动窗格")) return 0.97;
                 if (text.includes("移动窗格")) return 0.1;
               } else if (query.includes("右边的窗格")) {
@@ -1511,6 +1588,7 @@ test("structured window intent reads macOS shortcuts instead of assuming Helix k
         "| 快捷键 | 功能 |",
         "| --- | --- |",
         "| `Ctrl+w` → `o` | 只保留当前窗口，关闭其他窗口 |",
+        "| `Ctrl+w` → `w` | 切换到下一个窗口 |",
       ].join("\n"),
     );
     const env = {
@@ -1530,6 +1608,9 @@ test("structured window intent reads macOS shortcuts instead of assuming Helix k
       ["Rex 怎么关闭当前窗格", "⌘W 关闭窗格", "恢复最近关闭"],
       ["Rex 怎么切换到下一个窗格", "⌘[ / ] 上一个 / 下一个窗格", "⌘W"],
       ["Rex 如何把焦点切到右边的窗格", "⌘⌥方向键 切换活动窗格", "⌘⌥⇧"],
+      ["Rex 怎样重新打开刚关闭的窗格", "⌘⇧T 恢复最近关闭的窗格", "⌘W 关闭窗格"],
+      ["Rex 如何从当前窗格切到上一个窗格", "⌘[ / ] 上一个 / 下一个窗格", "⌘⌥方向键"],
+      ["在 MacBook 上，Rex 怎么关闭当前窗格", "⌘W 关闭窗格", "恢复最近关闭"],
     ] as const;
     for (const [query, expected, excluded] of cases) {
       const result = await semanticSearch(database, env, "u", { query });
@@ -1549,13 +1630,93 @@ test("structured window intent reads macOS shortcuts instead of assuming Helix k
     expect(alt.notes?.[0]?.semanticSnippet).toBe("Alt+X 关闭当前窗格");
 
     const borrowed = await semanticSearch(database, env, "u", {
-      query: "Rex 怎么只保留当前窗格，关闭其他窗格",
+      query: "rex 如何关闭其他窗格，只保留当前窗格",
     });
     const helix = borrowed.notes?.find((entry) => entry.title === "Helix 指南");
     expect(helix).toBeDefined();
     expect(helix?.semanticSnippet).toBeUndefined();
     expect(borrowed.notes?.some((entry) => entry.semanticSnippet?.includes("→ o"))).toBe(false);
     expect(borrowed.notes?.every((entry) => entry.semanticSnippet === undefined)).toBe(true);
+
+    const cross = await semanticSearch(database, env, "u", {
+      query: "Rex 和 Helix 分别怎么切到下一个",
+    });
+    expect(cross.notes?.find((entry) => entry.title === "Rex 速查")?.semanticSnippet).toBe(
+      "⌘[ / ] 上一个 / 下一个窗格",
+    );
+    expect(cross.notes?.find((entry) => entry.title === "Helix 指南")?.semanticSnippet).toBe(
+      "Ctrl+w → w 切换到下一个窗口",
+    );
+
+    const unsupported = await semanticSearch(database, env, "u", {
+      query: "Rex 怎么完全删除不存在的窗格并保留历史记录",
+    });
+    expect(unsupported.notes?.every((entry) => entry.semanticSnippet === undefined)).toBe(true);
+  } finally {
+    database.close();
+    await provider.stop(true);
+  }
+});
+
+test("field queries only cite a passage that contains the requested field", async () => {
+  const provider = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      if (new URL(request.url).pathname === "/rerank") {
+        const { texts } = (await request.json()) as { texts: string[] };
+        return Response.json(
+          texts.map((text, index) => ({
+            index,
+            score: text.includes("合理成本")
+              ? 0.99
+              : text.includes("expectedVersion")
+                ? 0.98
+                : 0.05,
+          })),
+        );
+      }
+      return Response.json({ data: [{ index: 0, embedding: [1, 0] }] });
+    },
+  });
+  const database = await openDatabase(":memory:");
+  try {
+    database.exec(`INSERT INTO users (id, username, password_hash, password_salt, created_at) VALUES ('u', 'u', 'h', 's', 1);
+      INSERT INTO notebooks (id, user_id, name, created_at, updated_at) VALUES ('b', 'u', 'B', 1, 1);`);
+    const prose = createNote(
+      database,
+      "u",
+      "b",
+      "MCP 说明",
+      ["# MCP 说明", "", "## 更新说明", "", "这增加一步版本读取，但这是合理成本。"].join("\n"),
+    );
+    const field = createNote(
+      database,
+      "u",
+      "b",
+      "MCP 参考",
+      ["# MCP 参考", "", "## 更新说明", "", "更新笔记需要 `expectedVersion` 字段。"].join("\n"),
+    );
+    const env = {
+      XIANGYING_EMBEDDING_URL: String(provider.url),
+      XIANGYING_EMBEDDING_MODEL: "fixture",
+      XIANGYING_SEMANTIC_MODE: "hybrid",
+      XIANGYING_RERANK_URL: new URL("/rerank", provider.url).href,
+      XIANGYING_RERANK_MIN_SCORE: "0.5",
+    };
+    const embed = async (input: string | string[]) =>
+      (Array.isArray(input) ? input : [input]).map(() => Float32Array.of(1, 0));
+    const structured = structuredSemanticConfig(semanticConfig(env)!);
+    while (await indexOneSemanticNote(database, structured, new Set(), embed)) {}
+    expect(activateStructuredIndex(database, structured)).toBe(true);
+
+    const result = await semanticSearch(database, env, "u", {
+      query: "更新笔记需要什么版本字段",
+    });
+    expect(result.notes?.find((entry) => entry.id === prose)?.semanticSnippet).toBeUndefined();
+    expect(result.notes?.find((entry) => entry.id === field)?.semanticSnippet).toContain(
+      "expectedVersion",
+    );
   } finally {
     database.close();
     await provider.stop(true);

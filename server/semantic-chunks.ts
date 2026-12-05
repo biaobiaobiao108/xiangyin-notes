@@ -148,6 +148,14 @@ export function* structuredSemanticChunks(
   source: ReturnType<typeof projectSemanticSource>,
   config: ChunkOptions,
 ) {
+  type StructuredChunk = {
+    start: number;
+    end: number;
+    heading: string[];
+    contextPrefix: string;
+    body: string;
+    text: string;
+  };
   const prefix = chunkPrefix(title, config);
   const budget = config.chunkSize - textCharacters(prefix).length;
   const minimumCharacters = 60;
@@ -155,14 +163,7 @@ export function* structuredSemanticChunks(
   let tableHeader = "";
   let group: ChunkRange | undefined;
   let emitted = false;
-  const raw: Array<{
-    start: number;
-    end: number;
-    heading: string[];
-    contextPrefix: string;
-    body: string;
-    text: string;
-  }> = [];
+  const raw: StructuredChunk[] = [];
 
   function emit(range: ChunkRange, header = "") {
     const heading = headings.map(({ name }) => name);
@@ -171,15 +172,16 @@ export function* structuredSemanticChunks(
     const contextPrefix =
       context && contextLimit > 0 ? fittedTitle(context, contextLimit) + "\n" : "";
     const value = source.text.slice(range.start, range.end).trimEnd();
-    if (!value) return;
+    if (!value) return [];
     emitted = true;
+    const chunks: StructuredChunk[] = [];
     for (const part of splitLine(
       value,
       range.start,
       budget - textCharacters(contextPrefix).length,
       characterOffsets(value),
     )) {
-      raw.push({
+      chunks.push({
         ...part,
         heading: [...heading],
         contextPrefix,
@@ -187,6 +189,7 @@ export function* structuredSemanticChunks(
         text: prefix + contextPrefix + source.text.slice(part.start, part.end),
       });
     }
+    return chunks;
   }
 
   for (const span of source.spans) {
@@ -196,7 +199,9 @@ export function* structuredSemanticChunks(
         textCharacters(source.text.slice(group.start, span.end)).length >
           Math.ceil((budget * 2) / 3))
     ) {
-      emit(group);
+      const chunks = emit(group);
+      if (config.mergeShortChunks) raw.push(...chunks);
+      else yield* chunks;
       group = undefined;
     }
     if (span.kind === "heading") {
@@ -214,10 +219,16 @@ export function* structuredSemanticChunks(
       if (group) group.end = span.end;
       else group = { start: span.start, end: span.end };
     } else if (span.kind !== "heading") {
-      emit(span, span.kind === "table" ? tableHeader : "");
+      const chunks = emit(span, span.kind === "table" ? tableHeader : "");
+      if (config.mergeShortChunks) raw.push(...chunks);
+      else yield* chunks;
     }
   }
-  if (group) emit(group);
+  if (group) {
+    const chunks = emit(group);
+    if (config.mergeShortChunks) raw.push(...chunks);
+    else yield* chunks;
+  }
   if (!emitted) {
     for (const part of semanticChunks(title, source.text, {
       ...config,
@@ -227,10 +238,7 @@ export function* structuredSemanticChunks(
     return;
   }
 
-  if (!config.mergeShortChunks) {
-    for (const chunk of raw) yield chunk;
-    return;
-  }
+  if (!config.mergeShortChunks) return;
 
   const merged: typeof raw = [];
   for (const chunk of raw) {

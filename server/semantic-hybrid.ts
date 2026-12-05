@@ -81,7 +81,7 @@ export function fusePassages(dense: PassageCandidate[], lexical: PassageCandidat
       perNote.set(id, count + 1);
       return count < 3;
     })
-    .slice(0, 24);
+    .slice(0, 48);
 }
 
 const rankIndex = z.number().int().nonnegative();
