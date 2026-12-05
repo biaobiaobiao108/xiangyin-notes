@@ -122,4 +122,129 @@ describe("semantic evidence", () => {
       ),
     ).toEqual({ semanticEvidence: { version: 1 }, fallback: "unaligned" });
   });
+
+  const focus = "Ctrl+w → h/j/k/l 聚焦左/下/上/右窗口";
+  const definition = "分屏是窗口布局，不是复制文件。";
+  const guide = [
+    "## 进阶操作：分屏与宏",
+    "目标：掌握 Helix 分屏怎么切换焦点，用什么快捷键以官方 Keymap 为准，可按 `Space ?` 打开面板。",
+    "### 14.1 分屏（Window）",
+    "| 快捷键 | 功能 |",
+    "| --- | --- |",
+    "| `Ctrl+w` → `v` | 在左侧创建分屏 |",
+    "| `Ctrl+w` → `h/j/k/l` | 聚焦左/下/上/右窗口 |",
+    "| `Ctrl+w` → `w` | 切换到下一个窗口 |",
+    "| `Ctrl+w` → `q` | 关闭当前窗口 |",
+    "| `Ctrl+w` → `H/J/K/L` | 将当前窗口向左/下/上/右移动 |",
+    "",
+    definition,
+  ].join("\n");
+
+  test.each([
+    ["在 Helix 里把焦点切到左边的分屏", focus],
+    ["Helix 分屏怎么切换焦点，用什么快捷键", focus],
+    ["把编辑器分成两个窗口以后，不用鼠标就能切到旁边的窗口", focus],
+    ["Helix Ctrl+w 聚焦左边分屏", focus],
+    ["Helix 分屏怎么切到下一个窗口", "Ctrl+w → w 切换到下一个窗口"],
+    ["Helix 怎么向左移动窗口", "Ctrl+w → H/J/K/L 将当前窗口向左/下/上/右移动"],
+    ["Helix 如何关闭当前窗口", "Ctrl+w → q 关闭当前窗口"],
+    ["什么是 Helix 的分屏", definition],
+  ])("extracts the matching action or definition for %s", (query, expected) => {
+    const config = { ...fixed, chunkSize: 512 };
+    const source = projectSemanticSource(guide, wikiText, true);
+    const chunks = [...semanticChunks("Helix 指南", source.text, config)];
+    expect(chunks).toHaveLength(1);
+    const result = selectSemanticEvidence(
+      "Helix 指南",
+      source,
+      config,
+      [{ ordinal: 0, score: 1, text: chunks[0].text }],
+      query,
+    );
+    expect(result.semanticSnippet).toBe(expected);
+    expect(result.semanticEvidence).toMatchObject({
+      heading: ["进阶操作：分屏与宏", "14.1 分屏（Window）"],
+      anchor: { kind: "text", quote: expected },
+    });
+  });
+
+  test("checks a sixth candidate and verifies shortcut prose as well as table rows", () => {
+    const steps = "按 `Alt+h` 聚焦左侧窗口。";
+    const distractors = Array.from(
+      { length: 5 },
+      (_, i) =>
+        `## 第 ${i} 节\nHelix 分屏怎么切换焦点，用什么快捷键，可查看独立手册第 ${i} 部分。这里只记录相关文档入口。`,
+    );
+    const source = projectSemanticSource(
+      [...distractors, "## 窗口\n" + steps].join("\n\n"),
+      wikiText,
+      true,
+    );
+    const chunks = [...semanticChunks("Helix", source.text, paragraph)];
+    expect(chunks).toHaveLength(6);
+    const result = selectSemanticEvidence(
+      "Helix",
+      source,
+      paragraph,
+      chunks.map(({ text }, ordinal) => ({ ordinal, text, score: 1 - ordinal / 200 })),
+      "Helix 分屏怎么切换焦点，用什么快捷键",
+    );
+    expect(result.ordinal).toBe(5);
+    expect(result.semanticSnippet).toBe("按 Alt+h 聚焦左侧窗口。");
+  });
+
+  test("uses the destination of the shortcut and skips warnings and negative examples", () => {
+    const config = { ...fixed, chunkSize: 512 };
+    const source = projectSemanticSource(
+      [
+        "## 窗口",
+        "- 从左侧窗口按 `Alt+l` 聚焦右侧窗口。",
+        "- 怎么从左侧窗口切到左边的分屏，按 `Alt+k` 不会聚焦左侧窗口。",
+        "- 要聚焦左侧窗口，快捷键以手册为准，按 `F1` 打开帮助。",
+        "- 按 `Alt+h` 聚焦左侧窗口。",
+      ].join("\n"),
+      wikiText,
+      true,
+    );
+    const [chunk] = semanticChunks("窗口操作", source.text, config);
+    const result = selectSemanticEvidence(
+      "窗口操作",
+      source,
+      config,
+      [{ ordinal: 0, score: 1, text: chunk.text }],
+      "怎么从左侧窗口切到左边的分屏",
+    );
+    expect(result.semanticSnippet).toBe("按 Alt+h 聚焦左侧窗口。");
+  });
+
+  test.each([
+    ["", "", true],
+    ["### 其他窗口说明\n\n", "", false],
+    ["", "说明".repeat(800), false],
+    ["", "补充说明。\n\n".repeat(24), false],
+  ])(
+    "only expands to a nearby answer inside the matched section (%#)",
+    (boundary, gap, shouldExpand) => {
+      const source = projectSemanticSource(
+        `## 分屏\n\n${definition}\n\n${boundary}${gap}\n\n| 快捷键 | 功能 |\n| --- | --- |\n| \`Ctrl+w\` → \`h/j/k/l\` | 聚焦左/下/上/右窗口 |`,
+        wikiText,
+        true,
+      );
+      const chunks = [...semanticChunks("Helix", source.text, { ...paragraph, chunkSize: 42 })];
+      expect(chunks[0].text).toContain(definition);
+      expect(chunks[0].text).not.toContain("Ctrl+w");
+      const result = selectSemanticEvidence(
+        "Helix",
+        source,
+        { ...paragraph, chunkSize: 42 },
+        [{ ordinal: 0, score: 1, text: chunks[0].text }],
+        "把编辑器分成两个窗口以后，不用鼠标就能切到旁边的窗口",
+      );
+      expect(result.ordinal).toBe(0);
+      expect(result.semanticSnippet).toBe(shouldExpand ? focus : definition);
+      expect(result.semanticEvidence.anchor).toMatchObject({
+        quote: shouldExpand ? focus : definition,
+      });
+    },
+  );
 });

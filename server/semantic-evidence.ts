@@ -8,6 +8,8 @@ const MAX_DISTINCT_PASSAGES = 3;
 const MAX_SNIPPET_GRAPHEMES = 180;
 const MAX_SNIPPET_LENGTH = 1024;
 const CONTEXT_LENGTH = 32;
+const NEARBY_SPANS = 24;
+const NEARBY_LENGTH = 1500;
 
 type Candidate = { ordinal: number; score: number; text: string };
 type Projection = ReturnType<typeof projectSemanticSource>;
@@ -18,8 +20,71 @@ type Passage = {
   range: TextRange;
   heading?: string[];
   rank: number;
+  answersQuery: boolean;
   clippedStart?: boolean;
 };
+
+const WINDOW = /窗口|窗格|分屏/u;
+const KEY =
+  /\b(?:(?:ctrl|control|cmd|command|alt|option|shift|meta)\s*\+\s*[\p{L}\p{N}]|f(?:[1-9]|1[0-2])\b)|[⌃⌥⇧⌘]+[\p{L}\p{N}]/iu;
+
+function windowAction(text: string) {
+  if (!WINDOW.test(text)) return;
+  if (/(?:切换|切到|聚焦|跳到)[^。！？；]{0,6}(?:下一个|下一扇|下个)(?:窗口|窗格|分屏)/u.test(text))
+    return { kind: "next" } as const;
+  if (/关闭.{0,8}(?:窗口|窗格|分屏)|(?:窗口|窗格|分屏).{0,8}关闭/u.test(text))
+    return { kind: "close" } as const;
+  const direction =
+    text.match(/(?:向|往|聚焦|切到|切换到)([左右上下](?:\/[左右上下])*)/u)?.[1] ??
+    text.match(/([左右上下])(?:边|侧|方)(?:的)?(?:窗口|窗格|分屏)/u)?.[1];
+  const directions = direction?.split("/") ?? [];
+  const focus = /聚焦|焦点.{0,8}(?:切换|切到|移动|移到)|(?:切换|移动|切到|移到).{0,8}焦点/u.test(
+    text,
+  );
+  const adjacent = /旁边|相邻/u.test(text);
+  if (focus || (/(?:切到|切换到)/u.test(text) && (directions.length || adjacent)))
+    return { kind: "focus", directions, adjacent } as const;
+  if (/移动|挪动|挪到/u.test(text)) return { kind: "move", directions, adjacent } as const;
+}
+
+function answerIntent(query: string) {
+  const definition = query.match(/^(?:什么是\s*(.+?)|(.+?)\s*是什么)[?？。]*$/u);
+  if (definition) {
+    const subject = (definition[1] ?? definition[2]).replace(/^[a-z][\w .+-]*\s*的\s*/u, "").trim();
+    if (subject.length < 2) return;
+    return {
+      kind: "definition",
+      matches: (text: string) =>
+        text.toLowerCase().startsWith(subject) &&
+        /^\s*(?:是|指|表示|意为)/u.test(text.slice(subject.length)),
+    } as const;
+  }
+  const action = windowAction(query);
+  if (!action) return;
+  return {
+    kind: "window",
+    matches: (text: string) =>
+      text.split(/[。！？!?；;]/u).some((clause) => {
+        if (
+          !KEY.test(clause) ||
+          /以.{0,20}为准|查阅|详见|请参考|(?:不能|不会|无法|不要)\s*(?:聚焦|切到|切换|移动|关闭)/u.test(
+            clause,
+          )
+        )
+          return false;
+        const match = windowAction(clause);
+        if (!match || match.kind !== action.kind) return false;
+        if (match.kind === "next" || match.kind === "close") return true;
+        const directions =
+          action.kind === "focus" || action.kind === "move" ? action.directions : [];
+        const adjacent = (action.kind === "focus" || action.kind === "move") && action.adjacent;
+        return (
+          directions.every((direction) => match.directions.includes(direction)) &&
+          (!adjacent || match.directions.length > 0)
+        );
+      }),
+  } as const;
+}
 
 const WORD_SEGMENTER =
   typeof Intl.Segmenter === "function"
@@ -111,7 +176,7 @@ function queryEvidence(query: string) {
     }
     return rank;
   };
-  return { code, diagram, diagramSource, relevance };
+  return { code, diagram, diagramSource, relevance, intent: answerIntent(phrase) };
 }
 
 function trimRange(text: string, range: TextRange) {
@@ -229,6 +294,7 @@ function makePassage(
       range: { start: span.start, end: span.start },
       heading,
       rank: query.relevance("", heading),
+      answersQuery: false,
     };
   }
   let best: Passage | undefined;
@@ -242,14 +308,51 @@ function makePassage(
     if (overlap <= 0) continue;
     const text = normalizeSemanticText(source.text.slice(range.start, range.end));
     const rank = query.relevance(span.kind === "heading" ? "" : text, heading);
-    if (span.kind === "code" && !query.code && rank < 12) continue;
+    const answersQuery =
+      span.kind !== "heading" &&
+      span.kind !== "diagram" &&
+      query.intent?.matches(text) === true &&
+      query.intent.matches(prefix(text, MAX_SNIPPET_LENGTH - 2, MAX_SNIPPET_GRAPHEMES - 2));
+    if (span.kind === "code" && !query.code && rank < 12 && !answersQuery) continue;
     const readableOverlap = Math.min(overlap, MAX_SNIPPET_GRAPHEMES);
-    if (!best || rank > best.rank || (rank === best.rank && readableOverlap > bestOverlap)) {
-      best = { span, range, heading, rank, clippedStart };
+    if (
+      !best ||
+      (answersQuery && !best.answersQuery) ||
+      (answersQuery === best.answersQuery &&
+        (rank > best.rank || (rank === best.rank && readableOverlap > bestOverlap)))
+    ) {
+      best = { span, range, heading, rank, answersQuery, clippedStart };
       bestOverlap = readableOverlap;
     }
   }
   return best;
+}
+
+function nearbyAnswer(
+  source: Projection,
+  selected: Passage,
+  query: ReturnType<typeof queryEvidence>,
+) {
+  if (query.intent?.kind !== "window" || !selected.heading || selected.rank === 0) return;
+  const index = firstIntersectingSpan(source.spans, selected.span.start);
+  const { start, end } = selected.range;
+  let before = selected.span.kind === "heading" ? -1 : index - 1;
+  let after = index + 1;
+  // Walk out from the matched excerpt and stop at heading boundaries on both sides.
+  for (let inspected = 0; inspected < NEARBY_SPANS; inspected++) {
+    const previous = source.spans[before];
+    const next = source.spans[after];
+    const canGoBack =
+      previous && previous.kind !== "heading" && start - previous.start <= NEARBY_LENGTH;
+    const canGoForward = next && next.kind !== "heading" && next.end - end <= NEARBY_LENGTH;
+    if (!canGoBack && !canGoForward) break;
+    const usePrevious = canGoBack && (!canGoForward || start - previous.end <= next.start - end);
+    const span = usePrevious ? previous : next;
+    if (usePrevious) before--;
+    else after++;
+    const passage = makePassage(source, span, selected.heading, span, query);
+    if (passage?.answersQuery) return passage;
+  }
 }
 
 function prefix(text: string, maxLength: number, maxGraphemes: number) {
@@ -351,6 +454,7 @@ function compactNotePreview(
     candidate.start !== 0 ||
     candidate.end !== source.text.length ||
     query.diagram ||
+    selected.answersQuery ||
     selected.span.kind === "code" ||
     query.relevance(source.text.slice(selected.range.start, selected.range.end)) >= 12 ||
     new Set(Array.from(headings.values(), (path) => path.join("\n"))).size < 2
@@ -407,6 +511,7 @@ export function selectSemanticEvidence(
   const queryInfo = queryEvidence(query);
   const headings = headingPaths(source, hits.values());
   const distinct: { passage: Passage; ordinal: number }[] = [];
+  let answer: { passage: Passage; ordinal: number } | undefined;
   for (const candidate of candidates) {
     const hit = hits.get(candidate.ordinal);
     if (!hit) continue;
@@ -415,6 +520,8 @@ export function selectSemanticEvidence(
       const span = source.spans[i];
       if (span.start >= hit.end) break;
       const passage = makePassage(source, span, headings.get(span), hit, queryInfo);
+      if (passage?.answersQuery && (!answer || passage.rank > answer.passage.rank))
+        answer = { passage, ordinal: candidate.ordinal };
       if (
         passage &&
         (!best ||
@@ -423,7 +530,7 @@ export function selectSemanticEvidence(
       )
         best = passage;
     }
-    if (!best) continue;
+    if (!best || distinct.length === MAX_DISTINCT_PASSAGES) continue;
     const contender = best;
     const duplicate = distinct.find(
       ({ passage }) =>
@@ -438,13 +545,18 @@ export function selectSemanticEvidence(
       }
     } else {
       distinct.push({ passage: best, ordinal: candidate.ordinal });
-      if (distinct.length === MAX_DISTINCT_PASSAGES) break;
+      if (distinct.length === MAX_DISTINCT_PASSAGES && !queryInfo.intent) break;
     }
   }
   let selected = distinct[0];
   for (const entry of distinct)
     if (selected && entry.passage.rank > selected.passage.rank) selected = entry;
+  selected = answer ?? selected;
   if (!selected) return { semanticEvidence: { version: 1 }, fallback: "empty" };
+  if (!answer) {
+    const nearby = nearbyAnswer(source, selected.passage, queryInfo);
+    if (nearby) return { ...presentation(source, nearby), ordinal: selected.ordinal };
+  }
   const preview = compactNotePreview(source, hits.get(0), selected.passage, headings, queryInfo);
   if (preview)
     return {
