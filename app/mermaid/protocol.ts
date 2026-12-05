@@ -1,8 +1,6 @@
-export const MERMAID_SOURCE_LIMIT = 50_000;
+export { isMermaidLanguage } from "../../shared/markdown-lexer";
 
-export function isMermaidLanguage(language: unknown): boolean {
-  return typeof language === "string" && /^mermaid(?:\s|$)/iu.test(language.trimStart());
-}
+export const MERMAID_SOURCE_LIMIT = 50_000;
 
 export function mermaidTokenSource(text: string, raw: string): string {
   // Marked compensates for indentation on backtick fences, but leaves it on tilde fences.

@@ -161,3 +161,7 @@ export function extractMarkdownDestinationReferences(markdown: string, includeDe
   }
   return references;
 }
+
+export function isMermaidLanguage(language: unknown): boolean {
+  return typeof language === "string" && /^mermaid(?:\s|$)/iu.test(language.trimStart());
+}

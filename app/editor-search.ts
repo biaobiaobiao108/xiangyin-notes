@@ -28,7 +28,8 @@ export type SearchHighlightState = SearchMatchSummary<EditorSearchMatch> & {
 
 export type SearchHighlightMeta =
   | { type: "query"; query: string; activeIndex?: number; literal?: boolean }
-  | { type: "activeIndex"; index: number };
+  | { type: "activeIndex"; index: number }
+  | { type: "semanticRange"; match: EditorSearchMatch };
 
 export const MAX_SEARCH_HIGHLIGHTS = 500;
 export const searchHighlightPluginKey = new PluginKey<SearchHighlightState>(
@@ -552,6 +553,10 @@ export function createSearchHighlightPlugin() {
             meta.activeIndex,
             meta.literal,
           );
+        if (meta?.type === "semanticRange")
+          return createSearchHighlightStateFromMatches(transaction.doc, "", [meta.match], 1);
+        if (transaction.docChanged && !previous.query && previous.matches.length)
+          return createSearchHighlightState(transaction.doc, "");
         if (meta?.type === "activeIndex")
           return updateActiveSearchMatch(transaction.doc, previous, meta.index);
         if (transaction.docChanged && previous.query)

@@ -1,13 +1,12 @@
 import { useRef } from "react";
+import type { SemanticNavigation } from "../../../shared/types";
 import { useWorkspaceUISlice } from "../workspace-ui-store";
 
 export type WorkspaceResultSearch = {
   id: string;
   query: string;
   token: number;
-  semanticSnippet?: string;
-  semanticPosition?: number;
-  version?: number;
+  semanticNavigation?: SemanticNavigation;
 } | null;
 
 export function useWorkspaceSearchState() {

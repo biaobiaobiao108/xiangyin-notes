@@ -1,3 +1,4 @@
+import { isMermaidLanguage } from "../shared/markdown-lexer";
 import { replaceWikiLinksWithText } from "../shared/wiki-links";
 import { Lexer } from "marked";
 
@@ -28,6 +29,8 @@ export function searchContains(text: string, term: string) {
 
 type MarkdownTextToken = {
   type: string;
+  depth?: number;
+  lang?: string;
   text?: string;
   tokens?: MarkdownTextToken[];
   items?: MarkdownTextToken[];
@@ -35,40 +38,78 @@ type MarkdownTextToken = {
   rows?: MarkdownTextToken[][];
 };
 
-function appendMarkdownText(token: MarkdownTextToken, output: string[]) {
+type MarkdownTextBlock = {
+  kind: "heading" | "prose" | "list" | "table" | "code" | "diagram";
+  depth?: number;
+};
+
+type MarkdownTextOutput = {
+  write(text: string): void;
+  block?(block: MarkdownTextBlock, render: () => void): void;
+};
+
+function appendMarkdownText(token: MarkdownTextToken, output: MarkdownTextOutput) {
+  if (!output.block) {
+    appendMarkdownToken(token, output);
+    return;
+  }
+  let block: MarkdownTextBlock | undefined;
+  switch (token.type) {
+    case "heading":
+      block = { kind: "heading", depth: token.depth };
+      break;
+    case "code":
+      block = { kind: isMermaidLanguage(token.lang) ? "diagram" : "code" };
+      break;
+    case "list_item":
+      block = { kind: "list" };
+      break;
+    case "paragraph":
+      block = { kind: "prose" };
+      break;
+  }
+  if (block) output.block(block, () => appendMarkdownToken(token, output));
+  else appendMarkdownToken(token, output);
+}
+
+function appendMarkdownToken(token: MarkdownTextToken, output: MarkdownTextOutput) {
   if (token.type === "image") {
-    if (typeof token.text === "string") output.push(token.text);
+    if (typeof token.text === "string") output.write(token.text);
     return;
   }
   if (token.type === "html") {
     const text = visibleHtmlText(token.text ?? "");
-    if (text) output.push(text);
+    if (text) output.write(text);
     return;
   }
   if (token.type === "br" || token.type === "space") {
-    output.push("\n");
+    output.write("\n");
     return;
   }
   if (token.type === "table") {
     const rows = [...(token.header ? [token.header] : []), ...(token.rows ?? [])];
     for (const row of rows) {
-      for (const cell of row) {
-        for (const child of cell.tokens ?? []) appendMarkdownText(child, output);
-        output.push(" ");
-      }
-      output.push("\n");
+      const render = () => {
+        for (const cell of row) {
+          for (const child of cell.tokens ?? []) appendMarkdownText(child, output);
+          output.write(" ");
+        }
+        output.write("\n");
+      };
+      if (output.block) output.block({ kind: "table" }, render);
+      else render();
     }
     return;
   }
   if (token.items) {
     for (const item of token.items) appendMarkdownText(item, output);
-    output.push("\n");
+    output.write("\n");
     return;
   }
   if (token.tokens?.length) {
     for (const child of token.tokens) appendMarkdownText(child, output);
   } else if (typeof token.text === "string") {
-    output.push(token.text);
+    output.write(token.text);
   }
   if (
     token.type === "paragraph" ||
@@ -77,7 +118,7 @@ function appendMarkdownText(token: MarkdownTextToken, output: string[]) {
     token.type === "list_item" ||
     token.type === "code"
   )
-    output.push("\n");
+    output.write("\n");
 }
 
 const HTML_ENTITIES: Record<string, string> = {
@@ -136,23 +177,73 @@ function visibleMarkdownText(
   parsedTokens?: ReturnType<Lexer["lex"]>,
   wikiLinkText?: Parameters<typeof replaceWikiLinksWithText>[2],
 ) {
-  if (!markdown) return "";
-  const source = replaceWikiLinksWithText(markdown, true, wikiLinkText);
-  const tokens = ((source === markdown ? parsedTokens : undefined) ??
-    new Lexer({ gfm: true }).lex(source)) as MarkdownTextToken[];
   const output: string[] = [];
-  for (const token of tokens) appendMarkdownText(token, output);
+  const writer: MarkdownTextOutput = { write: (text) => output.push(text) };
+  for (const token of markdownTextTokens(markdown, parsedTokens, wikiLinkText))
+    appendMarkdownText(token, writer);
   return output.join("");
 }
 
-export function searchableBlocksFromMarkdown(
+function markdownTextTokens(
   markdown: string,
+  parsedTokens?: ReturnType<Lexer["lex"]>,
   wikiLinkText?: Parameters<typeof replaceWikiLinksWithText>[2],
 ) {
-  return visibleMarkdownText(markdown, undefined, wikiLinkText)
-    .split("\n")
-    .map(normalizeSearchWhitespace)
-    .filter(Boolean);
+  if (!markdown) return [];
+  const source = replaceWikiLinksWithText(markdown, true, wikiLinkText);
+  return ((source === markdown ? parsedTokens : undefined) ??
+    new Lexer({ gfm: true }).lex(source)) as MarkdownTextToken[];
+}
+
+export type MarkdownTextSpan = MarkdownTextBlock & { start: number; end: number };
+
+export function projectMarkdownText(
+  markdown: string,
+  wikiLinkText?: Parameters<typeof replaceWikiLinksWithText>[2],
+  collectSpans = false,
+) {
+  if (!collectSpans)
+    return { text: visibleMarkdownText(markdown, undefined, wikiLinkText), spans: [] };
+  const parts: string[] = [];
+  const spans: MarkdownTextSpan[] = [];
+  let offset = 0;
+  let active: MarkdownTextBlock | undefined;
+  let previous: MarkdownTextBlock | undefined;
+  const output: MarkdownTextOutput = {
+    write(text) {
+      if (!text) return;
+      const start = offset;
+      offset += text.length;
+      parts.push(text);
+      if (active) {
+        const last = spans.at(-1);
+        if (last && previous === active && last.end === start) last.end = offset;
+        else spans.push({ ...active, start, end: offset });
+      }
+      previous = active;
+    },
+    block(block, render) {
+      if (block.kind === "prose" && active?.kind === "list") {
+        render();
+        return;
+      }
+      const parent = active;
+      active = block;
+      render();
+      active = parent;
+    },
+  };
+  for (const token of markdownTextTokens(markdown, undefined, wikiLinkText)) {
+    if (
+      token.type === "space" ||
+      token.type === "list" ||
+      token.type === "table" ||
+      token.type === "blockquote"
+    )
+      appendMarkdownText(token, output);
+    else output.block?.({ kind: "prose" }, () => appendMarkdownText(token, output));
+  }
+  return { text: parts.join(""), spans };
 }
 
 // `instr` is case-sensitive. Only use it when no character in the term has a

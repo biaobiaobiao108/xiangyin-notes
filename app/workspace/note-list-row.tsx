@@ -1,3 +1,4 @@
+import { SemanticNotePreview } from "./semantic-note-preview";
 import {
   memo,
   useRef,
@@ -191,9 +192,12 @@ export const NoteListRow = memo(function NoteListRow({
               <span className="note-row-title-text">{note.title || "未命名笔记"}</span>
             </span>
             <NoteTags tags={getNoteTags(note)} variant="row" />
-            <span className="note-row-preview">
-              {note.semanticSnippet || note.preview || "还没有内容，开始写下第一句话。"}
-            </span>
+            <SemanticNotePreview
+              note={note}
+              previewClass="note-row-preview"
+              emptyClass="note-row-preview"
+              emptyText="还没有内容，开始写下第一句话。"
+            />
             <NoteRowMeta note={note} showNotebook={showNotebook} />
           </span>
         </button>

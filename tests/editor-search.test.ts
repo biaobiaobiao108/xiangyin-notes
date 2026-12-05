@@ -1,10 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { Editor } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
-import { findSemanticNavigationMatch } from "../app/editor/semantic-navigation";
+import {
+  findSemanticEvidenceTarget,
+  findSemanticNavigationMatch,
+} from "../app/editor/semantic-navigation";
 import { createMarkdownExtension } from "../app/editor/markdown-config";
 import { Schema } from "@tiptap/pm/model";
 import { history } from "@tiptap/pm/history";
+import { TableKit } from "@tiptap/extension-table";
+import { semanticDiagramFingerprint } from "../shared/semantic-text";
 import {
   cycleSearchMatchIndex,
   findTextMatchSummary,
@@ -78,6 +83,123 @@ describe("editor search", () => {
         0.6,
       );
       expect(match?.query).toContain("语义命中");
+    } finally {
+      editor.destroy();
+    }
+  });
+
+  test("locates one formatted range in the correct section and ignores stale text", () => {
+    const editor = new Editor({
+      element: null,
+      extensions: [StarterKit, createMarkdownExtension()],
+      content: "## 备用方案\n\n重复步骤。\n\n## 正式方案\n\n重复**步骤**。\n\n## 结束",
+      contentType: "markdown",
+    });
+    try {
+      const doc = editor.state.doc;
+      const evidence = {
+        version: 1,
+        heading: ["正式方案"],
+        anchor: { kind: "text", quote: "重复步骤。" },
+      } as const;
+      const result = findSemanticEvidenceTarget(
+        doc,
+        { ...evidence, heading: ["正式方案"] },
+        new Map(),
+      );
+      expect(result?.kind).toBe("text");
+      if (result?.kind !== "text") throw new Error("Missing evidence range");
+      expect(doc.textBetween(result.from, result.to)).toBe("重复步骤。");
+      expect(result.from).toBeGreaterThan(doc.textContent.indexOf("正式方案"));
+      expect(
+        findSemanticEvidenceTarget(
+          doc,
+          {
+            ...evidence,
+            heading: ["正式方案"],
+            anchor: { kind: "text", quote: "已被草稿替换的文字" },
+          },
+          new Map(),
+        ),
+      ).toMatchObject({ kind: "block" });
+      expect(
+        findSemanticEvidenceTarget(
+          doc,
+          {
+            version: 1,
+            anchor: { kind: "text", quote: "重复步骤。" },
+          },
+          new Map(),
+        ),
+      ).toBeNull();
+      expect(
+        findSemanticEvidenceTarget(
+          doc,
+          {
+            version: 1,
+            anchor: { kind: "text", quote: "重复步骤。", before: "正式方案" },
+          },
+          new Map(),
+        ),
+      ).toEqual(result);
+    } finally {
+      editor.destroy();
+    }
+  });
+
+  test("diagram matching targets the visible block and tables map across cells", () => {
+    const diagram = "flowchart LR\n  A --> B";
+    const editor = new Editor({
+      element: null,
+      extensions: [StarterKit, TableKit, createMarkdownExtension()],
+      content: [
+        "## 数据",
+        "",
+        "| 设备 | 入口 |",
+        "| --- | --- |",
+        "| 路由 | 192.0.2.1 |",
+        "",
+        "## 流程",
+        "",
+        "```mermaid",
+        diagram,
+        "```",
+      ].join("\n"),
+      contentType: "markdown",
+    });
+    try {
+      const doc = editor.state.doc;
+      const table = findSemanticEvidenceTarget(
+        doc,
+        {
+          version: 1,
+          heading: ["数据"],
+          anchor: { kind: "text", quote: "路由 192.0.2.1" },
+        },
+        new Map(),
+      );
+      expect(table?.kind).toBe("text");
+      const target = findSemanticEvidenceTarget(
+        doc,
+        {
+          version: 1,
+          heading: ["流程"],
+          anchor: { kind: "diagram", fingerprint: semanticDiagramFingerprint(diagram) },
+        },
+        new Map(),
+      );
+      expect(target?.kind).toBe("block");
+      expect(doc.nodeAt(target!.from)?.attrs.language).toBe("mermaid");
+      expect(
+        findSemanticEvidenceTarget(
+          doc,
+          {
+            version: 1,
+            anchor: { kind: "text", quote: "A --> B" },
+          },
+          new Map(),
+        ),
+      ).toBeNull();
     } finally {
       editor.destroy();
     }

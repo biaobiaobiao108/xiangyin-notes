@@ -31,6 +31,20 @@ export type Notebook = {
 
 export const NOTE_BATCH_LIMIT = 10_000;
 
+export type SemanticAnchor =
+  | { kind: "text"; quote: string; before?: string; after?: string }
+  | { kind: "diagram"; fingerprint: string };
+
+export type SemanticEvidence = {
+  version: 1;
+  heading?: string[];
+  anchor?: SemanticAnchor;
+};
+
+export type SemanticNavigation =
+  | { kind: "evidence"; evidence: SemanticEvidence; token: number }
+  | { kind: "legacy"; snippet: string; position?: number; version: number; token: number };
+
 export type NoteSummary = {
   id: string;
   title: string;
@@ -46,6 +60,7 @@ export type NoteSummary = {
   semanticScore?: number;
   semanticSnippet?: string;
   semanticPosition?: number;
+  semanticEvidence?: SemanticEvidence;
   createdAt: number;
   updatedAt: number;
 };

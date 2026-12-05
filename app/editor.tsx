@@ -3,7 +3,12 @@ import { EditorContent } from "@tiptap/react";
 import type { Editor, JSONContent } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { ImageDown, Star, Trash2, Undo2 } from "lucide-react";
-import { type ImageAssetSummary, type Note, type NoteSummary } from "../shared/types";
+import {
+  type ImageAssetSummary,
+  type Note,
+  type NoteSummary,
+  type SemanticNavigation,
+} from "../shared/types";
 import { dispatchKeyboardContextMenu } from "./context-menu";
 import {
   countEditorText,
@@ -38,8 +43,11 @@ import { useEditorAnnotations } from "./editor/annotation-overlay";
 import { useScrollEdges } from "./ui/use-scroll-edges";
 import { AutoReadingHUD } from "./editor/auto-reading-hud";
 import { useEditorSearch } from "./editor/use-editor-search";
-import { findSemanticNavigationMatch } from "./editor/semantic-navigation";
-import { findEditorReplaceMatches, searchHighlightPluginKey } from "./editor-search";
+import {
+  findSemanticEvidenceTarget,
+  findSemanticNavigationMatch,
+} from "./editor/semantic-navigation";
+import { searchHighlightPluginKey } from "./editor-search";
 import { useEditorImageUpload } from "./editor/use-editor-image-upload";
 import { useEditorNoteLifecycle } from "./editor/use-editor-note-lifecycle";
 import { useNoteEditorInstance } from "./editor/use-note-editor-instance";
@@ -113,12 +121,7 @@ export function NoteEditor({
   contentMarkdown?: string;
   searchQuery?: string;
   searchNavigationToken?: number;
-  semanticNavigation?: {
-    snippet: string;
-    position?: number;
-    version: number;
-    token: number;
-  } | null;
+  semanticNavigation?: SemanticNavigation | null;
   replaceRequest?: { noteId: string; token: number; query: string } | null;
   onReplaceRequestHandled?: (token: number) => void;
   taskNavigation?: { noteId: string; ordinal: number; text: string; token: number } | null;
@@ -485,44 +488,56 @@ export function NoteEditor({
     };
   }, [alignTypewriterRef, editor, editorScrollRef, typewriterMode]);
 
-  const semanticSnippet = semanticNavigation?.snippet;
-  const semanticPosition = semanticNavigation?.position;
-  const semanticVersion = semanticNavigation?.version;
-  const semanticToken = semanticNavigation?.token;
   useEffect(() => {
-    if (!editor || isLoading || !semanticSnippet || semanticVersion !== note.version) return;
+    if (!editor || isLoading || !semanticNavigation) return;
+    if (semanticNavigation.kind === "legacy" && semanticNavigation.version !== note.version) return;
     const container = editorScrollRef.current;
     if (!container) return;
     let frame: number | null = null;
-    const navigate = () => {
-      if (editor.isDestroyed) return;
+    const resolveTarget = (doc: ProseMirrorNode) => {
+      if (semanticNavigation.kind === "evidence")
+        return findSemanticEvidenceTarget(doc, semanticNavigation.evidence, wikiLinkTitles);
       const match = findSemanticNavigationMatch(
-        editor.state.doc,
-        semanticSnippet,
-        semanticPosition,
+        doc,
+        semanticNavigation.snippet,
+        semanticNavigation.position,
       );
-      if (!match) return;
-      editor.view.dispatch(
-        editor.state.tr.setMeta(searchHighlightPluginKey, {
-          type: "query",
-          query: match.query,
-          literal: true,
-          activeIndex: findEditorReplaceMatches(editor.state.doc, match.query).findIndex(
-            (item) => item.from === match.from,
-          ),
-        }),
-      );
-      beginExternalScroll();
+      return match ? { kind: "text" as const, from: match.from, to: match.to } : null;
+    };
+    const scheduleNavigation = (retry = true) => {
       if (frame !== null) cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         frame = null;
-        if (editor.isDestroyed) return;
+        if (editor.isDestroyed || !editor.isInitialized) return;
+        const doc = editor.state.doc;
+        const target = resolveTarget(doc);
+        if (!target) return;
+        if (target.kind === "text") {
+          editor.view.dispatch(
+            editor.state.tr.setMeta(searchHighlightPluginKey, {
+              type: "semanticRange",
+              match: target,
+            }),
+          );
+        }
+        // A newly mounted editor can append its trailing paragraph on this transaction.
+        if (editor.state.doc !== doc) {
+          if (retry) scheduleNavigation(false);
+          return;
+        }
+        beginExternalScroll();
         startScrollIntent({
           container,
           content: documentRef.current,
           resolveTop: () => {
-            if (editor.isDestroyed || match.from > editor.state.doc.content.size) return null;
-            const coordinates = editor.view.coordsAtPos(match.from);
+            if (editor.isDestroyed || editor.state.doc !== doc) return null;
+            if (target.kind === "block") {
+              const element = editor.view.nodeDOM(target.from);
+              return element instanceof HTMLElement
+                ? computeElementScrollTop(container, element)
+                : null;
+            }
+            const coordinates = editor.view.coordsAtPos(target.from);
             return (
               container.scrollTop +
               coordinates.top -
@@ -533,10 +548,13 @@ export function NoteEditor({
         });
       });
     };
+    const navigate = () => scheduleNavigation();
     editor.on("mount", navigate);
+    editor.on("create", navigate);
     navigate();
     return () => {
       editor.off("mount", navigate);
+      editor.off("create", navigate);
       if (frame !== null) cancelAnimationFrame(frame);
       cancelScrollIntent(container);
       if (container.isConnected && !editor.isDestroyed)
@@ -550,10 +568,8 @@ export function NoteEditor({
     note.id,
     note.version,
     reloadToken,
-    semanticSnippet,
-    semanticPosition,
-    semanticVersion,
-    semanticToken,
+    semanticNavigation,
+    wikiLinkTitles,
     beginExternalScroll,
   ]);
 

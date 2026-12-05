@@ -7,10 +7,19 @@ import {
   type NoteRow,
   type SqliteDatabase,
 } from "./core";
-import { searchableNoteTextFromMarkdown } from "./note-search";
-import { searchableBlocksFromMarkdown } from "./search-text";
+import {
+  projectSemanticSource,
+  semanticChunks,
+  textCharacters,
+  type WikiLinkText,
+} from "./semantic-chunks";
+import {
+  SEMANTIC_EVIDENCE_CANDIDATES,
+  SEMANTIC_EVIDENCE_SCORE_GAP,
+  selectSemanticEvidence,
+} from "./semantic-evidence";
+import type { NoteSummary } from "../shared/types";
 import { normalizeNoteId } from "../shared/note-id";
-import type { WikiLinkMatch } from "../shared/wiki-links";
 
 export const SEMANTIC_SEARCH_LIMIT = 10;
 export const SEMANTIC_INDEX_CONFIG_KEY = "semantic-index-config";
@@ -219,94 +228,6 @@ function cosineSimilarity(query: Float32Array, candidate: Float32Array, queryNor
   const score = dot / Math.sqrt(queryNorm * candidateNorm);
   if (Math.abs(score) >= 1 - 4 * Number.EPSILON) return Math.sign(score);
   return score;
-}
-
-type GraphemeSegmenter = {
-  segment(input: string): Iterable<{ segment: string }>;
-};
-
-const SegmenterConstructor = (
-  Intl as unknown as {
-    Segmenter?: new (
-      locales?: string | string[],
-      options?: { granularity: "grapheme" },
-    ) => GraphemeSegmenter;
-  }
-).Segmenter;
-const graphemeSegmenter = SegmenterConstructor
-  ? new SegmenterConstructor(undefined, { granularity: "grapheme" })
-  : undefined;
-
-function textCharacters(text: string) {
-  return graphemeSegmenter
-    ? Array.from(graphemeSegmenter.segment(text), (part) => part.segment)
-    : Array.from(text);
-}
-
-type WikiLinkText = (link: WikiLinkMatch) => string;
-
-function fittedTitle(title: string, maxCharacters: number) {
-  const characters = textCharacters(title);
-  if (characters.length <= maxCharacters) return title;
-  if (maxCharacters === 1) return characters[0];
-  return `${characters.slice(0, maxCharacters - 1).join("")}…`;
-}
-
-function chunkPrefix(title: string, config: Config) {
-  const fullTitle = title.trim() || "未命名笔记";
-  const availableTitleCharacters =
-    config.chunkSize - textCharacters(config.documentPrefix).length - 2;
-  const maxTitleCharacters =
-    textCharacters(fullTitle).length <= availableTitleCharacters
-      ? availableTitleCharacters
-      : Math.max(1, Math.min(availableTitleCharacters, Math.floor(config.chunkSize / 2)));
-  return `${config.documentPrefix}${fittedTitle(fullTitle, maxTitleCharacters)}\n`;
-}
-
-function chunks(
-  title: string,
-  markdown: string,
-  config: Config,
-  wikiLinkText: WikiLinkText,
-): string[] {
-  const prefix = chunkPrefix(title, config);
-  const budget = config.chunkSize - textCharacters(prefix).length;
-  if (budget < 1) throw new Error("笔记标题和文档前缀超过分段长度");
-  if (config.chunkStrategy === "paragraph") {
-    const result: string[] = [];
-    let group = "";
-    let length = 0;
-    for (const block of searchableBlocksFromMarkdown(markdown, wikiLinkText)) {
-      const characters = textCharacters(block);
-      if (group && length + characters.length + 1 > budget) {
-        result.push(prefix + group);
-        group = "";
-        length = 0;
-      }
-      if (characters.length > budget) {
-        for (const segment of splitCharacters(characters, budget)) result.push(prefix + segment);
-      } else {
-        group += group ? "\n" + block : block;
-        length += characters.length + (length ? 1 : 0);
-      }
-    }
-    if (group) result.push(prefix + group);
-    return result.length ? result : [prefix.trim()];
-  }
-  const text = textCharacters(searchableNoteTextFromMarkdown(markdown, undefined, wikiLinkText));
-  return text.length
-    ? splitCharacters(text, budget).map((segment) => prefix + segment)
-    : [prefix.trim()];
-}
-
-function splitCharacters(text: string[], budget: number) {
-  const output: string[] = [];
-  const overlap = Math.min(40, Math.floor(budget / 10));
-  for (let start = 0; start < text.length; start += Math.max(1, budget - overlap)) {
-    output.push(text.slice(start, start + budget).join(""));
-    if (start + budget >= text.length) break;
-  }
-  return output;
 }
 
 export function semanticIndexProgress(database: SqliteDatabase, configHash: string) {
@@ -546,11 +467,14 @@ export async function indexOneSemanticNote(
   if (!note) return false;
   inFlight.add(note.id);
   try {
-    const parts = chunks(
-      note.title,
+    const source = projectSemanticSource(
       note.content_markdown,
-      config,
       wikiLinkTextForUser(database, note.user_id),
+      false,
+    );
+    const parts = Array.from(
+      semanticChunks(note.title, source.text, config),
+      (chunk) => chunk.text,
     );
     database
       .query("DELETE FROM semantic_pending_chunks WHERE note_id = ? AND config_hash != ?")
@@ -850,7 +774,9 @@ export async function semanticSearch(
     WHERE c.note_id = ? AND i.version = ? AND i.config_hash = ? AND c.ordinal > ?
     ORDER BY c.ordinal LIMIT ?`);
   const pageSize = Math.max(1, Math.min(64, Math.floor(32_768 / vector.length)));
-  const scores = new Map<string, { score: number; ordinal: number; revision: number }>();
+  type ScoredChunk = { score: number; ordinal: number };
+  type ScoredNote = ScoredChunk & { revision: number; shortlist: ScoredChunk[] };
+  const scores = new Map<string, ScoredNote>();
   let scanned = 0;
   let truncated = false;
   let yielded = false;
@@ -858,7 +784,8 @@ export async function semanticSearch(
   for (const { id, revision } of candidates) {
     let ordinal = -1;
     let hasMore = true;
-    let best: { score: number; ordinal: number; revision: number } | undefined;
+    let best: ScoredChunk | undefined;
+    const shortlist: ScoredChunk[] = [];
     while (hasMore) {
       if (scanned >= config.maxScanChunks) {
         truncated = true;
@@ -878,7 +805,16 @@ export async function semanticSearch(
         const score = cosineSimilarity(vector, values, queryNorm);
         if (!Number.isFinite(score))
           return { error: { code: "SEMANTIC_INDEX_INVALID", message: "语义索引数据无效" } };
-        if (!best || score > best.score) best = { score, ordinal, revision };
+        if (!best || score > best.score) best = { score, ordinal };
+        if (best.score >= config.minScore && best.score - score <= SEMANTIC_EVIDENCE_SCORE_GAP) {
+          const last = shortlist.at(-1);
+          if (shortlist.length < SEMANTIC_EVIDENCE_CANDIDATES || (last && score > last.score)) {
+            const index = shortlist.findIndex((item) => item.score < score);
+            if (index === -1) shortlist.push({ score, ordinal });
+            else shortlist.splice(index, 0, { score, ordinal });
+            if (shortlist.length > SEMANTIC_EVIDENCE_CANDIDATES) shortlist.pop();
+          }
+        }
       }
       if (performance.now() - sliceStartedAt >= 8) {
         // Each page releases its SQLite statement before other requests can write.
@@ -889,7 +825,16 @@ export async function semanticSearch(
         sliceStartedAt = performance.now();
       }
     }
-    if (best) scores.set(id, best);
+    if (best) {
+      const bestScore = best.score;
+      scores.set(id, {
+        ...best,
+        revision,
+        shortlist: shortlist.filter(
+          (item) => bestScore - item.score <= SEMANTIC_EVIDENCE_SCORE_GAP,
+        ),
+      });
+    }
     if (truncated) break;
   }
   if (yielded) {
@@ -905,7 +850,7 @@ export async function semanticSearch(
     1,
     Math.min(requestedLimit ?? SEMANTIC_SEARCH_LIMIT, SEMANTIC_SEARCH_LIMIT),
   );
-  const ranked: { id: string; score: number; ordinal: number }[] = [];
+  const ranked: (ScoredNote & { id: string })[] = [];
   let matching = 0;
   for (const [id, match] of scores) {
     if (match.score >= config.minScore) matching++;
@@ -922,32 +867,76 @@ export async function semanticSearch(
     if (ranked.length > SEMANTIC_SEARCH_LIMIT) ranked.pop();
   }
   const readStartedAt = performance.now();
-  const read = database.query<NoteRow & { tags_json: string }, [string, string]>(
-    `SELECT ${NOTE_LIST_SELECT} FROM ${NOTE_FROM} WHERE n.id = ? AND n.user_id = ? AND n.deleted_at IS NULL`,
+  const inboxScope = inbox ? " AND b.is_system = 1" : "";
+  const read = database.query<
+    NoteRow & { tags_json: string; evidence_markdown: string },
+    (string | number)[]
+  >(
+    `SELECT ${NOTE_LIST_SELECT}, n.content_markdown AS evidence_markdown
+    FROM ${NOTE_FROM}
+    JOIN semantic_note_index i ON i.note_id = n.id AND i.version = n.semantic_revision AND i.config_hash = ?
+    WHERE n.id = ? AND n.user_id = ? AND n.semantic_revision = ? AND n.deleted_at IS NULL${scope}${view}${inboxScope}`,
   );
-  const readMatch = database.query<{ text: string; last_ordinal: number }, [string, number]>(
-    `SELECT text,
+  const readMatches = database.query<
+    { ordinal: number; text: string; last_ordinal: number },
+    [string, string]
+  >(
+    `SELECT c.ordinal, c.text,
       (SELECT max(ordinal) FROM semantic_note_chunks WHERE note_id = c.note_id) AS last_ordinal
-    FROM semantic_note_chunks c WHERE note_id = ? AND ordinal = ?`,
+      FROM semantic_note_chunks c
+      WHERE c.note_id = ? AND c.ordinal IN (SELECT value FROM json_each(?))`,
   );
-  const notes = ranked
-    .filter((match) => match.score >= config.minScore)
-    .slice(0, limit)
-    .flatMap((match) => {
-      const row = read.get(match.id, userId);
-      const chunk = readMatch.get(match.id, match.ordinal);
-      if (!row || !chunk) return [];
-      const chunkCharacters = textCharacters(chunk.text);
-      const prefixLength = textCharacters(chunkPrefix(row.title, config)).length;
-      return [
-        {
-          ...toNote(row, parseIndexedTags(row.tags_json)),
-          semanticScore: match.score,
-          semanticPosition: match.ordinal / (chunk.last_ordinal + 1),
-          semanticSnippet: chunkCharacters.slice(prefixLength, prefixLength + 180).join(""),
-        },
-      ];
+  const wikiLinkText = wikiLinkTextForUser(database, userId);
+  let evidenceMs = 0;
+  let evidenceCandidates = 0;
+  const fallbacks = { unaligned: 0, empty: 0, preview: 0 };
+  const notes: NoteSummary[] = [];
+  for (const match of ranked.slice(0, limit)) {
+    if (match.score < config.minScore) break;
+    const row = read.get(
+      config.hash,
+      match.id,
+      userId,
+      match.revision,
+      ...(input.notebookId ? [input.notebookId] : []),
+    );
+    if (!row) continue;
+    const chunks = readMatches.all(
+      match.id,
+      JSON.stringify(match.shortlist.map((item) => item.ordinal)),
+    );
+    const byOrdinal = new Map(chunks.map((chunk) => [chunk.ordinal, chunk]));
+    const best = byOrdinal.get(match.ordinal);
+    if (!best) continue;
+    const evidenceStartedAt = performance.now();
+    const shortlist = match.shortlist.flatMap((item) => {
+      const chunk = byOrdinal.get(item.ordinal);
+      return chunk ? [{ ...item, text: chunk.text }] : [];
     });
+    evidenceCandidates += shortlist.length;
+    const { ordinal, fallback, ...evidence } =
+      shortlist.length === match.shortlist.length
+        ? selectSemanticEvidence(
+            row.title,
+            projectSemanticSource(row.evidence_markdown, wikiLinkText, true),
+            config,
+            shortlist,
+            query,
+          )
+        : {
+            semanticEvidence: { version: 1 as const },
+            ordinal: undefined,
+            fallback: "unaligned" as const,
+          };
+    if (fallback) fallbacks[fallback]++;
+    evidenceMs += performance.now() - evidenceStartedAt;
+    notes.push({
+      ...toNote(row, parseIndexedTags(row.tags_json)),
+      semanticScore: match.score,
+      semanticPosition: (ordinal ?? match.ordinal) / (best.last_ordinal + 1),
+      ...evidence,
+    });
+  }
   const activeConfig = queuedConfiguration(database) === config.hash;
   const jobCounts = activeConfig
     ? (database
@@ -977,7 +966,7 @@ export async function semanticSearch(
   console.info(
     `[semantic] 搜索：阈值 ${config.minScore}，扫描 ${scanned} 片段${truncated ? "（已截断）" : ""}，候选 ${scores.size} 篇，达标 ${matching} 篇，返回 ${notes.length} 篇，最高分 ${
       ranked.map((match) => match.score.toFixed(3)).join(", ") || "无"
-    }，嵌入 ${Math.round(scanStartedAt - startedAt)}ms，扫描与排序 ${Math.round(readStartedAt - scanStartedAt)}ms，读取 ${Math.round(performance.now() - readStartedAt)}ms`,
+    }，嵌入 ${Math.round(scanStartedAt - startedAt)}ms，扫描与排序 ${Math.round(readStartedAt - scanStartedAt)}ms，读取 ${Math.round(performance.now() - readStartedAt)}ms（证据 ${Math.round(evidenceMs)}ms，候选片段 ${evidenceCandidates}，未对齐 ${fallbacks.unaligned}，无可摘录内容 ${fallbacks.empty}，仅预览 ${fallbacks.preview}）`,
   );
   const dimensionsChanged = activeConfig && indexedVectorSize(database) !== vector.byteLength;
   return {

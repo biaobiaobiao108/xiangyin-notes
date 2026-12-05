@@ -36,7 +36,7 @@ export function registerMcpNoteTools(
     {
       title: "语义搜索笔记",
       description:
-        "用自然语言描述主题，按语义相似度搜索笔记；查询发送至远程嵌入服务并按用户限流。按相似度排序，返回 semanticScore、semanticSnippet 及 incomplete、pending、failed、truncated；total 为达标笔记总数，notes 最多 10 条，不支持分页。索引未完成或扫描截断时结果不完整，不含回收站和随记。",
+        "用自然语言描述主题，按语义相似度搜索笔记；查询发送至远程嵌入服务并按用户限流。按相似度排序，返回 semanticScore（笔记相似度）、semanticSnippet（原文摘要）、可选 semanticEvidence（小节路径及网页定位锚点）及 incomplete、pending、failed、truncated；total 为达标笔记总数，notes 最多 10 条，不支持分页。索引未完成或扫描截断时结果不完整，不含回收站和随记。",
       inputSchema: z
         .object({
           query: z

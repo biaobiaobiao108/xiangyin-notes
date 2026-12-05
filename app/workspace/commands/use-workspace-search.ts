@@ -1,16 +1,9 @@
 import { useCallback, type Dispatch, type SetStateAction } from "react";
-import type { Note, NoteSummary } from "../../../shared/types";
+import type { Note, NoteSummary, SemanticNavigation } from "../../../shared/types";
 import { parseTagQuery } from "../../../shared/tags";
 import type { useMobileNavigation } from "../use-mobile-navigation";
+import type { WorkspaceResultSearch } from "./use-workspace-search-state";
 type Setter<T> = Dispatch<SetStateAction<T>>;
-type Result = {
-  id: string;
-  query: string;
-  token: number;
-  semanticSnippet?: string;
-  semanticPosition?: number;
-  version?: number;
-} | null;
 export function useWorkspaceSearch({
   setCommandOpen,
   setCommandInitialQuery,
@@ -31,7 +24,7 @@ export function useWorkspaceSearch({
   setCommandInitialQuery: Setter<string>;
   selectedRef: { current: Note | null };
   notifyWarning: (message: string) => void;
-  setResultSearch: Setter<Result>;
+  setResultSearch: Setter<WorkspaceResultSearch>;
   setInNoteSearchQuery: Setter<string>;
   changeQuery: (query: string) => void;
   setSidebarCollapsed: Setter<boolean>;
@@ -90,18 +83,26 @@ export function useWorkspaceSearch({
       const term = deferredQuery.trim();
       setInNoteSearchQuery("");
       const note = notesRef.current.find((item) => item.id === id);
+      const token = ++resultSearchTokenRef.current;
+      let semanticNavigation: SemanticNavigation | undefined;
+      if (term && searchMode === "semantic" && note) {
+        if (note.semanticEvidence) {
+          semanticNavigation = { kind: "evidence", evidence: note.semanticEvidence, token };
+        } else if (note.semanticSnippet) {
+          semanticNavigation = {
+            kind: "legacy",
+            snippet: note.semanticSnippet,
+            position: note.semanticPosition,
+            version: note.version,
+            token,
+          };
+        }
+      }
       setResultSearch(
-        term && searchMode === "semantic" && note?.semanticSnippet
-          ? {
-              id,
-              query: "",
-              semanticSnippet: note.semanticSnippet,
-              semanticPosition: note.semanticPosition,
-              version: note.version,
-              token: ++resultSearchTokenRef.current,
-            }
+        semanticNavigation
+          ? { id, query: "", token, semanticNavigation }
           : term && searchMode !== "semantic" && !parseTagQuery(term)
-            ? { id, query: term, token: ++resultSearchTokenRef.current }
+            ? { id, query: term, token }
             : null,
       );
     },

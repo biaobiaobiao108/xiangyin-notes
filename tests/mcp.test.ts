@@ -1852,6 +1852,11 @@ describe("remote MCP endpoint", () => {
       expect(result.notes[0].semanticScore).toBeNumber();
       expect(result.notes[0].semanticPosition).toBeNumber();
       expect(result.notes[0].semanticSnippet).toBeString();
+      expect(result.notes[0].semanticEvidence).toMatchObject({
+        version: 1,
+        anchor: { kind: "text" },
+      });
+      expect(result.notes[0]).not.toHaveProperty("contentMarkdown");
       expect(result.incomplete).toBe(false);
       expect(result.pending).toBe(0);
       unavailable = true;

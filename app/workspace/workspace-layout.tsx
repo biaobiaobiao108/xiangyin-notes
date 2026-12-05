@@ -108,6 +108,7 @@ export type WorkspaceLayoutInput = {
     | "handleSearchInCurrentNote"
     | "handleSearchGlobal"
     | "handleClearInNoteSearch"
+    | "locateSearchResult"
   >;
   wikiActions: Pick<
     ReturnType<typeof useWorkspaceWikiLinks>,
@@ -650,7 +651,11 @@ export function WorkspaceLayout({
           onRequestDeleteNotebook={uiActions.handleRequestDeleteNotebook}
           onCloseConfirm={uiActions.handleCloseConfirm}
           onCloseSplitPicker={uiActions.handleCloseSplitPicker}
-          onSelectSplitNote={splitActions.handleSelectSplitNote}
+          onSelectSplitNote={(id) => {
+            splitActions.handleSelectSplitNote(id);
+            if (collection.searchMode === "semantic" && view !== "trash")
+              searchActions.locateSearchResult(id);
+          }}
           onDismissNotice={dismiss}
           onPauseNotice={setPaused}
         />

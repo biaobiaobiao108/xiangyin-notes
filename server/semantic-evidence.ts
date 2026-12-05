@@ -1,0 +1,457 @@
+import { normalizeSemanticText, semanticDiagramFingerprint } from "../shared/semantic-text";
+import type { SemanticAnchor, SemanticEvidence } from "../shared/types";
+import { semanticChunks, textCharacters, type projectSemanticSource } from "./semantic-chunks";
+
+export const SEMANTIC_EVIDENCE_CANDIDATES = 6;
+export const SEMANTIC_EVIDENCE_SCORE_GAP = 0.04;
+const MAX_DISTINCT_PASSAGES = 3;
+const MAX_SNIPPET_GRAPHEMES = 180;
+const MAX_SNIPPET_LENGTH = 1024;
+const CONTEXT_LENGTH = 32;
+
+type Candidate = { ordinal: number; score: number; text: string };
+type Projection = ReturnType<typeof projectSemanticSource>;
+type Span = Projection["spans"][number];
+type TextRange = { start: number; end: number };
+type Passage = {
+  span: Span;
+  range: TextRange;
+  heading?: string[];
+  rank: number;
+  clippedStart?: boolean;
+};
+
+const WORD_SEGMENTER =
+  typeof Intl.Segmenter === "function"
+    ? new Intl.Segmenter("zh", { granularity: "word" })
+    : undefined;
+const SENTENCE_SEGMENTER =
+  typeof Intl.Segmenter === "function"
+    ? new Intl.Segmenter("zh", { granularity: "sentence" })
+    : undefined;
+const QUERY_FILLER = new Set([
+  "怎么",
+  "如何",
+  "什么",
+  "哪些",
+  "哪个",
+  "为什么",
+  "哪里",
+  "发生",
+  "怎样",
+  "请问",
+  "the",
+  "a",
+  "an",
+  "what",
+  "how",
+  "why",
+  "where",
+  "which",
+  "is",
+  "to",
+  "for",
+  "of",
+  "需要",
+  "正在",
+  "使用",
+  "能否",
+  "一个",
+  "一份",
+  "现在",
+  "操作",
+]);
+
+function queryTerms(query: string) {
+  const words = WORD_SEGMENTER
+    ? Array.from(WORD_SEGMENTER.segment(query))
+        .filter((part) => part.isWordLike)
+        .map((part) => part.segment)
+    : (query.match(/[\p{L}\p{N}_-]+/gu) ?? []);
+  const terms = new Set(
+    words.filter((word) => !QUERY_FILLER.has(word) && (word.length >= 2 || word === query)),
+  );
+  for (const name of query.match(/[\w-]+(?:[./:=][\w-]+)+|--[\w-]+/gu) ?? []) terms.add(name);
+  // ICU may emit one Han character at a time for compound terms such as 横向 and 分屏.
+  for (const match of query.matchAll(/\p{Script=Han}{2,}/gu)) {
+    const characters = Array.from(match[0]);
+    for (let i = 1; i < characters.length; i++) {
+      const term = characters[i - 1] + characters[i];
+      if (!QUERY_FILLER.has(term)) terms.add(term);
+    }
+  }
+  return terms;
+}
+
+function queryEvidence(query: string) {
+  const phrase = normalizeSemanticText(query).normalize("NFKC").toLowerCase();
+  const positivePhrase = phrase.replace(
+    /(?:避免(?:通过|使用)?|不要(?:通过|使用)?|无需(?:通过|使用)?)\p{Script=Han}{2,}/gu,
+    "",
+  );
+  const terms = queryTerms(positivePhrase);
+  const code =
+    /代码|命令|快捷键|配置|脚本|语法|\b(?:api|cli|shell|toml|json|sql|yaml|config|command|syntax)\b|--[\w-]|[A-Z][A-Z0-9]+_[A-Z0-9_]+|[`]/u.test(
+      query,
+    );
+  const diagram = /图表|流程图|时序图|状态图|mermaid|diagram/iu.test(query);
+  const diagramSource = diagram && /源码|语法|代码|\b(?:source|syntax|code)\b/iu.test(query);
+  const narrative = /经过|起因|来龙去脉|怎么发生|发生了什么/u.test(query);
+  const rights = /授权|许可|转载|copyright|licen[cs]e/iu;
+  const relevance = (text: string, heading?: string[]) => {
+    const body = text.normalize("NFKC").toLowerCase();
+    const sections = heading?.map((part) => part.normalize("NFKC").toLowerCase()) ?? [];
+    const section = sections.at(-1) ?? "";
+    let rank = phrase.length > 1 && body.includes(phrase) ? 12 : 0;
+    if (sections.some((part) => part.length >= 2 && phrase.includes(part))) rank += 10;
+    if (narrative && !rights.test(query) && rights.test(section)) return 0;
+    for (const term of terms) {
+      if (body.includes(term)) rank += Math.min(6, term.length) * 2;
+      else if (section.includes(term)) rank += Math.min(6, term.length);
+    }
+    return rank;
+  };
+  return { code, diagram, diagramSource, relevance };
+}
+
+function trimRange(text: string, range: TextRange) {
+  let { start, end } = range;
+  while (start < end && /\s/u.test(text[start])) start++;
+  while (end > start && /\s/u.test(text[end - 1])) end--;
+  return { start, end };
+}
+
+function firstIntersectingSpan(spans: Span[], start: number) {
+  let low = 0;
+  let high = spans.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (spans[mid].end <= start) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+}
+
+function headingPaths(source: Projection, hits: Iterable<TextRange>) {
+  const wanted = new Set<Span>();
+  let lastOffset = 0;
+  for (const { start, end } of hits) {
+    lastOffset = Math.max(lastOffset, end);
+    for (let i = firstIntersectingSpan(source.spans, start); i < source.spans.length; i++) {
+      const span = source.spans[i];
+      if (span.start >= end) break;
+      wanted.add(span);
+    }
+  }
+  const headings: { depth: number; text: string }[] = [];
+  const paths = new Map<Span, string[]>();
+  for (const span of source.spans) {
+    if (span.start >= lastOffset) break;
+    if (span.kind === "heading") {
+      const depth = span.depth ?? 1;
+      while (headings.length && headings.at(-1)!.depth >= depth) headings.pop();
+      headings.push({
+        depth,
+        text: normalizeSemanticText(source.text.slice(span.start, span.end)),
+      });
+    }
+    if (
+      wanted.has(span) &&
+      headings.length &&
+      headings.every((item) => item.text.length > 0 && item.text.length <= 160)
+    ) {
+      paths.set(
+        span,
+        headings.map((item) => item.text),
+      );
+    }
+  }
+  return paths;
+}
+
+function* sentenceRanges(text: string, start: number): Generator<TextRange> {
+  if (SENTENCE_SEGMENTER) {
+    for (const part of SENTENCE_SEGMENTER.segment(text))
+      yield { start: start + part.index, end: start + part.index + part.segment.length };
+    return;
+  }
+  for (const part of text.matchAll(/[^。！？!?]+[。！？!?]*|[。！？!?]+/gu))
+    yield { start: start + part.index, end: start + part.index + part[0].length };
+}
+
+function* displayRanges(text: string, span: Span, hit: TextRange) {
+  const start = Math.max(span.start, hit.start - MAX_SNIPPET_LENGTH);
+  const end = Math.min(span.end, hit.end + MAX_SNIPPET_LENGTH);
+  if (span.kind === "code" || span.kind === "diagram") {
+    let lineStart = Math.max(start, text.lastIndexOf("\n", hit.start - 1) + 1);
+    for (
+      let lineEnd = text.indexOf("\n", lineStart);
+      lineStart < Math.min(end, hit.end);
+      lineEnd = text.indexOf("\n", lineStart)
+    ) {
+      const boundary = lineEnd === -1 ? end : Math.min(lineEnd, end);
+      yield trimRange(text, { start: lineStart, end: boundary });
+      lineStart = boundary + 1;
+    }
+  } else if (span.kind === "prose" || span.kind === "list") {
+    let previous: TextRange | undefined;
+    for (const sentence of sentenceRanges(text.slice(start, end), start)) {
+      const range = trimRange(text, sentence);
+      if (range.start < range.end) {
+        if (
+          previous &&
+          range.start < hit.end &&
+          previous.end > hit.start &&
+          range.end - previous.start <= MAX_SNIPPET_LENGTH &&
+          textCharacters(text.slice(previous.start, range.end)).length <= MAX_SNIPPET_GRAPHEMES
+        )
+          yield { start: previous.start, end: range.end };
+        yield range;
+        previous = range;
+      }
+    }
+  } else {
+    yield trimRange(text, { start, end });
+  }
+}
+
+function makePassage(
+  source: Projection,
+  span: Span,
+  heading: string[] | undefined,
+  hit: TextRange,
+  query: ReturnType<typeof queryEvidence>,
+) {
+  if (span.kind === "diagram" && !query.diagramSource) {
+    if (!query.diagram) return;
+    return {
+      span,
+      range: { start: span.start, end: span.start },
+      heading,
+      rank: query.relevance("", heading),
+    };
+  }
+  let best: Passage | undefined;
+  let bestOverlap = 0;
+  for (const candidate of displayRanges(source.text, span, hit)) {
+    const clippedStart = hit.start - candidate.start >= MAX_SNIPPET_GRAPHEMES;
+    const range = clippedStart
+      ? trimRange(source.text, { start: hit.start, end: candidate.end })
+      : candidate;
+    const overlap = Math.min(range.end, hit.end) - Math.max(range.start, hit.start);
+    if (overlap <= 0) continue;
+    const text = normalizeSemanticText(source.text.slice(range.start, range.end));
+    const rank = query.relevance(span.kind === "heading" ? "" : text, heading);
+    if (span.kind === "code" && !query.code && rank < 12) continue;
+    const readableOverlap = Math.min(overlap, MAX_SNIPPET_GRAPHEMES);
+    if (!best || rank > best.rank || (rank === best.rank && readableOverlap > bestOverlap)) {
+      best = { span, range, heading, rank, clippedStart };
+      bestOverlap = readableOverlap;
+    }
+  }
+  return best;
+}
+
+function prefix(text: string, maxLength: number, maxGraphemes: number) {
+  let result = "";
+  for (const character of textCharacters(text).slice(0, maxGraphemes)) {
+    if (result.length + character.length > maxLength) break;
+    result += character;
+  }
+  return result.trimEnd();
+}
+
+function context(text: string, fromEnd = false) {
+  const normalized = normalizeSemanticText(text);
+  return fromEnd
+    ? textCharacters(normalized).slice(-CONTEXT_LENGTH).join("")
+    : prefix(normalized, CONTEXT_LENGTH * 2, CONTEXT_LENGTH);
+}
+
+function presentation(source: Projection, passage: Passage) {
+  const { span, range, heading } = passage;
+  const snippetStart = range.start;
+  const raw = normalizeSemanticText(source.text.slice(snippetStart, range.end));
+  const fragment = prefix(raw, MAX_SNIPPET_LENGTH, MAX_SNIPPET_GRAPHEMES);
+  const clippedStart =
+    passage.clippedStart ||
+    (snippetStart > span.start && !/[\s。！？.!?]/u.test(source.text[snippetStart - 1]));
+  const clippedEnd =
+    fragment.length < raw.length ||
+    (range.end < span.end &&
+      !/\s/u.test(source.text[range.end]) &&
+      !/[。！？.!?]/u.test(source.text[range.end - 1]));
+  const visibleQuote =
+    clippedStart || clippedEnd
+      ? prefix(
+          fragment,
+          MAX_SNIPPET_LENGTH - Number(clippedStart) - Number(clippedEnd),
+          MAX_SNIPPET_GRAPHEMES - Number(clippedStart) - Number(clippedEnd),
+        )
+      : fragment;
+  const snippet = visibleQuote
+    ? (clippedStart ? "…" : "") + visibleQuote + (clippedEnd ? "…" : "")
+    : undefined;
+  let anchor: SemanticAnchor | undefined;
+  if (span.kind === "diagram") {
+    anchor = {
+      kind: "diagram",
+      fingerprint: semanticDiagramFingerprint(source.text.slice(span.start, span.end)),
+    };
+  } else if (visibleQuote) {
+    const quoteEnd = snippetStart + visibleQuote.length;
+    let before = context(
+      source.text.slice(Math.max(span.start, snippetStart - CONTEXT_LENGTH * 2), snippetStart),
+      true,
+    );
+    let after = context(
+      source.text.slice(quoteEnd, Math.min(span.end, quoteEnd + CONTEXT_LENGTH * 2)),
+    );
+    const flatSource = source.text.replaceAll("\n", " ");
+    const repeated = flatSource.indexOf(visibleQuote) !== flatSource.lastIndexOf(visibleQuote);
+    if (repeated && (!before || !after)) {
+      const index = source.spans.indexOf(span);
+      const previous = source.spans[index - 1];
+      const next = source.spans[index + 1];
+      if (!before && previous && previous.kind !== "diagram") {
+        before = context(
+          source.text.slice(
+            Math.max(previous.start, previous.end - CONTEXT_LENGTH * 2),
+            previous.end,
+          ),
+          true,
+        );
+      }
+      if (!after && next && next.kind !== "diagram") {
+        after = context(
+          source.text.slice(next.start, Math.min(next.end, next.start + CONTEXT_LENGTH * 2)),
+        );
+      }
+    }
+    anchor = {
+      kind: "text",
+      quote: visibleQuote,
+      before: before || undefined,
+      after: after || undefined,
+    };
+  }
+  const semanticEvidence: SemanticEvidence = { version: 1, heading, anchor };
+  return { semanticSnippet: snippet, semanticEvidence };
+}
+
+function compactNotePreview(
+  source: Projection,
+  candidate: TextRange | undefined,
+  selected: Passage,
+  headings: Map<Span, string[]>,
+  query: ReturnType<typeof queryEvidence>,
+) {
+  if (
+    !candidate ||
+    candidate.start !== 0 ||
+    candidate.end !== source.text.length ||
+    query.diagram ||
+    selected.span.kind === "code" ||
+    query.relevance(source.text.slice(selected.range.start, selected.range.end)) >= 12 ||
+    new Set(Array.from(headings.values(), (path) => path.join("\n"))).size < 2
+  )
+    return;
+  // A vector shared by several short sections cannot disambiguate a weak lexical hit.
+  // Keep the verified excerpt readable and open the note without a passage anchor.
+  let start = candidate.start;
+  let end = candidate.end;
+  for (const span of source.spans) {
+    if (span.kind !== "diagram" && (query.code || span.kind !== "code")) continue;
+    if (span.end <= selected.range.start) start = span.end;
+    else {
+      end = span.start;
+      break;
+    }
+  }
+  const text = normalizeSemanticText(source.text.slice(start, end));
+  const fragment = prefix(text, MAX_SNIPPET_LENGTH, MAX_SNIPPET_GRAPHEMES);
+  if (!fragment) return;
+  return fragment.length < text.length
+    ? prefix(fragment, MAX_SNIPPET_LENGTH - 1, MAX_SNIPPET_GRAPHEMES - 1) + "…"
+    : fragment;
+}
+
+export function selectSemanticEvidence(
+  title: string,
+  source: Projection,
+  config: Parameters<typeof semanticChunks>[2],
+  candidates: Candidate[],
+  query: string,
+): {
+  semanticEvidence: SemanticEvidence;
+  semanticSnippet?: string;
+  ordinal?: number;
+  fallback?: "unaligned" | "empty" | "preview";
+} {
+  const matches = new Map(candidates.map((candidate) => [candidate.ordinal, candidate]));
+  const hits = new Map<number, TextRange>();
+  const lastOrdinal = Math.max(...matches.keys());
+  let ordinal = 0;
+  for (const chunk of semanticChunks(title, source.text, config)) {
+    const match = matches.get(ordinal);
+    if (match) {
+      if (chunk.text !== match.text)
+        return { semanticEvidence: { version: 1 }, fallback: "unaligned" };
+      hits.set(ordinal, chunk);
+    }
+    if (ordinal++ >= lastOrdinal) break;
+  }
+  if (hits.size !== matches.size)
+    return { semanticEvidence: { version: 1 }, fallback: "unaligned" };
+
+  const queryInfo = queryEvidence(query);
+  const headings = headingPaths(source, hits.values());
+  const distinct: { passage: Passage; ordinal: number }[] = [];
+  for (const candidate of candidates) {
+    const hit = hits.get(candidate.ordinal);
+    if (!hit) continue;
+    let best: Passage | undefined;
+    for (let i = firstIntersectingSpan(source.spans, hit.start); i < source.spans.length; i++) {
+      const span = source.spans[i];
+      if (span.start >= hit.end) break;
+      const passage = makePassage(source, span, headings.get(span), hit, queryInfo);
+      if (
+        passage &&
+        (!best ||
+          passage.rank > best.rank ||
+          (passage.rank === best.rank && best.span.kind === "heading" && span.kind !== "heading"))
+      )
+        best = passage;
+    }
+    if (!best) continue;
+    const contender = best;
+    const duplicate = distinct.find(
+      ({ passage }) =>
+        passage.span === contender.span &&
+        (passage.range.start === contender.range.start ||
+          (passage.range.start < contender.range.end && contender.range.start < passage.range.end)),
+    );
+    if (duplicate) {
+      if (best.rank > duplicate.passage.rank) {
+        duplicate.passage = best;
+        duplicate.ordinal = candidate.ordinal;
+      }
+    } else {
+      distinct.push({ passage: best, ordinal: candidate.ordinal });
+      if (distinct.length === MAX_DISTINCT_PASSAGES) break;
+    }
+  }
+  let selected = distinct[0];
+  for (const entry of distinct)
+    if (selected && entry.passage.rank > selected.passage.rank) selected = entry;
+  if (!selected) return { semanticEvidence: { version: 1 }, fallback: "empty" };
+  const preview = compactNotePreview(source, hits.get(0), selected.passage, headings, queryInfo);
+  if (preview)
+    return {
+      semanticSnippet: preview,
+      semanticEvidence: { version: 1 },
+      fallback: "preview",
+      ordinal: selected.ordinal,
+    };
+  return { ...presentation(source, selected.passage), ordinal: selected.ordinal };
+}

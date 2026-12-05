@@ -1,9 +1,16 @@
 import type { JSONContent } from "@tiptap/core";
 import { lazy, memo, Suspense, type MutableRefObject, type RefObject } from "react";
-import type { ImageAssetSummary, Note, NoteSummary, NoteView } from "../../shared/types";
+import type {
+  ImageAssetSummary,
+  Note,
+  NoteSummary,
+  NoteView,
+  SemanticNavigation,
+} from "../../shared/types";
 import { api } from "../api";
 import type { OutlineItem } from "../editor-metrics";
 import { EditorErrorFallback, ErrorBoundary } from "../error-boundary";
+import type { WorkspaceResultSearch } from "./commands/use-workspace-search-state";
 import { toNoteSummary } from "./helpers";
 import { EmptyEditor, NoteLoadingState } from "./note-empty-states";
 import { SplitResizer } from "./split/split-resizer";
@@ -24,7 +31,7 @@ type WorkspaceEditorPaneProps = {
   replaceRequest: { noteId: string; token: number; query: string } | null;
   onReplaceRequestHandled: (token: number) => void;
   searchNavigationToken: number;
-  semanticNavigation: { snippet: string; position?: number; version: number; token: number } | null;
+  semanticNavigation: SemanticNavigation | null;
   taskNavigation: { noteId: string; ordinal: number; text: string; token: number } | null;
   onTaskNavigationMissing: () => void;
   onClearSearch?: () => void;
@@ -109,14 +116,7 @@ export type WorkspaceEditorAreaProps = {
   handleCreateAndLinkNote: (title: string) => Promise<{ id: string; title: string } | null>;
   selectNote: (id: string | null) => void;
   openInSplit: (id: string) => void;
-  resultSearch: {
-    id: string;
-    query: string;
-    token: number;
-    semanticSnippet?: string;
-    semanticPosition?: number;
-    version?: number;
-  } | null;
+  resultSearch: WorkspaceResultSearch;
   inNoteSearchQuery: string;
   replaceRequest: { noteId: string; token: number; query: string } | null;
   handleReplaceRequestHandled: (token: number) => void;
@@ -302,16 +302,7 @@ export const WorkspaceEditorArea = memo(function WorkspaceEditorArea({
         onReplaceRequestHandled={handleReplaceRequestHandled}
         searchNavigationToken={resultSearch?.id === renderedNote.id ? resultSearch.token : 0}
         semanticNavigation={
-          resultSearch?.id === renderedNote.id &&
-          resultSearch.semanticSnippet &&
-          resultSearch.version !== undefined
-            ? {
-                snippet: resultSearch.semanticSnippet,
-                position: resultSearch.semanticPosition,
-                version: resultSearch.version,
-                token: resultSearch.token,
-              }
-            : null
+          resultSearch?.id === renderedNote.id ? (resultSearch.semanticNavigation ?? null) : null
         }
         taskNavigation={taskNavigation?.noteId === renderedNote.id ? taskNavigation : null}
         onTaskNavigationMissing={handleTaskNavigationMissing}
@@ -433,15 +424,8 @@ export const WorkspaceEditorArea = memo(function WorkspaceEditorArea({
                   resultSearch?.id === splitRenderedNote.id ? resultSearch.token : 0
                 }
                 semanticNavigation={
-                  resultSearch?.id === splitRenderedNote.id &&
-                  resultSearch.semanticSnippet &&
-                  resultSearch.version !== undefined
-                    ? {
-                        snippet: resultSearch.semanticSnippet,
-                        position: resultSearch.semanticPosition,
-                        version: resultSearch.version,
-                        token: resultSearch.token,
-                      }
+                  resultSearch?.id === splitRenderedNote.id
+                    ? (resultSearch.semanticNavigation ?? null)
                     : null
                 }
                 taskNavigation={

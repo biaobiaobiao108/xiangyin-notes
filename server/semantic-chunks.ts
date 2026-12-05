@@ -1,0 +1,143 @@
+import { projectMarkdownText } from "./search-text";
+import type { WikiLinkMatch } from "../shared/wiki-links";
+
+export type WikiLinkText = (link: WikiLinkMatch) => string;
+
+type ChunkOptions = {
+  chunkSize: number;
+  chunkStrategy: "fixed" | "paragraph";
+  documentPrefix: string;
+};
+
+type GraphemeSegmenter = {
+  segment(input: string): Iterable<{ segment: string; index: number }>;
+};
+
+const SegmenterConstructor = (
+  Intl as unknown as {
+    Segmenter?: new (
+      locales?: string | string[],
+      options?: { granularity: "grapheme" },
+    ) => GraphemeSegmenter;
+  }
+).Segmenter;
+const graphemeSegmenter = SegmenterConstructor
+  ? new SegmenterConstructor(undefined, { granularity: "grapheme" })
+  : undefined;
+
+export function textCharacters(text: string) {
+  return graphemeSegmenter
+    ? Array.from(graphemeSegmenter.segment(text), (part) => part.segment)
+    : Array.from(text);
+}
+
+function fittedTitle(title: string, maxCharacters: number) {
+  const characters = textCharacters(title);
+  if (characters.length <= maxCharacters) return title;
+  if (maxCharacters === 1) return characters[0];
+  return characters.slice(0, maxCharacters - 1).join("") + "…";
+}
+
+function chunkPrefix(title: string, config: ChunkOptions) {
+  const fullTitle = title.trim() || "未命名笔记";
+  const availableTitleCharacters =
+    config.chunkSize - textCharacters(config.documentPrefix).length - 2;
+  const maxTitleCharacters =
+    textCharacters(fullTitle).length <= availableTitleCharacters
+      ? availableTitleCharacters
+      : Math.max(1, Math.min(availableTitleCharacters, Math.floor(config.chunkSize / 2)));
+  return config.documentPrefix + fittedTitle(fullTitle, maxTitleCharacters) + "\n";
+}
+
+export function projectSemanticSource(
+  markdown: string,
+  wikiLinkText: WikiLinkText,
+  collectSpans: boolean,
+) {
+  const { text, spans } = projectMarkdownText(markdown, wikiLinkText, collectSpans);
+  let spanIndex = 0;
+  let boundary: "start" | "end" = "start";
+  let removed = 0;
+  const mapThrough = (limit: number, map: (position: number) => number) => {
+    for (let span = spans[spanIndex]; span && span[boundary] <= limit; span = spans[spanIndex]) {
+      span[boundary] = map(span[boundary]);
+      if (boundary === "end") spanIndex++;
+      boundary = boundary === "start" ? "end" : "start";
+    }
+  };
+  // Keep the paragraph strategy's line separators. The fixed strategy replaces them with spaces.
+  const normalized = text.replace(/\s+/gu, (whitespace: string, start: number) => {
+    const end = start + whitespace.length;
+    const separator =
+      start === 0 || end === text.length ? "" : whitespace.includes("\n") ? "\n" : " ";
+    mapThrough(start, (position) => position - removed);
+    mapThrough(end, () => start - removed + separator.length);
+    removed += whitespace.length - separator.length;
+    return separator;
+  });
+  mapThrough(text.length, (position) => position - removed);
+  return { text: normalized, spans };
+}
+
+type ChunkRange = { start: number; end: number };
+
+function characterOffsets(text: string) {
+  // The normalized stream has no CRLF pairs. Each ASCII or basic Han character
+  // and the punctuation listed here occupies its own grapheme and UTF-16 slot.
+  if (/^[\x00-\x7f\u4e00-\u9fff。！？、，；：“”《》（）]*$/u.test(text)) return;
+  return graphemeSegmenter
+    ? Array.from(graphemeSegmenter.segment(text), (part) => part.index)
+    : Array.from(text.matchAll(/./gsu), (part) => part.index);
+}
+
+function* splitLine(text: string, start: number, budget: number, offsets: number[] | undefined) {
+  const length = offsets?.length ?? text.length;
+  const offsetAt = (index: number) => start + (offsets ? (offsets[index] ?? text.length) : index);
+  const overlap = Math.min(40, Math.floor(budget / 10));
+  for (let index = 0; index < length; index += Math.max(1, budget - overlap)) {
+    const end = Math.min(index + budget, length);
+    yield { start: offsetAt(index), end: offsetAt(end) };
+    if (end === length) break;
+  }
+}
+
+function* paragraphRanges(text: string, budget: number): Generator<ChunkRange> {
+  let group: ChunkRange | undefined;
+  let size = 0;
+  for (let start = 0; start < text.length;) {
+    const newline = text.indexOf("\n", start);
+    const end = newline === -1 ? text.length : newline;
+    const line = text.slice(start, end);
+    const offsets = characterOffsets(line);
+    const length = offsets?.length ?? line.length;
+    if (group && size + length + 1 > budget) {
+      yield group;
+      group = undefined;
+      size = 0;
+    }
+    if (length > budget) {
+      yield* splitLine(line, start, budget, offsets);
+    } else {
+      group = { start: group?.start ?? start, end };
+      size += length + (size ? 1 : 0);
+    }
+    start = end + 1;
+  }
+  if (group) yield group;
+}
+
+export function* semanticChunks(title: string, source: string, config: ChunkOptions) {
+  const prefix = chunkPrefix(title, config);
+  const budget = config.chunkSize - textCharacters(prefix).length;
+  if (budget < 1) throw new Error("笔记标题和文档前缀超过分段长度");
+  if (!source) {
+    yield { start: 0, end: 0, text: prefix.trim() };
+    return;
+  }
+  const text = config.chunkStrategy === "fixed" ? source.replaceAll("\n", " ") : source;
+  const ranges =
+    config.chunkStrategy === "fixed"
+      ? splitLine(text, 0, budget, characterOffsets(text))
+      : paragraphRanges(text, budget);
+  for (const range of ranges) yield { ...range, text: prefix + text.slice(range.start, range.end) };
+}

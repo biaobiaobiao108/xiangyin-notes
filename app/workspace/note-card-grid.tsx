@@ -1,3 +1,4 @@
+import { SemanticNotePreview } from "./semantic-note-preview";
 import {
   memo,
   useCallback,
@@ -517,11 +518,12 @@ const NoteCardItem = memo(function NoteCardItem({
 
           <NoteTags tags={tags} variant="card" />
 
-          {note.semanticSnippet || note.preview ? (
-            <p className="note-card-preview-text">{note.semanticSnippet || note.preview}</p>
-          ) : (
-            <p className="note-card-preview-empty">无正文内容</p>
-          )}
+          <SemanticNotePreview
+            note={note}
+            previewClass="note-card-preview-text"
+            emptyClass="note-card-preview-empty"
+            emptyText="无正文内容"
+          />
 
           <div className="note-card-footer">
             {showNotebook && displayNotebook && (

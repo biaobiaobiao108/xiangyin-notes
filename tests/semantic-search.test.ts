@@ -913,3 +913,74 @@ test("semantic search rate limits are scoped to the user and reset by window", a
     db.close();
   }
 });
+
+test("nearby semantic chunks improve the citation without changing the result score", async () => {
+  let requests = 0;
+  const provider = Bun.serve({
+    port: 0,
+    fetch() {
+      requests++;
+      return Response.json({ data: [{ index: 0, embedding: [1, 0] }] });
+    },
+  });
+  const database = await openDatabase(":memory:");
+  try {
+    database.exec(`INSERT INTO users (id, username, password_hash, password_salt, created_at) VALUES ('u', 'u', 'h', 's', 1);
+      INSERT INTO notebooks (id, user_id, name, is_system, created_at, updated_at) VALUES ('b', 'u', 'B', 1, 1, 1);`);
+    const id = createNote(
+      database,
+      "u",
+      "b",
+      "素材整理",
+      [
+        "## 授权",
+        "授权前须发书面申请。".repeat(4),
+        "",
+        "## 经过",
+        "骑手自费另买一份炸鸡送给顾客。".repeat(3),
+      ].join("\n"),
+    );
+    const env = {
+      XIANGYING_EMBEDDING_URL: String(provider.url),
+      XIANGYING_EMBEDDING_MODEL: "example",
+      XIANGYING_EMBEDDING_CHUNK_SIZE: "64",
+      XIANGYING_EMBEDDING_CHUNK_STRATEGY: "paragraph",
+    };
+    const config = semanticConfig(env)!;
+    await indexOneSemanticNote(database, config, new Set(), async (part) => {
+      const text = typeof part === "string" ? part : part[0];
+      const score = text.includes("骑手") ? 0.98 : 1;
+      return [Float32Array.of(score, Math.sqrt(1 - score ** 2))];
+    });
+    const result = await semanticSearch(database, env, "u", { query: "骑手为什么去买炸鸡" });
+    expect(result.notes).toHaveLength(1);
+    expect(result.notes?.[0]).toMatchObject({
+      id,
+      semanticScore: 1,
+      semanticEvidence: {
+        version: 1,
+        anchor: { kind: "text" },
+      },
+    });
+    expect(result.notes?.[0]?.semanticSnippet).toContain("骑手自费另买一份炸鸡送给顾客。");
+    expect(requests).toBe(1);
+
+    const baseline = await semanticSearch(database, env, "u", {
+      query: "素材授权须知",
+      view: "inbox",
+    });
+    expect(baseline.notes?.[0]?.semanticSnippet).toContain("授权前须发书面申请");
+    expect(baseline.notes?.[0]?.semanticScore).toBe(1);
+    expect(requests).toBe(2);
+
+    database
+      .query("UPDATE semantic_note_chunks SET text = ? WHERE note_id = ? AND ordinal = 0")
+      .run("不匹配", id);
+    const mismatch = await semanticSearch(database, env, "u", { query: "素材授权须知" });
+    expect(mismatch.notes?.[0]?.semanticSnippet).toBeUndefined();
+    expect(mismatch.notes?.[0]?.semanticEvidence).toEqual({ version: 1 });
+  } finally {
+    database.close();
+    await provider.stop(true);
+  }
+});
