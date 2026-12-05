@@ -1,4 +1,8 @@
 import { expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { rebuildSemanticIndex } from "../server/semantic-rebuild";
 import { openDatabase } from "../server/db";
 import { createNote } from "../server/routes/note-mutations";
 import {
@@ -121,5 +125,125 @@ test("configured dimensions are sent for indexing and queries and changes rebuil
   } finally {
     db.close();
     await server.stop(true);
+  }
+});
+
+test("reuses unchanged chunks and resumes successful chunks after a failure", async () => {
+  const requests: string[] = [];
+  let fail = true;
+  const server = Bun.serve({
+    port: 0,
+    fetch: async (request) => {
+      const body = (await request.json()) as { input: string };
+      requests.push(body.input);
+      if (fail && body.input.includes("B")) return new Response("secret", { status: 429 });
+      return Response.json({ data: [{ index: 0, embedding: [1, 0] }] });
+    },
+  });
+  const db = await openDatabase(":memory:");
+  try {
+    db.exec(`INSERT INTO users (id, username, password_hash, password_salt, created_at) VALUES ('u', 'u', 'h', 's', 1);
+      INSERT INTO notebooks (id, user_id, name, created_at, updated_at) VALUES ('b', 'u', 'B', 1, 1);`);
+    const id = createNote(db, "u", "b", "标题", "A".repeat(100) + "B".repeat(100));
+    const config = semanticConfig({
+      XIANGYING_EMBEDDING_URL: String(server.url),
+      XIANGYING_EMBEDDING_MODEL: "m",
+      XIANGYING_EMBEDDING_CHUNK_SIZE: "64",
+      XIANGYING_EMBEDDING_CONCURRENCY: "1",
+    })!;
+    await expect(indexOneSemanticNote(db, config)).rejects.toThrow("HTTP 429");
+    const successful = [...requests.filter((text) => !text.includes("B"))];
+    expect(successful.length).toBeGreaterThan(0);
+    fail = false;
+    requests.length = 0;
+    await indexOneSemanticNote(db, config);
+    expect(requests.some((text) => successful.includes(text))).toBe(false);
+    requests.length = 0;
+    db.query("UPDATE notes SET is_favorite = 1, version = version + 1 WHERE id = ?").run(id);
+    await indexOneSemanticNote(db, config);
+    expect(requests).toHaveLength(0);
+    db.query("UPDATE notes SET content_markdown = ?, version = version + 1 WHERE id = ?").run(
+      "A".repeat(100) + "C".repeat(100),
+      id,
+    );
+    await indexOneSemanticNote(db, config);
+    expect(requests.length).toBeGreaterThan(0);
+    expect(requests.some((text) => successful.includes(text))).toBe(false);
+  } finally {
+    db.close();
+    await server.stop(true);
+  }
+});
+
+test("indexes chunks concurrently within the configured limit", async () => {
+  let active = 0;
+  let maximum = 0;
+  const server = Bun.serve({
+    port: 0,
+    fetch: async () => {
+      active++;
+      maximum = Math.max(active, maximum);
+      await Bun.sleep(15);
+      active--;
+      return Response.json({ data: [{ index: 0, embedding: [1, 0] }] });
+    },
+  });
+  const db = await openDatabase(":memory:");
+  try {
+    db.exec(`INSERT INTO users (id, username, password_hash, password_salt, created_at) VALUES ('u', 'u', 'h', 's', 1);
+      INSERT INTO notebooks (id, user_id, name, created_at, updated_at) VALUES ('b', 'u', 'B', 1, 1);`);
+    createNote(
+      db,
+      "u",
+      "b",
+      "标题",
+      Array.from({ length: 400 }, (_, i) => String.fromCharCode(65 + (i % 26))).join(""),
+    );
+    const config = semanticConfig({
+      XIANGYING_EMBEDDING_URL: String(server.url),
+      XIANGYING_EMBEDDING_MODEL: "m",
+      XIANGYING_EMBEDDING_CHUNK_SIZE: "64",
+      XIANGYING_EMBEDDING_CONCURRENCY: "3",
+    })!;
+    await indexOneSemanticNote(db, config);
+    expect(maximum).toBe(3);
+  } finally {
+    db.close();
+    await server.stop(true);
+  }
+});
+
+test("rebuild clears semantic data without changing notes", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "semantic-rebuild-"));
+  const path = join(dir, "notes.sqlite");
+  try {
+    const db = await openDatabase(path);
+    db.exec(`INSERT INTO users (id, username, password_hash, password_salt, created_at) VALUES ('u', 'u', 'h', 's', 1);
+      INSERT INTO notebooks (id, user_id, name, created_at, updated_at) VALUES ('b', 'u', 'B', 1, 1);`);
+    const id = createNote(db, "u", "b", "标题", "正文");
+    db.query("INSERT INTO semantic_note_index VALUES (?, 1, 'config')").run(id);
+    db.query("INSERT INTO semantic_note_chunks VALUES (?, 0, '正文', X'00000000')").run(id);
+    db.query("INSERT INTO semantic_pending_chunks VALUES (?, 'config', '正文', X'00000000')").run(
+      id,
+    );
+    db.close();
+    await rebuildSemanticIndex(path);
+    const reopened = await openDatabase(path);
+    try {
+      expect(reopened.query("SELECT count(*) AS count FROM notes").get()).toEqual({ count: 1 });
+      for (const table of [
+        "semantic_note_index",
+        "semantic_note_chunks",
+        "semantic_pending_chunks",
+      ]) {
+        expect(reopened.query(`SELECT count(*) AS count FROM ${table}`).get()).toEqual({
+          count: 0,
+        });
+      }
+    } finally {
+      reopened.close();
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
 });

@@ -18,7 +18,7 @@ const DEFAULT_SCHEMA_PATH = "./database/schema.sql";
 const BASELINE_SCHEMA_VERSION = 1;
 
 export const MIN_SUPPORTED_SCHEMA_VERSION = BASELINE_SCHEMA_VERSION;
-export const CURRENT_SCHEMA_VERSION = 15;
+export const CURRENT_SCHEMA_VERSION = 16;
 export const SEARCH_INDEX_REBUILD_KEY = "search-index-rebuild-required";
 export const NOTE_SEARCH_REVISION_KEY = "note-search-revision";
 
@@ -361,6 +361,25 @@ const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
       CREATE TRIGGER semantic_note_trash AFTER UPDATE OF deleted_at ON notes
       WHEN new.deleted_at IS NOT NULL BEGIN
         DELETE FROM semantic_note_index WHERE note_id = new.id;
+      END;
+    `),
+  },
+
+  {
+    sourceVersion: 15,
+    targetVersion: 16,
+    migrate: (database) =>
+      database.exec(`
+      CREATE TABLE semantic_pending_chunks (
+        note_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+        config_hash TEXT NOT NULL,
+        text TEXT NOT NULL,
+        embedding BLOB NOT NULL,
+        PRIMARY KEY(note_id, config_hash, text)
+      );
+      CREATE TRIGGER semantic_pending_trash AFTER UPDATE OF deleted_at ON notes
+      WHEN new.deleted_at IS NOT NULL BEGIN
+        DELETE FROM semantic_pending_chunks WHERE note_id = new.id;
       END;
     `),
   },

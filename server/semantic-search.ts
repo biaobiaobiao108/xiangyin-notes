@@ -19,6 +19,7 @@ type Config = {
   documentPrefix: string;
   queryPrefix: string;
   hash: string;
+  concurrency: number;
 };
 
 export function semanticConfig(env: Environment): Config | null {
@@ -49,6 +50,9 @@ export function semanticConfig(env: Environment): Config | null {
       dimensions > 16384)
   )
     throw new Error("嵌入向量维度必须为 1 到 16384 的整数");
+  const concurrency = Number(env.XIANGYING_EMBEDDING_CONCURRENCY ?? "4");
+  if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 16)
+    throw new Error("嵌入并发数必须为 1 到 16 的整数");
   const documentPrefix = env.XIANGYING_EMBEDDING_DOCUMENT_PREFIX ?? "";
   const queryPrefix = env.XIANGYING_EMBEDDING_QUERY_PREFIX ?? "";
   const identity = [url, model, chunkSize, documentPrefix, queryPrefix, 1];
@@ -63,6 +67,7 @@ export function semanticConfig(env: Environment): Config | null {
     documentPrefix,
     queryPrefix,
     hash,
+    concurrency,
   };
 }
 
@@ -77,18 +82,29 @@ const responseSchema = z.object({
 async function embed(config: Config, input: string): Promise<Float32Array> {
   const headers = new Headers({ "Content-Type": "application/json" });
   if (config.key) headers.set("Authorization", `Bearer ${config.key}`);
-  const response = await fetch(config.url, {
-    method: "POST",
-    headers,
-    body: JSON.stringify({
-      model: config.model,
-      input,
-      ...(config.dimensions !== undefined ? { dimensions: config.dimensions } : {}),
-    }),
-    signal: AbortSignal.timeout(30_000),
-  });
+  let response: Response;
+  try {
+    response = await fetch(config.url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        model: config.model,
+        input,
+        ...(config.dimensions !== undefined ? { dimensions: config.dimensions } : {}),
+      }),
+      signal: AbortSignal.timeout(30_000),
+    });
+  } catch {
+    throw new Error("网络错误或请求超时");
+  }
   if (!response.ok) throw new Error(`嵌入端点返回 HTTP ${response.status}`);
-  const result = responseSchema.safeParse(await response.json());
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    throw new Error("嵌入端点返回无效 JSON");
+  }
+  const result = responseSchema.safeParse(body);
   if (!result.success || result.data.data.length !== 1 || result.data.data[0].index !== 0)
     throw new Error("嵌入端点返回无效向量");
   const vector = Float32Array.from(result.data.data[0].embedding);
@@ -139,8 +155,9 @@ class SemanticIndexError extends Error {
   constructor(
     readonly noteId: string,
     readonly version: number,
+    reason: string,
   ) {
-    super("笔记索引失败");
+    super(reason);
   }
 }
 
@@ -149,6 +166,8 @@ export async function indexOneSemanticNote(
   config: Config,
   retryAfter: Map<string, { version: number; time: number }> = new Map(),
   onChunkProgress?: (completed: number, total: number) => void,
+  inFlight: Set<string> = new Set(),
+  embedPart: (part: string) => Promise<Float32Array> = (part) => embed(config, part),
 ): Promise<boolean> {
   database
     .query(
@@ -161,50 +180,101 @@ export async function indexOneSemanticNote(
   let note: Pending | undefined;
   for (const candidate of pending.iterate(config.hash)) {
     const retry = retryAfter.get(candidate.id);
-    if (!retry || retry.version !== candidate.version || retry.time <= Date.now()) {
+    if (
+      !inFlight.has(candidate.id) &&
+      (!retry || retry.version !== candidate.version || retry.time <= Date.now())
+    ) {
       note = candidate;
       break;
     }
   }
   if (!note) return false;
-  let parts: string[];
-  const vectors: Float32Array[] = [];
-  try {
-    parts = chunks(note.title, searchableNoteTextFromMarkdown(note.content_markdown), config);
-    onChunkProgress?.(0, parts.length);
-    for (const part of parts) {
-      vectors.push(await embed(config, part));
-      onChunkProgress?.(vectors.length, parts.length);
-    }
-    if (vectors.some((vector) => vector.length !== vectors[0].length))
-      throw new Error("维度不一致");
-  } catch {
-    throw new SemanticIndexError(note.id, note.version);
-  }
+  inFlight.add(note.id);
   const indexedNote = note;
-  database
-    .transaction(() => {
-      const current = database
-        .query<{ version: number; deleted_at: number | null }, [string]>(
-          "SELECT version, deleted_at FROM notes WHERE id = ?",
-        )
-        .get(indexedNote.id);
-      if (!current || current.version !== indexedNote.version || current.deleted_at !== null)
-        return;
-      database.query("DELETE FROM semantic_note_index WHERE note_id = ?").run(indexedNote.id);
-      database
-        .query("INSERT INTO semantic_note_index (note_id, version, config_hash) VALUES (?, ?, ?)")
-        .run(indexedNote.id, indexedNote.version, config.hash);
-      const insert = database.query(
-        "INSERT INTO semantic_note_chunks (note_id, ordinal, text, embedding) VALUES (?, ?, ?, ?)",
-      );
-      parts.forEach((part, index) =>
-        insert.run(indexedNote.id, index, part, new Uint8Array(vectors[index].buffer)),
-      );
-    })
-    .immediate();
-  retryAfter.delete(indexedNote.id);
-  return true;
+  try {
+    const parts = chunks(note.title, searchableNoteTextFromMarkdown(note.content_markdown), config);
+    database
+      .query("DELETE FROM semantic_pending_chunks WHERE note_id = ? AND config_hash != ?")
+      .run(note.id, config.hash);
+    const currentParts = new Set(parts);
+    const pendingParts = database
+      .query<{ text: string }, [string]>(
+        "SELECT text FROM semantic_pending_chunks WHERE note_id = ?",
+      )
+      .all(note.id);
+    const removePending = database.query(
+      "DELETE FROM semantic_pending_chunks WHERE note_id = ? AND text = ?",
+    );
+    for (const pendingPart of pendingParts) {
+      if (!currentParts.has(pendingPart.text)) removePending.run(note.id, pendingPart.text);
+    }
+    const saved = database
+      .query<{ text: string; embedding: Uint8Array }, [string, string]>(
+        `SELECT c.text, c.embedding FROM semantic_note_chunks c JOIN semantic_note_index i ON i.note_id = c.note_id WHERE c.note_id = ? AND i.config_hash = ?
+       UNION ALL SELECT text, embedding FROM semantic_pending_chunks WHERE note_id = ?1 AND config_hash = ?2`,
+      )
+      .all(note.id, config.hash);
+    const cache = new Map(saved.map((row) => [row.text, row.embedding]));
+    const missing = [...new Set(parts.filter((part) => !cache.has(part)))];
+    let completed = parts.length - parts.filter((part) => !cache.has(part)).length;
+    onChunkProgress?.(completed, parts.length);
+    let next = 0;
+    const work = async () => {
+      while (next < missing.length) {
+        const part = missing[next++];
+        const vector = await embedPart(part);
+        const bytes = new Uint8Array(vector.buffer);
+        database
+          .query(
+            `INSERT OR REPLACE INTO semantic_pending_chunks (note_id, config_hash, text, embedding)
+          SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM notes WHERE id = ? AND deleted_at IS NULL)`,
+          )
+          .run(indexedNote.id, config.hash, part, bytes, indexedNote.id);
+        cache.set(part, bytes);
+        completed += parts.filter((value) => value === part).length;
+        onChunkProgress?.(completed, parts.length);
+      }
+    };
+    const results = await Promise.allSettled(
+      Array.from({ length: Math.min(config.concurrency, missing.length) }, work),
+    );
+    const failed = results.find((result) => result.status === "rejected");
+    if (failed?.status === "rejected") throw failed.reason;
+    const vectors = parts.map((part) => {
+      const vector = cache.get(part);
+      if (!vector) throw new Error("索引片段缺失");
+      return vector;
+    });
+    if (vectors.some((vector) => vector.byteLength !== vectors[0].byteLength))
+      throw new Error("向量维度不一致");
+    database
+      .transaction(() => {
+        const current = database
+          .query<{ version: number; deleted_at: number | null }, [string]>(
+            "SELECT version, deleted_at FROM notes WHERE id = ?",
+          )
+          .get(indexedNote.id);
+        if (!current || current.version !== indexedNote.version || current.deleted_at !== null)
+          return;
+        database.query("DELETE FROM semantic_note_index WHERE note_id = ?").run(indexedNote.id);
+        database
+          .query("INSERT INTO semantic_note_index (note_id, version, config_hash) VALUES (?, ?, ?)")
+          .run(indexedNote.id, indexedNote.version, config.hash);
+        const insert = database.query(
+          "INSERT INTO semantic_note_chunks (note_id, ordinal, text, embedding) VALUES (?, ?, ?, ?)",
+        );
+        parts.forEach((part, index) => insert.run(indexedNote.id, index, part, vectors[index]));
+        database.query("DELETE FROM semantic_pending_chunks WHERE note_id = ?").run(indexedNote.id);
+      })
+      .immediate();
+    retryAfter.delete(indexedNote.id);
+    return true;
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : "未知错误";
+    throw new SemanticIndexError(indexedNote.id, indexedNote.version, reason);
+  } finally {
+    inFlight.delete(indexedNote.id);
+  }
 }
 
 export function startSemanticIndexer(database: SqliteDatabase, env: Environment) {
@@ -221,13 +291,34 @@ export function startSemanticIndexer(database: SqliteDatabase, env: Environment)
   }
   const activeConfig = config;
   let stopped = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let running: Promise<void> = Promise.resolve();
-  let delay = 1000;
+  const timers = new Set<ReturnType<typeof setTimeout>>();
+  const running = new Set<Promise<void>>();
+  const inFlight = new Set<string>();
+  let available = activeConfig.concurrency;
+  const waiting: Array<() => void> = [];
+  const embedPart = async (part: string) => {
+    if (available === 0) await new Promise<void>((resolve) => waiting.push(resolve));
+    else available--;
+    try {
+      return await embed(activeConfig, part);
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else available++;
+    }
+  };
   let reportedIdle = false;
   const retryAfter = new Map<string, { version: number; time: number }>();
-  const run = () => {
-    running = (async () => {
+  const run = (delay = 1000) => {
+    const task = (async () => {
+      const schedule = (wait: number, nextDelay = 1000) => {
+        if (stopped) return;
+        const timer = setTimeout(() => {
+          timers.delete(timer);
+          run(nextDelay);
+        }, wait);
+        timers.add(timer);
+      };
       try {
         const hasWork = await indexOneSemanticNote(
           database,
@@ -237,15 +328,16 @@ export function startSemanticIndexer(database: SqliteDatabase, env: Environment)
             if (total > 1 && (completed === 0 || (completed % 10 === 0 && completed < total)))
               console.info(`[semantic] 正在索引笔记：片段 ${completed}/${total}`);
           },
+          inFlight,
+          embedPart,
         );
-        delay = 1000;
         if (hasWork) {
           const progress = semanticIndexProgress(database, activeConfig.hash);
           console.info(
             `[semantic] 索引进度：${progress.ready}/${progress.total} 篇完成，${progress.pending} 篇待处理`,
           );
           reportedIdle = false;
-        } else if (!reportedIdle) {
+        } else if (!reportedIdle && inFlight.size === 0) {
           const progress = semanticIndexProgress(database, activeConfig.hash);
           console.info(
             progress.pending === 0
@@ -254,28 +346,30 @@ export function startSemanticIndexer(database: SqliteDatabase, env: Environment)
           );
           reportedIdle = true;
         }
-        if (!stopped) timer = setTimeout(run, hasWork ? 0 : 5000);
+        schedule(hasWork ? 0 : 5000);
       } catch (error) {
         if (error instanceof SemanticIndexError) {
           retryAfter.set(error.noteId, { version: error.version, time: Date.now() + 60_000 });
-          console.warn("[semantic] 笔记索引失败，将稍后重试");
+          console.warn(`[semantic] 笔记索引失败（${error.noteId}）：${error.message}，将稍后重试`);
         } else {
           console.error("[semantic] 索引处理失败，将稍后重试", error);
         }
-        delay = Math.min(delay * 2, 60_000);
-        if (!stopped) timer = setTimeout(run, delay);
+        const nextDelay = Math.min(delay * 2, 60_000);
+        schedule(nextDelay, nextDelay);
       }
     })();
+    running.add(task);
+    void task.finally(() => running.delete(task));
   };
   const initial = semanticIndexProgress(database, activeConfig.hash);
   console.info(
     `[semantic] 索引服务已启动：${initial.ready}/${initial.total} 篇完成，${initial.pending} 篇待处理`,
   );
-  run();
+  for (let i = 0; i < activeConfig.concurrency; i++) run();
   return async () => {
     stopped = true;
-    if (timer) clearTimeout(timer);
-    await running;
+    for (const timer of timers) clearTimeout(timer);
+    await Promise.all(running);
   };
 }
 
@@ -310,7 +404,7 @@ export async function semanticSearch(
     >(
       `SELECT n.id, c.embedding, c.text FROM notes n JOIN semantic_note_index i ON i.note_id = n.id AND i.version = n.version AND i.config_hash = ? JOIN semantic_note_chunks c ON c.note_id = n.id JOIN notebooks b ON b.id = n.notebook_id WHERE n.user_id = ? AND n.deleted_at IS NULL AND (? = '' OR n.notebook_id = ?) AND (? != 'favorites' OR n.is_favorite = 1) AND (? != 'inbox' OR b.is_system = 1)`,
     )
-    .all(
+    .iterate(
       config.hash,
       userId,
       input.notebookId ?? "",

@@ -110,13 +110,32 @@ XIANGYING_EMBEDDING_MODEL=模型名称
 XIANGYING_EMBEDDING_API_KEY=服务商密钥
 # XIANGYING_EMBEDDING_DIMENSIONS=1024
 # XIANGYING_EMBEDDING_CHUNK_SIZE=512
+# XIANGYING_EMBEDDING_CONCURRENCY=4
 # XIANGYING_EMBEDDING_DOCUMENT_PREFIX=
 # XIANGYING_EMBEDDING_QUERY_PREFIX=
 ```
 
-端点填写完整 embeddings URL；密钥可为空。可选设置 `XIANGYING_EMBEDDING_DIMENSIONS` 指定输出维度，不设置时使用服务端默认值；所选模型和端点必须支持该维度。修改维度会重建索引，较小的维度可减少数据库体积。分段长度以 Unicode 字符计，默认 512，允许 64–8192，并包含标题及文档前缀。字符数与模型 token 数不同，请根据模型限制调小。需要不同查询和文档前缀的模型可配置对应变量。
+端点填写完整 embeddings URL；密钥可为空。可选设置 `XIANGYING_EMBEDDING_DIMENSIONS` 指定输出维度，不设置时使用服务端默认值；所选模型和端点必须支持该维度。修改维度会重建索引，较小的维度可减少数据库体积。分段长度以 Unicode 字符计，默认 512，允许 64–8192，并包含标题及文档前缀。字符数与模型 token 数不同，请根据模型限制调小。需要不同查询和文档前缀的模型可配置对应变量。索引默认并发 4 个请求，可通过 `XIANGYING_EMBEDDING_CONCURRENCY` 设置为 1–16；如果服务商限流，可调低并发。
 
 启用后，非回收站笔记的标题和正文会自动发送到该端点，历史笔记也会建立索引；语义查询同样发送到端点。这可能产生费用，请选择信任的服务商。向量和文本片段存储在本地数据库，数据库备份会包含它们。修改端点、模型、维度、分段长度或前缀会触发重新索引；服务端日志显示启动及错误状态。索引期间可搜索已完成部分，结果标记为不完整。普通搜索不依赖嵌入服务。
+
+索引会复用未改变的片段；中断后已完成的片段也会保留。需要使用相同配置重新生成全部向量时，先停止服务，再运行重建命令。命令清除语义索引，启动服务后后台重新生成，期间搜索结果可能不完整。开发环境使用：
+
+```bash
+# 停止 dev 服务后执行
+bun run semantic:rebuild ./data/xiangying-notes-dev.sqlite
+```
+
+按下方 Docker 示例部署时，使用同一个数据卷及当前运行版本的镜像执行：
+
+```bash
+docker stop xiangying-notes
+docker run --rm -v xiangying-notes-data:/data --entrypoint bun ghcr.io/biaobiaobiao108/xiangyin-notes:latest dist/server/semantic-rebuild.js
+docker start xiangying-notes
+docker logs -f xiangying-notes
+```
+
+重建期间会再次调用嵌入服务并可能产生费用。请先确认镜像版本与服务版本一致，不要同时运行多个服务或重建命令。
 
 点击搜索框的放大镜切换搜索模式，语义模式下输入描述并按回车；命令菜单也提供“语义搜索笔记”。MCP 的 `semantic_search_notes` 工具支持按笔记本和视图筛选，最多返回 100 条结果及索引状态。语义搜索不包含回收站和随记。
 
@@ -306,7 +325,7 @@ bun run start
 
 `database/schema.sql` 是 v1 schema 基线，通过 `PRAGMA user_version` 标记版本；迁移步骤登记在 `server/db.ts`。首次启动时，空数据库在一个事务中初始化并迁移到当前版本。升级已有库时，服务先检查版本号和对应的结构，再依次执行迁移。每步迁移单独提交并更新版本，最后核对结构。新增结构变更或需要重建派生索引时，在 `server/db.ts` 登记从当前版本到下一版本的迁移步骤。
 
-数据库结构变更应使用连续迁移，并递增 `CURRENT_SCHEMA_VERSION`。当前基线为 v1，当前版本为 v14，已登记 1 → 2（密码迭代次数）、2 → 3（随记）、3 → 4（移除重复链接索引）、4 → 5（随记标签覆盖索引）、5 → 6（图片附件孤立清理时间）、6 → 7（重建笔记双链关系）、7 → 8（导入幂等记录）、8 → 9（随记短词搜索索引）、9 → 10（随记转换回执）、10 → 11（按 UUID 重建笔记双链索引）、11 → 12（双链当前标题搜索）、12 → 13（相关性搜索游标修订号）和 13 → 14（统一双向链接 UUID 大小写并重建索引）迁移；旧版 v17 结构已归一为 v1，不能再按旧版本号直接升级。`bun run db:migrate` 可手动触发相同的启动与迁移流程；`bun run db:check` 只读检查数据库结构、SQLite 完整性、外键一致性和搜索索引重建状态：
+数据库结构变更应使用连续迁移，并递增 `CURRENT_SCHEMA_VERSION`。当前基线为 v1，当前版本为 v16，已登记 1 → 2（密码迭代次数）、2 → 3（随记）、3 → 4（移除重复链接索引）、4 → 5（随记标签覆盖索引）、5 → 6（图片附件孤立清理时间）、6 → 7（重建笔记双链关系）、7 → 8（导入幂等记录）、8 → 9（随记短词搜索索引）、9 → 10（随记转换回执）、10 → 11（按 UUID 重建笔记双链索引）、11 → 12（双链当前标题搜索）、12 → 13（相关性搜索游标修订号）和 13 → 14（统一双向链接 UUID 大小写并重建索引）、14 → 15（语义索引）和 15 → 16（语义索引片段恢复）迁移；旧版 v17 结构已归一为 v1，不能再按旧版本号直接升级。`bun run db:migrate` 可手动触发相同的启动与迁移流程；`bun run db:check` 只读检查数据库结构、SQLite 完整性、外键一致性和搜索索引重建状态：
 
 ```bash
 bun run db:check
