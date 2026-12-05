@@ -1,4 +1,5 @@
 import { databasePathFromEnv, openDatabase } from "./db";
+import { SEMANTIC_INDEX_CONFIG_KEY } from "./semantic-search";
 
 export async function rebuildSemanticIndex(path = databasePathFromEnv()) {
   const database = await openDatabase(path);
@@ -10,6 +11,7 @@ export async function rebuildSemanticIndex(path = databasePathFromEnv()) {
     database
       .transaction(() => {
         database.exec("DELETE FROM semantic_pending_chunks; DELETE FROM semantic_note_index;");
+        database.query("DELETE FROM app_metadata WHERE key = ?").run(SEMANTIC_INDEX_CONFIG_KEY);
       })
       .immediate();
     console.info(`[semantic] 已清除 ${count} 篇笔记的语义索引；启动服务后将重新索引`);

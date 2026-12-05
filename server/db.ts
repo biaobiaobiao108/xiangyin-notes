@@ -18,7 +18,7 @@ const DEFAULT_SCHEMA_PATH = "./database/schema.sql";
 const BASELINE_SCHEMA_VERSION = 1;
 
 export const MIN_SUPPORTED_SCHEMA_VERSION = BASELINE_SCHEMA_VERSION;
-export const CURRENT_SCHEMA_VERSION = 16;
+export const CURRENT_SCHEMA_VERSION = 17;
 export const SEARCH_INDEX_REBUILD_KEY = "search-index-rebuild-required";
 export const NOTE_SEARCH_REVISION_KEY = "note-search-revision";
 
@@ -380,6 +380,38 @@ const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
       CREATE TRIGGER semantic_pending_trash AFTER UPDATE OF deleted_at ON notes
       WHEN new.deleted_at IS NOT NULL BEGIN
         DELETE FROM semantic_pending_chunks WHERE note_id = new.id;
+      END;
+    `),
+  },
+  {
+    sourceVersion: 16,
+    targetVersion: 17,
+    migrate: (database) =>
+      database.exec(`
+      ALTER TABLE notes ADD COLUMN semantic_revision INTEGER NOT NULL DEFAULT 1;
+      UPDATE notes SET semantic_revision = version WHERE version != 1;
+
+      CREATE TABLE semantic_index_jobs (
+        note_id TEXT PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE,
+        available_at INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE INDEX semantic_index_jobs_available ON semantic_index_jobs(available_at, note_id);
+
+      CREATE TRIGGER semantic_index_note_insert AFTER INSERT ON notes
+      WHEN new.deleted_at IS NULL BEGIN
+        INSERT INTO semantic_index_jobs (note_id) VALUES (new.id);
+      END;
+
+      CREATE TRIGGER semantic_index_note_update
+      AFTER UPDATE OF title, content_markdown, deleted_at ON notes
+      WHEN old.title IS NOT new.title OR old.content_markdown IS NOT new.content_markdown
+        OR old.deleted_at IS NOT new.deleted_at
+      BEGIN
+        UPDATE notes SET semantic_revision = old.semantic_revision + 1 WHERE id = new.id;
+        DELETE FROM semantic_index_jobs WHERE note_id = new.id AND new.deleted_at IS NOT NULL;
+        INSERT INTO semantic_index_jobs (note_id)
+          SELECT new.id WHERE new.deleted_at IS NULL
+          ON CONFLICT(note_id) DO UPDATE SET available_at = 0;
       END;
     `),
   },

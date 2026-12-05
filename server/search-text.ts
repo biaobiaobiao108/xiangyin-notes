@@ -86,13 +86,31 @@ export function searchableTextFromMarkdown(
   parsedTokens?: ReturnType<Lexer["lex"]>,
   wikiLinkText?: Parameters<typeof replaceWikiLinksWithText>[2],
 ) {
+  return normalizeSearchWhitespace(visibleMarkdownText(markdown, parsedTokens, wikiLinkText));
+}
+
+function visibleMarkdownText(
+  markdown: string,
+  parsedTokens?: ReturnType<Lexer["lex"]>,
+  wikiLinkText?: Parameters<typeof replaceWikiLinksWithText>[2],
+) {
   if (!markdown) return "";
   const source = replaceWikiLinksWithText(markdown, true, wikiLinkText);
   const tokens = ((source === markdown ? parsedTokens : undefined) ??
     new Lexer({ gfm: true }).lex(source)) as MarkdownTextToken[];
   const output: string[] = [];
   for (const token of tokens) appendMarkdownText(token, output);
-  return normalizeSearchWhitespace(output.join(""));
+  return output.join("");
+}
+
+export function searchableBlocksFromMarkdown(
+  markdown: string,
+  wikiLinkText?: Parameters<typeof replaceWikiLinksWithText>[2],
+) {
+  return visibleMarkdownText(markdown, undefined, wikiLinkText)
+    .split("\n")
+    .map(normalizeSearchWhitespace)
+    .filter(Boolean);
 }
 
 // `instr` is case-sensitive. Only use it when no character in the term has a
