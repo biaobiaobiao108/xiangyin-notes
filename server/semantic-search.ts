@@ -18,6 +18,7 @@ import {
   isExplicitWindowQuery,
   isOperationQuery,
   queryWindowActionMatchers,
+  relatedEvidenceMatches,
   SEMANTIC_EVIDENCE_CANDIDATES,
   SEMANTIC_EVIDENCE_SCORE_GAP,
   selectSemanticEvidence,
@@ -1625,8 +1626,41 @@ function evidenceMatchesTargets(title: string, heading: string, targets: Set<str
 }
 
 const FIELD_QUERY = /(?:什么|哪个|哪些)\s*(?:版本)?字段|字段(?:名|是什么)|需要什么字段/u;
-const FIELD_VALUE =
-  /`[^`]+`|\b[a-z]+[A-Z][A-Za-z0-9]*\b|\b[a-z]+_[a-z0-9_]+\b|\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b|--[a-z][\w-]*/u;
+const FIELD_KEYWORD = /字段|参数|属性|变量|配置项|version|field|param|property/iu;
+const FIELD_IDENTIFIER =
+  /\b[a-z][A-Za-z0-9]*[A-Z][A-Za-z0-9]*\b|\b[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+\b|\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b|--[a-z][\w-]*/u;
+const SNAKE_FIELD =
+  /\b[a-z][a-z0-9]*(?:_[a-z0-9]+)*_(?:version|id|at|name|path|markdown|title|limit|offset|status|count|size|type|key|value)\b/u;
+const FIELD_NAME =
+  /(?:Version|Id|Ids|ID|IDs|At|Name|Names|Path|Paths|Markdown|Title|Titles|Limit|Offset|Status|Count|Size|Type|Key|Value)$/u;
+const FIELD_BOUND_AFTER =
+  /^\s*(?:这个|该|此)?(?:字段|参数|属性|变量|配置项|field|param|property)\b/iu;
+const FIELD_BOUND_AFTER_IS =
+  /^\s*(?:是|为|表示|代表|用于)[^，。；;！？!?\n]{0,6}(?:字段|参数|属性|变量|配置项|field|param|property)\b/iu;
+const FIELD_BOUND_BEFORE =
+  /(?:字段|参数|属性|变量|配置项|field|param|property)\s*(?:名|名称)?\s*[:：=]?\s*(?:为|是|叫|名为)?\s*$/iu;
+
+function hasFieldValue(text: string) {
+  const body = text.normalize("NFKC");
+  if (!FIELD_KEYWORD.test(body)) return false;
+  for (const match of body.matchAll(/`([^`\n]{1,80})`|\b[A-Za-z][A-Za-z0-9_.-]*\b/gu)) {
+    const token = (match[1] ?? match[0]).trim().replace(/[.,;:]+$/u, "");
+    if (!token) continue;
+    if (FIELD_NAME.test(token) || SNAKE_FIELD.test(token)) return true;
+    const index = match.index ?? 0;
+    const before = body.slice(Math.max(0, index - 24), index);
+    const after = body.slice(index + match[0].length, index + match[0].length + 24);
+    if (
+      FIELD_BOUND_AFTER.test(after) ||
+      FIELD_BOUND_AFTER_IS.test(after) ||
+      FIELD_BOUND_BEFORE.test(before)
+    )
+      return true;
+    if (FIELD_IDENTIFIER.test(token) && /^\s*\|/u.test(after) && /^\s*\|[^\n]*$/mu.test(before))
+      return true;
+  }
+  return false;
+}
 
 async function structuredSearchResults(
   database: SqliteDatabase,
@@ -1751,8 +1785,9 @@ async function structuredSearchResults(
   const operationQuery = isOperationQuery(query);
   const actionMatchers = windowQuery ? (queryWindowActionMatchers(query) ?? []) : [];
   const targets = new Set(subjectTokens(query));
+  const evidencePool = Math.min(byNote.size, SEMANTIC_SEARCH_LIMIT);
   for (const [id, matches] of byNote) {
-    if (notes.length === limit) break;
+    if (notes.length === evidencePool) break;
     const primary = matches[0];
     const row = read.get(config.hash, id, primary.version, ...scopeParams);
     if (!row) continue;
@@ -1939,7 +1974,7 @@ async function structuredSearchResults(
       !windowQuery &&
       FIELD_QUERY.test(query) &&
       chosenEvidence.semanticSnippet &&
-      !FIELD_VALUE.test(chosenEvidence.semanticSnippet)
+      !hasFieldValue(chosenEvidence.semanticSnippet)
     ) {
       const heading: string[] = JSON.parse(chosenPassage.heading);
       notes.push({
@@ -1977,7 +2012,13 @@ async function structuredSearchResults(
         )
           continue;
         const additional = extract(passage);
+        const relatedAllowed =
+          windowQuery ||
+          !operationQuery ||
+          (additional.semanticSnippet !== undefined &&
+            relatedEvidenceMatches(query, additional.semanticSnippet));
         if (
+          relatedAllowed &&
           (!windowQuery || !chosenDirect || additional.direct) &&
           additional.semanticSnippet &&
           additional.semanticEvidence.anchor &&
@@ -2004,6 +2045,7 @@ async function structuredSearchResults(
       (left, right) =>
         Number(Boolean(right.semanticSnippet)) - Number(Boolean(left.semanticSnippet)),
     );
+  const returned = notes.slice(0, limit);
   const progress = database
     .query<{ pending: number; failed: number }, string[]>(
       `
@@ -2023,7 +2065,7 @@ async function structuredSearchResults(
     `[semantic] 混合召回：向量 ${dense.length} 段，全文 ${lexical.length} 段（${lexicalStatus}），候选 ${passages.length} 段，重排 ${reranked ? `成功（${modelCandidates.length} 段）` : rerank.status}，拒答 ${noAnswer ? "是" : "否"}，用时 ${Math.round(performance.now() - startedAt)}ms`,
   );
   return {
-    notes,
+    notes: returned,
     total: new Set([...eligible.map(([id]) => id), ...lexical.map(({ id }) => id)]).size,
     reranked: Boolean(reranked),
     rerankStatus: rerank.status,

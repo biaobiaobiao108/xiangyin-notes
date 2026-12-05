@@ -1477,6 +1477,16 @@ test("structured window intent picks the matching action instead of the top-rank
     expect(
       adjacent.notes?.find((entry) => entry.title === "无关记录")?.semanticSnippet,
     ).toBeUndefined();
+    const one = await semanticSearch(database, env, "u", {
+      query: "把编辑器分成两个窗口以后，不用鼠标就能切到旁边的窗口",
+      limit: 1,
+    });
+    const five = await semanticSearch(database, env, "u", {
+      query: "把编辑器分成两个窗口以后，不用鼠标就能切到旁边的窗口",
+      limit: 5,
+    });
+    expect(one.notes?.[0]?.id).toBe(five.notes?.[0]?.id);
+    expect(one.notes?.[0]?.semanticSnippet).toBe(five.notes?.[0]?.semanticSnippet);
     const lowScore = await semanticSearch(database, env, "u", {
       query: "Helix 分屏怎么关闭所有窗口",
     });
@@ -1501,6 +1511,10 @@ test("structured window intent reads macOS shortcuts instead of assuming Helix k
             score: (() => {
               if (query.includes("Loom")) {
                 if (text.includes("Alt+X")) return 0.99;
+              } else if (query.includes("关闭标签页")) {
+                if (text.includes("⌘⌥W")) return 0.99;
+                if (text.includes("Move Pane to New Tab")) return 0.985;
+                if (text.includes("⌘W")) return 0.9;
               } else if (query.includes("只保留当前窗格")) {
                 if (text.includes("→ o")) return 0.99;
               } else if (query.includes("完全删除")) {
@@ -1558,6 +1572,11 @@ test("structured window intent reads macOS shortcuts instead of assuming Helix k
         "| ⌘[ / ] | 上一个 / 下一个窗格 |",
         "| ⌘⌥方向键 | 切换活动窗格 |",
         "| ⌘⌥⇧方向键 | 移动窗格 |",
+        "| ⌘⌥W | 关闭标签页 |",
+        "",
+        "## 3. 标签页",
+        "",
+        "Move Pane to New Tab 将窗格变成独立标签页。",
       ].join("\n"),
     );
     createNote(
@@ -1629,6 +1648,23 @@ test("structured window intent reads macOS shortcuts instead of assuming Helix k
     expect(alt.notes?.[0]?.title).toBe("Loom 速查");
     expect(alt.notes?.[0]?.semanticSnippet).toBe("Alt+X 关闭当前窗格");
 
+    const tab = await semanticSearch(database, env, "u", {
+      query: "Rex 关闭标签页，不是窗格",
+    });
+    const rex = tab.notes?.find((entry) => entry.title === "Rex 速查");
+    expect(rex?.semanticSnippet).toBe("⌘⌥W 关闭标签页");
+    expect(rex?.semanticEvidence?.anchor).toMatchObject({
+      kind: "text",
+      quote: "⌘⌥W 关闭标签页",
+    });
+    expect(
+      (rex?.semanticRelatedEvidence ?? []).some(
+        (entry) =>
+          entry.snippet.includes("Move Pane to New Tab") ||
+          entry.snippet.includes("将窗格变成独立标签页"),
+      ),
+    ).toBe(false);
+
     const borrowed = await semanticSearch(database, env, "u", {
       query: "rex 如何关闭其他窗格，只保留当前窗格",
     });
@@ -1668,11 +1704,15 @@ test("field queries only cite a passage that contains the requested field", asyn
         return Response.json(
           texts.map((text, index) => ({
             index,
-            score: text.includes("合理成本")
-              ? 0.99
-              : text.includes("expectedVersion")
-                ? 0.98
-                : 0.05,
+            score: text.includes("save_note")
+              ? 0.995
+              : text.includes("semanticHeading")
+                ? 0.993
+                : text.includes("合理成本")
+                  ? 0.99
+                  : text.includes("expectedVersion")
+                    ? 0.98
+                    : 0.05,
           })),
         );
       }
@@ -1697,6 +1737,26 @@ test("field queries only cite a passage that contains the requested field", asyn
       "MCP 参考",
       ["# MCP 参考", "", "## 更新说明", "", "更新笔记需要 `expectedVersion` 字段。"].join("\n"),
     );
+    const tool = createNote(
+      database,
+      "u",
+      "b",
+      "MCP 工具",
+      ["# MCP 工具", "", "## 保存", "", "调用 `save_note` 保存笔记。"].join("\n"),
+    );
+    const heading = createNote(
+      database,
+      "u",
+      "b",
+      "MCP 摘要字段",
+      [
+        "# MCP 摘要字段",
+        "",
+        "## 返回说明",
+        "",
+        "semanticHeading 小节路径，例如「实战 / 分屏」；缺失正常。",
+      ].join("\n"),
+    );
     const env = {
       XIANGYING_EMBEDDING_URL: String(provider.url),
       XIANGYING_EMBEDDING_MODEL: "fixture",
@@ -1714,6 +1774,8 @@ test("field queries only cite a passage that contains the requested field", asyn
       query: "更新笔记需要什么版本字段",
     });
     expect(result.notes?.find((entry) => entry.id === prose)?.semanticSnippet).toBeUndefined();
+    expect(result.notes?.find((entry) => entry.id === tool)?.semanticSnippet).toBeUndefined();
+    expect(result.notes?.find((entry) => entry.id === heading)?.semanticSnippet).toBeUndefined();
     expect(result.notes?.find((entry) => entry.id === field)?.semanticSnippet).toContain(
       "expectedVersion",
     );
