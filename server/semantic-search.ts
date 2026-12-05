@@ -740,6 +740,7 @@ export function startSemanticIndexer(database: SqliteDatabase, env: Environment)
 
   const start = (activeConfig: Config, activate: boolean, workers: number) => {
     const { storage } = activeConfig;
+    const label = useStructured(activeConfig) ? "结构化索引" : "旧索引";
     const inFlight = new Set<string>();
     let lastProgressAt = 0;
     let reportedIdle = false;
@@ -764,7 +765,7 @@ export function startSemanticIndexer(database: SqliteDatabase, env: Environment)
               lastProgressAt = Date.now();
               const progress = semanticIndexProgress(database, activeConfig.hash, storage);
               console.info(
-                `[semantic] 索引进度：${progress.ready}/${progress.total} 篇完成，${progress.pending} 篇待处理，${progress.failed} 篇失败`,
+                `[semantic] ${label}进度：${progress.ready}/${progress.total} 篇完成，${progress.pending} 篇待处理，${progress.failed} 篇失败`,
               );
             }
             reportedIdle = false;
@@ -772,10 +773,10 @@ export function startSemanticIndexer(database: SqliteDatabase, env: Environment)
             const progress = semanticIndexProgress(database, activeConfig.hash, storage);
             console.info(
               progress.pending === 0 && progress.failed === 0
-                ? `[semantic] 索引完成：${progress.ready}/${progress.total} 篇`
+                ? `[semantic] ${label}已就绪：${progress.ready}/${progress.total} 篇`
                 : progress.failed > 0
-                  ? `[semantic] 索引完成：${progress.ready}/${progress.total} 篇，${progress.failed} 篇失败`
-                  : `[semantic] 索引等待重试：${progress.ready}/${progress.total} 篇完成，${progress.pending} 篇待处理`,
+                  ? `[semantic] ${label}已就绪：${progress.ready}/${progress.total} 篇，${progress.failed} 篇失败`
+                  : `[semantic] ${label}等待重试：${progress.ready}/${progress.total} 篇完成，${progress.pending} 篇待处理`,
             );
             reportedIdle = true;
           }
@@ -814,11 +815,11 @@ export function startSemanticIndexer(database: SqliteDatabase, env: Environment)
                   error.revision,
                 );
               console.warn(
-                `[semantic] 笔记索引失败（${error.noteId}，第 ${attempts} 次）：${error.message}，${failed ? "已停止重试" : "将稍后重试"}`,
+                `[semantic] ${label}笔记处理失败（${error.noteId}，第 ${attempts} 次）：${error.message}，${failed ? "已停止重试" : "将稍后重试"}`,
               );
             }
           } else {
-            console.error("[semantic] 索引处理失败，将稍后重试", error);
+            console.error(`[semantic] ${label}处理失败，将稍后重试`, error);
           }
           const nextDelay = Math.min(delay * 2, 60_000);
           schedule(Math.max(nextDelay, (providerRetry?.retryAt ?? 0) - Date.now()), nextDelay);
@@ -831,7 +832,7 @@ export function startSemanticIndexer(database: SqliteDatabase, env: Environment)
     resetFailedSemanticJobs(database, storage);
     const initial = semanticIndexProgress(database, activeConfig.hash, storage);
     console.info(
-      `[semantic] 索引服务已启动：${initial.ready}/${initial.total} 篇完成，${initial.pending} 篇待处理，${initial.failed} 篇失败`,
+      `[semantic] ${label}已启动：${initial.ready}/${initial.total} 篇完成，${initial.pending} 篇待处理，${initial.failed} 篇失败`,
     );
     for (let i = 0; i < workers; i++) run();
   };
@@ -1290,6 +1291,8 @@ async function structuredSearchResults(
     if (semanticSnippet && semanticEvidence.anchor) {
       const quoted = new Set([semanticSnippet]);
       for (const passage of matches.slice(1)) {
+        // Similar sibling rows often describe competing choices within one section.
+        if (passage.heading === primary.heading) continue;
         if (
           passage.relevance === undefined ||
           passage.relevance < Math.max(minimumScore, relevance - 0.08)

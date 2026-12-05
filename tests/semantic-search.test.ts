@@ -1132,9 +1132,11 @@ test("structured search builds beside the live index and reranks actual source p
               index,
               score: document.includes("124 MiB")
                 ? 0.94
-                : document.includes("缓存路径")
-                  ? 0.91
-                  : 0.22,
+                : document.includes("98 MiB")
+                  ? 0.93
+                  : document.includes("缓存路径")
+                    ? 0.91
+                    : 0.22,
             }))
             .reverse(),
         );
@@ -1158,7 +1160,7 @@ test("structured search builds beside the live index and reranks actual source p
       "u",
       "b",
       "用户手册",
-      "## 导出\n\n| 参数 | 取值 |\n| --- | --- |\n| 压缩包大小上限 | 124 MiB |\n\n### 预览位置\n\n- 设置压缩包缓存路径为 `./cache`。",
+      "## 导出\n\n| 参数 | 取值 |\n| --- | --- |\n| 压缩包大小上限 | 124 MiB |\n| 压缩包预览大小上限 | 98 MiB |\n\n### 预览位置\n\n- 设置压缩包缓存路径为 `./cache`。",
     );
     const privateGuide = createNote(
       database,
@@ -1208,6 +1210,7 @@ test("structured search builds beside the live index and reranks actual source p
       seen[0].some((document) => document.includes("参数 取值") && document.includes("124 MiB")),
     ).toBe(true);
     expect(seen[0].some((document) => document.includes("私有压缩包"))).toBe(false);
+    expect(seen[0].some((document) => document.includes("98 MiB"))).toBe(true);
     expect(seen[0].some((document) => document.includes("请见用户手册。"))).toBe(true);
     expect(seen[0].every((document) => !document.includes(query))).toBe(true);
     expect(result.notes?.find(({ id }) => id === review)?.semanticSnippet).toBeUndefined();
