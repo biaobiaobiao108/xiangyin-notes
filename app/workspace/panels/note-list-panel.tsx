@@ -47,6 +47,8 @@ type NoteListPanelProps = {
   onNoteSwipeAction: (note: NoteSummary, action: NoteSwipeAction) => void;
   view: NoteView;
   query: string;
+  semanticSearch?: boolean;
+  semanticPending?: number;
   currentNotebookName?: string;
   onNewNote?: () => void;
   creatingNote?: boolean;
@@ -89,6 +91,8 @@ export const NoteListPanel = memo(function NoteListPanel({
   onNoteSwipeAction,
   view,
   query,
+  semanticSearch = false,
+  semanticPending = 0,
   currentNotebookName,
   onNewNote,
   creatingNote = false,
@@ -434,6 +438,8 @@ export const NoteListPanel = memo(function NoteListPanel({
               shown={notes.length}
               showCount={listStatus === "ready"}
               query={query}
+              semanticSearch={semanticSearch}
+              semanticPending={semanticPending}
               onBack={onOpenSidebar}
               onEmptyTrash={onEmptyTrash}
               trashBusy={trashBusy}
@@ -453,7 +459,9 @@ export const NoteListPanel = memo(function NoteListPanel({
                 {listStatus === "ready" && (
                   <p>
                     {query
-                      ? searchResultLabel(query, total)
+                      ? semanticSearch
+                        ? `语义搜索 · ${total} 篇${semanticPending ? ` · ${semanticPending} 篇待索引，结果不完整` : ""}`
+                        : searchResultLabel(query, total)
                       : `${truncated ? total : notes.length} 篇笔记`}
                     {truncated && <> · 已显示最近 {notes.length} 篇</>}
                   </p>
@@ -635,7 +643,11 @@ export const NoteListPanel = memo(function NoteListPanel({
                       <Search size={23} />
                     </span>
                     <strong>没有找到匹配的笔记</strong>
-                    <span>试试更短的关键词，或清空搜索查看全部内容。</span>
+                    <span>
+                      {semanticSearch
+                        ? "换个描述试试，或清空搜索查看全部内容。"
+                        : "试试更短的关键词，或清空搜索查看全部内容。"}
+                    </span>
                     <button className="secondary-button" type="button" onClick={onClearQuery}>
                       清空搜索
                     </button>

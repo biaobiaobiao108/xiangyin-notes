@@ -38,6 +38,7 @@ export function useWorkspaceNoteRuntime(options: UseWorkspaceNoteRuntimeOptions)
     view: collection.view,
     notebookId: collection.notebookId,
     deferredQuery: collection.deferredQuery,
+    searchMode: collection.searchMode,
     listScope: collection.listScope,
     notebooks: notebookData.notebooks,
     notesReloadToken: collection.notesReloadToken,
@@ -175,6 +176,7 @@ export function useWorkspaceNoteRuntime(options: UseWorkspaceNoteRuntimeOptions)
   return {
     noteList: {
       visibleNotes,
+      semanticPending: noteList.semanticPending,
       status: listStatus,
       total: collection.totalNotes,
       hasMore: collection.hasMoreNotes,

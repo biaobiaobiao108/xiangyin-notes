@@ -192,7 +192,7 @@ export const NoteListRow = memo(function NoteListRow({
             </span>
             <NoteTags tags={getNoteTags(note)} variant="row" />
             <span className="note-row-preview">
-              {note.preview || "还没有内容，开始写下第一句话。"}
+              {note.semanticSnippet || note.preview || "还没有内容，开始写下第一句话。"}
             </span>
             <NoteRowMeta note={note} showNotebook={showNotebook} />
           </span>

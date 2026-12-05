@@ -8,6 +8,8 @@ type MobileCollectionHeaderProps = {
   shown: number;
   showCount?: boolean;
   query: string;
+  semanticSearch?: boolean;
+  semanticPending?: number;
   onBack: () => void;
   onEmptyTrash?: () => void;
   trashBusy?: boolean;
@@ -20,6 +22,8 @@ export function MobileCollectionHeader({
   shown,
   showCount = true,
   query,
+  semanticSearch = false,
+  semanticPending = 0,
   onBack,
   onEmptyTrash,
   trashBusy = false,
@@ -39,7 +43,11 @@ export function MobileCollectionHeader({
         <h2 tabIndex={-1}>{heading}</h2>
         {showCount && (
           <p>
-            {query ? searchResultLabel(query, total) : `${total} 篇笔记`}
+            {query
+              ? semanticSearch
+                ? `语义搜索 · ${total} 篇${semanticPending ? ` · ${semanticPending} 篇待索引，结果不完整` : ""}`
+                : searchResultLabel(query, total)
+              : `${total} 篇笔记`}
             {shown < total && <> · 已显示 {shown} 篇</>}
           </p>
         )}

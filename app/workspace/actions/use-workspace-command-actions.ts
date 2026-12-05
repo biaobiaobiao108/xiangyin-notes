@@ -156,6 +156,7 @@ export function useWorkspaceCommandActions(
     setCardEditingNoteId,
     openMobileList,
     deferredQuery,
+    searchMode: collection.searchMode,
     resultSearchTokenRef: searchState.resultSearchTokenRef,
   });
 

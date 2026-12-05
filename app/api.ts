@@ -88,6 +88,14 @@ export const api = {
       nextCursor?: string;
     }>(`/api/notes?${search.toString()}`, options);
   },
+  semanticSearch: (
+    params: { query: string; view: NoteView; notebookId?: string },
+    options?: RequestOptions,
+  ) =>
+    request<{ notes: NoteSummary[]; total: number; incomplete: boolean; pending: number }>(
+      "/api/notes/semantic-search",
+      { ...options, method: "POST", body: JSON.stringify(params) },
+    ),
   getNote: (id: string, options?: RequestOptions) =>
     request<{ note: Note }>(`/api/notes/${id}`, options),
   getNoteSummary: (id: string, options?: RequestOptions) =>

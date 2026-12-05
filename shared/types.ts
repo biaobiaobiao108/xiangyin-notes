@@ -43,6 +43,8 @@ export type NoteSummary = {
   deletedAt: number | null;
   version: number;
   match?: { field: string; snippet?: string };
+  semanticScore?: number;
+  semanticSnippet?: string;
   createdAt: number;
   updatedAt: number;
 };

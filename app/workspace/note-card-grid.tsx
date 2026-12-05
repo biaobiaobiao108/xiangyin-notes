@@ -39,6 +39,8 @@ export type NoteCardGridPanelProps = {
   onDeleteSelected: () => void;
   view: NoteView;
   query: string;
+  semanticSearch?: boolean;
+  semanticPending?: number;
   onClearQuery: () => void;
   notebooks: Notebook[];
   onToggleFavoriteNote: (note: NoteSummary) => void;
@@ -68,6 +70,8 @@ export const NoteCardGridPanel = memo(function NoteCardGridPanel({
   onDeleteSelected,
   view,
   query,
+  semanticSearch = false,
+  semanticPending = 0,
   onClearQuery,
   notebooks,
   onToggleFavoriteNote,
@@ -266,6 +270,9 @@ export const NoteCardGridPanel = memo(function NoteCardGridPanel({
             onClick={onEmptyTrash}
             disabled={trashBusy || total === 0}
           />
+        )}
+        {semanticSearch && query && semanticPending > 0 && (
+          <p role="status">{semanticPending} 篇待索引，结果不完整</p>
         )}
         <div
           id="card-grid-scroll-region"
@@ -498,8 +505,8 @@ const NoteCardItem = memo(function NoteCardItem({
 
           <NoteTags tags={tags} variant="card" />
 
-          {note.preview ? (
-            <p className="note-card-preview-text">{note.preview}</p>
+          {note.semanticSnippet || note.preview ? (
+            <p className="note-card-preview-text">{note.semanticSnippet || note.preview}</p>
           ) : (
             <p className="note-card-preview-empty">无正文内容</p>
           )}

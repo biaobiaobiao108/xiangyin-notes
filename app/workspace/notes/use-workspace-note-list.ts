@@ -29,6 +29,7 @@ type Options = {
   view: NoteView;
   notebookId?: string;
   deferredQuery: string;
+  searchMode: "keyword" | "semantic";
   listScope: string;
   notebooks: Notebook[];
   notesReloadToken: number;
@@ -57,6 +58,7 @@ export function useWorkspaceNoteList({
   view,
   notebookId,
   deferredQuery,
+  searchMode,
   listScope,
   notebooks,
   notesReloadToken,
@@ -81,14 +83,16 @@ export function useWorkspaceNoteList({
 }: Options) {
   const queryClient = useQueryClient();
   const listKey = useMemo(
-    () => queryKeys.notes.list(userId ?? "", { view, notebookId, query: deferredQuery }),
-    [deferredQuery, notebookId, userId, view],
+    () =>
+      queryKeys.notes.list(userId ?? "", { view, notebookId, query: deferredQuery, searchMode }),
+    [deferredQuery, notebookId, userId, view, searchMode],
   );
   const query = useNotesListQuery({
     userId,
     view,
     notebookId,
     query: deferredQuery,
+    searchMode,
     enabled: !pendingLinkedNoteRef.current,
   });
   const {
@@ -120,11 +124,12 @@ export function useWorkspaceNoteList({
       (note) => !trashOperationsRef.current.has(note.id),
     );
     const injected = new Map<string, NoteSummary>();
-    for (const note of missingDraftNotes) {
+    for (const note of searchMode === "semantic" && deferredQuery ? [] : missingDraftNotes) {
       if (shouldKeepActiveNoteInList(note, notebooks, view, deferredQuery, notebookId))
         injected.set(note.id, toNoteSummary(note));
     }
     if (
+      !(searchMode === "semantic" && deferredQuery) &&
       active &&
       !latest.some((note) => note.id === active.id) &&
       (isMissingDraft(active.id) ||
@@ -157,6 +162,7 @@ export function useWorkspaceNoteList({
     playPendingListTransition();
   }, [
     deferredQuery,
+    searchMode,
     emptyingTrash,
     isMissingDraft,
     listScope,
@@ -223,6 +229,10 @@ export function useWorkspaceNoteList({
   }, [invalidateInactiveLists, refetch]);
 
   return {
+    semanticPending:
+      data?.pages[0] && "pending" in data.pages[0] && typeof data.pages[0].pending === "number"
+        ? data.pages[0].pending
+        : 0,
     loadMoreNotes,
     loadMoreError,
     isLoadingMore: isFetchingNextPage,

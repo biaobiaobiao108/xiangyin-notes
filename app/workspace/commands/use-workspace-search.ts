@@ -16,6 +16,7 @@ export function useWorkspaceSearch({
   setCardEditingNoteId,
   openMobileList,
   deferredQuery,
+  searchMode,
   resultSearchTokenRef,
 }: {
   setCommandOpen: Setter<boolean>;
@@ -29,6 +30,7 @@ export function useWorkspaceSearch({
   setCardEditingNoteId: Setter<string | null>;
   openMobileList: ReturnType<typeof useMobileNavigation>["openMobileList"];
   deferredQuery: string;
+  searchMode: "keyword" | "semantic";
   resultSearchTokenRef: { current: number };
 }) {
   const closeCommandMenu = useCallback(() => {
@@ -79,12 +81,12 @@ export function useWorkspaceSearch({
       const term = deferredQuery.trim();
       setInNoteSearchQuery("");
       setResultSearch(
-        term && !parseTagQuery(term)
+        term && searchMode !== "semantic" && !parseTagQuery(term)
           ? { id, query: term, token: ++resultSearchTokenRef.current }
           : null,
       );
     },
-    [deferredQuery, resultSearchTokenRef, setInNoteSearchQuery, setResultSearch],
+    [deferredQuery, searchMode, resultSearchTokenRef, setInNoteSearchQuery, setResultSearch],
   );
   return {
     closeCommandMenu,

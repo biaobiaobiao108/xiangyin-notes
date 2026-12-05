@@ -90,7 +90,11 @@ export function searchResultLabel(query: string, total: number) {
 }
 
 export function sortNotes(notes: NoteSummary[]) {
-  return [...notes].sort(compareUpdatedPosition);
+  return [...notes].sort((a, b) =>
+    a.semanticScore !== undefined && b.semanticScore !== undefined
+      ? b.semanticScore - a.semanticScore || compareUpdatedPosition(a, b)
+      : compareUpdatedPosition(a, b),
+  );
 }
 
 export type NoteUpdatedPosition = Pick<NoteSummary, "id" | "updatedAt">;

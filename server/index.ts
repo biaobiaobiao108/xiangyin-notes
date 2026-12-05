@@ -7,6 +7,7 @@ import {
   type ServerOptions,
 } from "./core";
 import { checkpointDatabase, openDatabase } from "./db";
+import { startSemanticIndexer } from "./semantic-search";
 import {
   assetRootFromEnv,
   cleanupOrphanAssets,
@@ -500,6 +501,7 @@ if (import.meta.main) {
       "[config] PUBLIC_URL 使用 HTTPS，但 COOKIE_SECURE 未设为 true；请确认反向代理会覆盖 X-Forwarded-Proto。",
     );
   }
+  const stopSemanticIndexer = startSemanticIndexer(database, Bun.env);
   const realtime = new RealtimeHub(database);
   const port = Number.parseInt(Bun.env.PORT ?? "3000", 10) || 3000;
   const hostname = Bun.env.HOST?.trim() || "localhost";
@@ -594,6 +596,7 @@ if (import.meta.main) {
         } catch (error) {
           console.warn("[assets] orphan cleanup failed during shutdown", error);
         }
+        await stopSemanticIndexer();
         try {
           checkpointDatabase(database);
         } catch (error) {

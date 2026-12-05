@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { listNotes } from "./note-query";
+import { semanticSearch } from "./semantic-search";
 import {
   all,
   NOTE_CONTENT_MAX_LENGTH,
@@ -29,6 +30,41 @@ export function registerMcpNoteTools(
   server: McpServer,
   { options, user, responseValue }: McpToolContext,
 ) {
+  server.registerTool(
+    "semantic_search_notes",
+    {
+      title: "语义搜索笔记",
+      description:
+        "按语义搜索非回收站笔记；查询会发送至配置的远程嵌入服务，索引未完成时结果不完整。",
+      inputSchema: z
+        .object({
+          query: z.string().trim().min(1).max(80),
+          notebookId: z.string().min(1).max(200).optional(),
+          notebookName: z.string().trim().min(1).max(40).optional(),
+          view: z.enum(["all", "inbox", "favorites"]).optional(),
+          limit: z.number().int().min(1).max(100).optional(),
+        })
+        .strict(),
+    },
+    async ({ query, notebookId, notebookName, view, limit }) => {
+      if (!user)
+        return responseValue(
+          { error: { code: "UNAUTHENTICATED", message: "MCP 请求未通过认证" } },
+          true,
+        );
+      const resolved = resolveNotebook(options, user, { notebookId, notebookName });
+      if (resolved.error) return responseValue({ error: resolved.error }, true);
+      const result = await semanticSearch(options.database, options.environment ?? {}, user.id, {
+        query,
+        notebookId: resolved.notebook?.id,
+        view,
+        limit,
+      });
+      if ("error" in result && result.error) return mcpOperationError(result.error);
+      return responseValue(result);
+    },
+  );
+
   server.registerTool(
     "search_notes",
     {

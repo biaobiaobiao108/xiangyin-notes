@@ -6,8 +6,14 @@ export function useWorkspaceCollectionState() {
   const [view, setView] = useState<NoteView>("all");
   const [notebookId, setNotebookId] = useState<string>();
   const [query, setQueryState] = useState("");
+  const [searchMode, setSearchModeState] = useState<"keyword" | "semantic">("keyword");
+  const setSearchMode = useCallback((mode: "keyword" | "semantic") => {
+    setSearchModeState(mode);
+    setQueryState("");
+  }, []);
   const [queryDraft, setQueryDraft] = useState("");
-  const deferredQuery = useDeferredValue(query);
+  const deferredKeywordQuery = useDeferredValue(query);
+  const deferredQuery = searchMode === "semantic" ? query : deferredKeywordQuery;
   const setQuery = useCallback((next: string) => {
     setQueryDraft(next);
     setQueryState(next);
@@ -49,11 +55,11 @@ export function useWorkspaceCollectionState() {
   const emptyingTrashRef = useRef(false);
   const [emptyingTrash, setEmptyingTrash] = useState(false);
 
-  const requestedListScope = JSON.stringify([view, notebookId, query]);
+  const requestedListScope = JSON.stringify([view, notebookId, query, searchMode]);
   const listScope =
     query === deferredQuery
       ? requestedListScope
-      : JSON.stringify([view, notebookId, deferredQuery]);
+      : JSON.stringify([view, notebookId, deferredQuery, searchMode]);
   const listScopeRef = useRef(listScope);
   if (listScopeRef.current !== listScope) nextNotesCursorRef.current = null;
   listScopeRef.current = listScope;
@@ -76,6 +82,8 @@ export function useWorkspaceCollectionState() {
     setQuery,
     queryDraft,
     setQueryDraft,
+    searchMode,
+    setSearchMode,
     deferredQuery,
     notes,
     notesRef,

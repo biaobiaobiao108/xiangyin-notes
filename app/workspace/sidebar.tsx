@@ -202,6 +202,8 @@ export const Sidebar = memo(function Sidebar({
   query,
   setQuery,
   onSubmitQuery,
+  searchMode,
+  onToggleSearchMode,
   searchRef,
   onNewInboxNote,
   onNewMemo,
@@ -228,6 +230,8 @@ export const Sidebar = memo(function Sidebar({
   query: string;
   setQuery: (query: string) => void;
   onSubmitQuery: () => void;
+  searchMode: "keyword" | "semantic";
+  onToggleSearchMode: () => void;
   searchRef: RefObject<HTMLInputElement | null>;
   onNewInboxNote: () => void;
   onNewMemo: () => void;
@@ -297,8 +301,16 @@ export const Sidebar = memo(function Sidebar({
           新建随记
         </button>
       </div>
-      <label className="search-box">
-        <Search size={17} />
+      <div className="search-box">
+        <button
+          type="button"
+          className="search-mode-toggle"
+          onClick={onToggleSearchMode}
+          aria-label={searchMode === "semantic" ? "切换为普通搜索" : "切换为语义搜索"}
+          aria-pressed={searchMode === "semantic"}
+        >
+          <Search size={17} aria-hidden="true" />
+        </button>
         <input
           ref={searchRef}
           value={query}
@@ -314,8 +326,8 @@ export const Sidebar = memo(function Sidebar({
             onSubmitQuery();
           }}
           enterKeyHint="search"
-          placeholder="全局搜索笔记或 #标签……"
-          aria-label="全局搜索笔记或标签"
+          placeholder={searchMode === "semantic" ? "语义搜索，按回车" : "全局搜索笔记或 #标签……"}
+          aria-label={searchMode === "semantic" ? "语义搜索笔记" : "全局搜索笔记或标签"}
         />
         {query ? (
           <button
@@ -327,7 +339,7 @@ export const Sidebar = memo(function Sidebar({
             <X size={15} />
           </button>
         ) : null}
-      </label>
+      </div>
       <nav className="main-nav">
         <ul>
           {navItems.map((item) => {

@@ -33,6 +33,7 @@ export type CommandId =
   | "new-note"
   | "new-memo"
   | "search-notes"
+  | "semantic-search"
   | "find-in-note"
   | "replace-in-note"
   | "toggle-split"
@@ -115,6 +116,7 @@ export function buildCommandItems({
     { id: "new-memo", label: "新建随记", shortcut: "↵", icon: NotebookPen },
     { id: "open-kanban", label: "打开看板", shortcut: "", icon: SquareKanban },
     { id: "search-notes", label: "全局搜索笔记", shortcut: "↵", icon: Search },
+    { id: "semantic-search", label: "语义搜索笔记", shortcut: "", icon: Search },
     ...(hasSelectedNote && canMoveToTrash
       ? [
           {

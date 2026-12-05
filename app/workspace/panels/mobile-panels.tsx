@@ -333,6 +333,8 @@ export type MobileBottomBarProps = {
   query: string;
   setQuery: (query: string) => void;
   onSubmitQuery: () => void;
+  searchMode: "keyword" | "semantic";
+  onToggleSearchMode: () => void;
   onNewNote?: () => void;
   creatingNote?: boolean;
   searchRef?: RefObject<HTMLInputElement | null>;
@@ -342,6 +344,8 @@ export function MobileBottomBar({
   query,
   setQuery,
   onSubmitQuery,
+  searchMode,
+  onToggleSearchMode,
   onNewNote,
   creatingNote = false,
   searchRef,
@@ -349,7 +353,15 @@ export function MobileBottomBar({
   return (
     <footer className="mobile-bottom-bar" aria-label="全局搜索与新建笔记">
       <div className="mobile-bottom-search">
-        <Search size={21} aria-hidden="true" />
+        <button
+          type="button"
+          className="search-mode-toggle"
+          onClick={onToggleSearchMode}
+          aria-label={searchMode === "semantic" ? "切换为普通搜索" : "切换为语义搜索"}
+          aria-pressed={searchMode === "semantic"}
+        >
+          <Search size={21} aria-hidden="true" />
+        </button>
         <input
           ref={searchRef}
           type="search"
@@ -366,8 +378,8 @@ export function MobileBottomBar({
             onSubmitQuery();
           }}
           enterKeyHint="search"
-          placeholder="全局搜索笔记或 #标签"
-          aria-label="全局搜索笔记或标签"
+          placeholder={searchMode === "semantic" ? "语义搜索，按回车" : "全局搜索笔记或 #标签"}
+          aria-label={searchMode === "semantic" ? "语义搜索笔记" : "全局搜索笔记或标签"}
         />
         {query && (
           <button

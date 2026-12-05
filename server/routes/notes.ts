@@ -1,3 +1,4 @@
+import { semanticSearch } from "../semantic-search";
 import { normalizeNoteId } from "../../shared/note-id";
 import {
   getNote,
@@ -34,6 +35,32 @@ export async function handleNotesRoute(
   const subresource = segments[2] ?? "";
 
   if (resource === "tasks") return handleTasksRoute(ctx, user);
+
+  if (resource === "notes" && segments[1] === "semantic-search" && method === "POST") {
+    const input = await readJson<{ query?: unknown; view?: unknown; notebookId?: unknown }>(
+      request,
+      4096,
+    );
+    if (
+      !input ||
+      typeof input.query !== "string" ||
+      (input.view !== undefined && typeof input.view !== "string") ||
+      (input.notebookId !== undefined && typeof input.notebookId !== "string")
+    )
+      return jsonError(400, "INVALID_ARGUMENT", "语义搜索参数无效");
+    const result = await semanticSearch(database, options.environment ?? {}, user.id, {
+      query: input.query,
+      view: input.view,
+      notebookId: input.notebookId,
+    });
+    if ("error" in result && result.error)
+      return jsonError(
+        result.error.code.startsWith("SEMANTIC_") ? 503 : 400,
+        result.error.code,
+        result.error.message,
+      );
+    return json(result);
+  }
 
   const backlinksResponse = await handleNoteBacklinksRoute(ctx, user);
   if (backlinksResponse) return backlinksResponse;

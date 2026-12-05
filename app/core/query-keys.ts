@@ -9,6 +9,7 @@ export type NoteListQueryScope = {
   view: NoteView;
   notebookId?: string;
   query: string;
+  searchMode?: "keyword" | "semantic";
 };
 
 export const queryKeys = {

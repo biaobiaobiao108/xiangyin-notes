@@ -1662,6 +1662,7 @@ describe("remote MCP endpoint", () => {
         "update_notebook",
         "delete_notebook",
         "search_notes",
+        "semantic_search_notes",
         "get_note",
         "get_notes_batch",
         "get_note_outline",

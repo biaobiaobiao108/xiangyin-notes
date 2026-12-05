@@ -51,6 +51,7 @@ import { WorkspaceEditorArea } from "./workspace-editor-area";
 
 type NoteListState = {
   visibleNotes: NoteSummary[];
+  semanticPending: number;
   status: "loading" | "ready" | "error";
   total: number;
   hasMore: boolean;
@@ -171,16 +172,21 @@ export function WorkspaceLayout({
   const [quickMemoOpen, setQuickMemoOpen] = useState(false);
   const openQuickMemo = useCallback(() => setQuickMemoOpen(true), []);
   const closeQuickMemo = useCallback(() => setQuickMemoOpen(false), []);
+  const searchState = useWorkspaceSearchState();
   const handleCommand = useCallback(
     (id: CommandId) => {
-      if (id === "new-memo") openQuickMemo();
+      if (id === "semantic-search") {
+        collection.setSearchMode("semantic");
+        if (collection.view === "trash") navigation.selectView("all");
+        mobile.openMobileList();
+        requestAnimationFrame(() => searchState.searchRef.current?.focus());
+      } else if (id === "new-memo") openQuickMemo();
       else commands.command(id);
     },
-    [commands, openQuickMemo],
+    [commands, openQuickMemo, collection, navigation, mobile, searchState],
   );
   const panels = useWorkspacePanels();
   const preferences = useWorkspacePreferences();
-  const searchState = useWorkspaceSearchState();
   const { isMobileViewport, mobilePage } = mobile;
   const { tasksOpen, kanbanOpen, memosOpen, memoRefreshToken, cardEditingNoteId } = panels;
   const { sidebarCollapsed, toggleSidebar, focusMode, typewriterMode, viewLayout } = preferences;
@@ -302,6 +308,13 @@ export function WorkspaceLayout({
             query={queryDraft}
             setQuery={navigation.handleQueryDraftChange}
             onSubmitQuery={navigation.submitQuery}
+            searchMode={view === "trash" ? "keyword" : collection.searchMode}
+            onToggleSearchMode={() => {
+              if (view === "trash") navigation.selectView("all");
+              collection.setSearchMode(
+                view === "trash" || collection.searchMode === "keyword" ? "semantic" : "keyword",
+              );
+            }}
             searchRef={searchState.searchRef}
             onNewInboxNote={uiActions.handleNewInboxNote}
             onNewMemo={openQuickMemo}
@@ -384,6 +397,8 @@ export function WorkspaceLayout({
             onNoteSwipeAction={trashActions.handleNoteSwipeAction}
             view={view}
             query={query}
+            semanticSearch={collection.searchMode === "semantic" && view !== "trash"}
+            semanticPending={noteList.semanticPending}
             currentNotebookName={currentNotebook?.name}
             onEmptyTrash={view === "trash" ? trashActions.emptyTrash : undefined}
             trashBusy={collection.pendingTrashCount > 0 || collection.emptyingTrash}
@@ -428,6 +443,8 @@ export function WorkspaceLayout({
             onDeleteSelected={trashActions.deleteSelectedNotes}
             view={view}
             query={query}
+            semanticSearch={collection.searchMode === "semantic" && view !== "trash"}
+            semanticPending={noteList.semanticPending}
             onClearQuery={uiActions.handleClearQuery}
             notebooks={notebooks}
             onToggleFavoriteNote={collectionActions.handleToggleFavoriteNote}
@@ -557,6 +574,13 @@ export function WorkspaceLayout({
             query={queryDraft}
             setQuery={navigation.handleQueryDraftChange}
             onSubmitQuery={navigation.submitQuery}
+            searchMode={view === "trash" ? "keyword" : collection.searchMode}
+            onToggleSearchMode={() => {
+              if (view === "trash") navigation.selectView("all");
+              collection.setSearchMode(
+                view === "trash" || collection.searchMode === "keyword" ? "semantic" : "keyword",
+              );
+            }}
             searchRef={searchState.searchRef}
             creatingNote={noteCreation.creatingNote}
             onNewNote={
