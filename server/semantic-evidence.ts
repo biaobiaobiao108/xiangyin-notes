@@ -4,7 +4,6 @@ import { semanticChunks, textCharacters, type projectSemanticSource } from "./se
 
 export const SEMANTIC_EVIDENCE_CANDIDATES = 6;
 export const SEMANTIC_EVIDENCE_SCORE_GAP = 0.04;
-const MAX_DISTINCT_PASSAGES = 3;
 const MAX_SNIPPET_GRAPHEMES = 180;
 const MAX_SNIPPET_LENGTH = 1024;
 const CONTEXT_LENGTH = 32;
@@ -54,7 +53,7 @@ function windowAction(text: string, windowContext = false) {
     return { kind: "move", directions, adjacent } as const;
 }
 
-function answerIntent(query: string) {
+function explicitAnswerIntent(query: string) {
   const definition = query.match(/^(?:什么是\s*(.+?)|(.+?)\s*是什么)[?？。]*$/u);
   if (definition) {
     const subject = (definition[1] ?? definition[2]).replace(/^[a-z][\w .+-]*\s*的\s*/u, "").trim();
@@ -152,7 +151,7 @@ const QUERY_FILLER = new Set([
   "操作",
 ]);
 
-function queryTerms(query: string) {
+function queryTerms(query: string, includeHanPairs = true) {
   const words = WORD_SEGMENTER
     ? Array.from(WORD_SEGMENTER.segment(query))
         .filter((part) => part.isWordLike)
@@ -162,6 +161,7 @@ function queryTerms(query: string) {
     words.filter((word) => !QUERY_FILLER.has(word) && (word.length >= 2 || word === query)),
   );
   for (const name of query.match(/[\w-]+(?:[./:=][\w-]+)+|--[\w-]+/gu) ?? []) terms.add(name);
+  if (!includeHanPairs) return terms;
   // ICU may emit one Han character at a time for compound terms such as 横向 and 分屏.
   for (const match of query.matchAll(/\p{Script=Han}{2,}/gu)) {
     const characters = Array.from(match[0]);
@@ -171,6 +171,94 @@ function queryTerms(query: string) {
     }
   }
   return terms;
+}
+
+const QUANTITY = "(?:[0-9]+(?:[.,][0-9]+)?|[零〇一二三四五六七八九十百千万两半]+)\\s*";
+const MEASUREMENTS = [
+  {
+    question: /多久|多长时间|多少(?:秒|分钟|小时|天|周|月|年)|\bhow long\b/iu,
+    value: new RegExp(
+      QUANTITY +
+        "(?:毫秒|秒|分钟|小时|天|周|个月|年|ms\\b|seconds?\\b|minutes?\\b|hours?\\b|days?\\b|weeks?\\b|months?\\b|years?\\b)",
+      "iu",
+    ),
+  },
+  {
+    question:
+      /(?:大小|容量).{0,10}(?:上限|限制|多少|最大)|多少\s*(?:字节|[kmg]i?b)|\bhow (?:large|big)\b|\b(?:size|capacity) limit\b/iu,
+    value: new RegExp(QUANTITY + "(?:字节|[kmgt]i?b\\b|bytes?\\b)", "iu"),
+  },
+  {
+    question: /(?:几|多少)次|\bhow many times\b/iu,
+    value: new RegExp(QUANTITY + "(?:次|遍|times?\\b|attempts?\\b)", "iu"),
+  },
+];
+const HOW = /如何|怎么|怎样|步骤|\bhow (?:to|do|can|should)\b/iu;
+const REFERENCE_ONLY =
+  /请(?:先)?(?:参阅|查阅|参考|阅读)|详见|以.{0,20}为准|\b(?:refer to|see (?:the|our))\b/iu;
+const INSTRUCTION =
+  /^(?:先|接着|然后|请)?\s*(?:运行|执行|打开|选择|点击|输入|设置|安装|复制|粘贴|启用|关闭|按下|使用|将|run\b|execute\b|open\b|choose\b|select\b|click\b|type\b|set\b|install\b|copy\b|press\b|enable\b|enter\b)\s*\S/iu;
+const ENGLISH_DEFINITION = /^what (?:is|are)\s+(?:(?:a|an|the)\s+)?(.+?)\s*[?]*$/iu;
+type AnswerContext = { kind: Span["kind"]; heading?: string[]; introduction?: string };
+type AnswerIntent = {
+  kind: "definition" | "window" | "procedure" | "measurement";
+  matches(text: string, context: AnswerContext): boolean;
+};
+
+function answerIntent(query: string): AnswerIntent | undefined {
+  const explicit = explicitAnswerIntent(query);
+  if (explicit) return explicit;
+
+  const subject = ENGLISH_DEFINITION.exec(query)?.[1];
+  if (subject) {
+    return {
+      kind: "definition",
+      matches: (text) => {
+        const statement = text.toLowerCase().replace(/^(?:a|an|the)\s+/u, "");
+        return (
+          statement.startsWith(subject) &&
+          /^\s+(?:is|are|means|refers to)\b/u.test(statement.slice(subject.length))
+        );
+      },
+    };
+  }
+
+  const measurement = MEASUREMENTS.find(({ question }) => question.test(query));
+  if (!measurement && !HOW.test(query)) return;
+  const topic = queryTerms(
+    query
+      .replace(measurement?.question ?? HOW, " ")
+      .replace(/是多少|多少|\b(?:i|do|can|should|you)\b/giu, " "),
+    !measurement,
+  );
+  if (!topic.size) return;
+  // Question words and answer format alone do not connect a value or step to the query.
+  const onTopic = (text: string, heading?: string) => {
+    const value = text.normalize("NFKC").toLowerCase();
+    const section = heading?.normalize("NFKC").toLowerCase();
+    let covered = 0;
+    let inPassage = 0;
+    for (const term of topic) {
+      if (value.includes(term)) inPassage++;
+      else if (section?.includes(term)) covered++;
+    }
+    return (
+      inPassage > 0 && inPassage + covered >= (measurement ? topic.size : Math.ceil(topic.size / 2))
+    );
+  };
+  return {
+    kind: measurement ? "measurement" : "procedure",
+    matches: (text, { kind, heading, introduction }) => {
+      if (REFERENCE_ONLY.test(text) || /[?？]/u.test(text)) return false;
+      if (measurement) return measurement.value.test(text) && onTopic(text, heading?.at(-1));
+      if (kind === "code")
+        return (
+          !/^(?:#|\/\/|\/\*|--\s|<!--)/u.test(text) &&
+          (onTopic(text) || onTopic(introduction ?? "") || onTopic(heading?.at(-1) ?? ""))
+        );
+      return onTopic(text) && INSTRUCTION.test(text);
+    },
+  };
 }
 
 function queryEvidence(query: string) {
@@ -209,6 +297,10 @@ function trimRange(text: string, range: TextRange) {
   while (start < end && /\s/u.test(text[start])) start++;
   while (end > start && /\s/u.test(text[end - 1])) end--;
   return { start, end };
+}
+
+function comparePassages(left: Passage, right: Passage) {
+  return Number(left.answersQuery) - Number(right.answersQuery) || left.rank - right.rank;
 }
 
 function firstIntersectingSpan(spans: Span[], start: number) {
@@ -322,9 +414,36 @@ function makePassage(
       answersQuery: false,
     };
   }
+  const previous =
+    query.intent?.kind === "procedure" && span.kind === "code"
+      ? source.spans[firstIntersectingSpan(source.spans, span.start) - 1]
+      : undefined;
+  const introduction =
+    previous && (previous.kind === "prose" || previous.kind === "list")
+      ? source.text
+          .slice(Math.max(previous.start, previous.end - MAX_SNIPPET_GRAPHEMES), previous.end)
+          .trimEnd()
+      : "";
+  const context = {
+    kind: span.kind,
+    heading,
+    introduction: /[:：]$/u.test(introduction) ? introduction : undefined,
+  };
+  const shortCode =
+    context.introduction && span.end - span.start <= MAX_SNIPPET_GRAPHEMES - 2
+      ? trimRange(source.text, span)
+      : undefined;
+  const ranges =
+    shortCode &&
+    query.intent?.matches(
+      normalizeSemanticText(source.text.slice(shortCode.start, shortCode.end)),
+      context,
+    )
+      ? [shortCode]
+      : displayRanges(source.text, span, hit);
   let best: Passage | undefined;
   let bestOverlap = 0;
-  for (const candidate of displayRanges(source.text, span, hit)) {
+  for (const candidate of ranges) {
     const clippedStart = hit.start - candidate.start >= MAX_SNIPPET_GRAPHEMES;
     const range = clippedStart
       ? trimRange(source.text, { start: hit.start, end: candidate.end })
@@ -336,17 +455,16 @@ function makePassage(
     const answersQuery =
       span.kind !== "heading" &&
       span.kind !== "diagram" &&
-      query.intent?.matches(text) === true &&
-      query.intent.matches(prefix(text, MAX_SNIPPET_LENGTH - 2, MAX_SNIPPET_GRAPHEMES - 2));
+      query.intent?.matches(text, context) === true &&
+      query.intent.matches(
+        prefix(text, MAX_SNIPPET_LENGTH - 2, MAX_SNIPPET_GRAPHEMES - 2),
+        context,
+      );
     if (span.kind === "code" && !query.code && rank < 12 && !answersQuery) continue;
     const readableOverlap = Math.min(overlap, MAX_SNIPPET_GRAPHEMES);
-    if (
-      !best ||
-      (answersQuery && !best.answersQuery) ||
-      (answersQuery === best.answersQuery &&
-        (rank > best.rank || (rank === best.rank && readableOverlap > bestOverlap)))
-    ) {
-      best = { span, range, heading, rank, answersQuery, clippedStart };
+    const passage = { span, range, heading, rank, answersQuery, clippedStart };
+    if (!best || (comparePassages(passage, best) || readableOverlap - bestOverlap) > 0) {
+      best = passage;
       bestOverlap = readableOverlap;
     }
   }
@@ -358,7 +476,13 @@ function nearbyAnswer(
   selected: Passage,
   query: ReturnType<typeof queryEvidence>,
 ) {
-  if (query.intent?.kind !== "window" || !selected.heading || selected.rank === 0) return;
+  if (
+    !query.intent ||
+    query.intent.kind === "definition" ||
+    !selected.heading ||
+    selected.rank === 0
+  )
+    return;
   const index = firstIntersectingSpan(source.spans, selected.span.start);
   const { start, end } = selected.range;
   let before = selected.span.kind === "heading" ? -1 : index - 1;
@@ -535,8 +659,7 @@ export function selectSemanticEvidence(
 
   const queryInfo = queryEvidence(query);
   const headings = headingPaths(source, hits.values());
-  const distinct: { passage: Passage; ordinal: number }[] = [];
-  let answer: { passage: Passage; ordinal: number } | undefined;
+  let selected: { passage: Passage; ordinal: number } | undefined;
   for (const candidate of candidates) {
     const hit = hits.get(candidate.ordinal);
     if (!hit) continue;
@@ -545,40 +668,19 @@ export function selectSemanticEvidence(
       const span = source.spans[i];
       if (span.start >= hit.end) break;
       const passage = makePassage(source, span, headings.get(span), hit, queryInfo);
-      if (passage?.answersQuery && (!answer || passage.rank > answer.passage.rank))
-        answer = { passage, ordinal: candidate.ordinal };
       if (
         passage &&
         (!best ||
-          passage.rank > best.rank ||
-          (passage.rank === best.rank && best.span.kind === "heading" && span.kind !== "heading"))
+          (comparePassages(passage, best) ||
+            Number(best.span.kind === "heading") - Number(span.kind === "heading")) > 0)
       )
         best = passage;
     }
-    if (!best || distinct.length === MAX_DISTINCT_PASSAGES) continue;
-    const contender = best;
-    const duplicate = distinct.find(
-      ({ passage }) =>
-        passage.span === contender.span &&
-        (passage.range.start === contender.range.start ||
-          (passage.range.start < contender.range.end && contender.range.start < passage.range.end)),
-    );
-    if (duplicate) {
-      if (best.rank > duplicate.passage.rank) {
-        duplicate.passage = best;
-        duplicate.ordinal = candidate.ordinal;
-      }
-    } else {
-      distinct.push({ passage: best, ordinal: candidate.ordinal });
-      if (distinct.length === MAX_DISTINCT_PASSAGES && !queryInfo.intent) break;
-    }
+    if (best && (!selected || comparePassages(best, selected.passage) > 0))
+      selected = { passage: best, ordinal: candidate.ordinal };
   }
-  let selected = distinct[0];
-  for (const entry of distinct)
-    if (selected && entry.passage.rank > selected.passage.rank) selected = entry;
-  selected = answer ?? selected;
   if (!selected) return { semanticEvidence: { version: 1 }, fallback: "empty" };
-  if (!answer) {
+  if (!selected.passage.answersQuery) {
     const nearby = nearbyAnswer(source, selected.passage, queryInfo);
     if (nearby) return { ...presentation(source, nearby), ordinal: selected.ordinal };
   }

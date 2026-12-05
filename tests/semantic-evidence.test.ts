@@ -201,6 +201,151 @@ describe("semantic evidence", () => {
     expect(result.semanticSnippet).toBe("按 Alt+o 关闭其他窗口。");
   });
 
+  test.each([
+    {
+      query: "如何验证导出压缩包",
+      topic: "导出文件",
+      distractor: "验证导出压缩包前，请先阅读常见问题和注意事项。",
+      passage: "- 运行 `unzip -t archive.zip` 验证导出压缩包。",
+      expected: "运行 unzip -t archive.zip 验证导出压缩包。",
+    },
+    {
+      query: "How do I enable dark mode?",
+      topic: "Appearance",
+      distractor: "How do I enable dark mode? See the preferences guide for more information.",
+      passage: "1. Open Settings and select Dark mode under Appearance.",
+      expected: "Open Settings and select Dark mode under Appearance.",
+    },
+    {
+      query: "附件链接多久过期",
+      topic: "附件分享",
+      distractor: "后台保留附件链接的访问日志 30 天。",
+      passage: "附件链接在创建 15 分钟后过期。",
+      expected: "附件链接在创建 15 分钟后过期。",
+    },
+    {
+      query: "上传附件的大小上限是多少",
+      topic: "附件限额",
+      distractor: "每次上传附件最多可选择 10 个文件。",
+      passage: "| 项目 | 上限 |\n| --- | --- |\n| 单个上传附件的大小 | 25 MiB |",
+      expected: "单个上传附件的大小 25 MiB",
+    },
+    {
+      query: "导入任务失败后重试几次",
+      topic: "后台任务",
+      distractor: "导入任务失败后等待 10 秒再重试。",
+      passage: "导入任务失败时最多重试 3 次。",
+      expected: "导入任务失败时最多重试 3 次。",
+    },
+    {
+      query: "What is a write-ahead log?",
+      topic: "Storage reliability",
+      distractor: "See the second chapter for an overview of the write-ahead log.",
+      passage: "A write-ahead log is a record of changes written before updating data files.",
+      expected: "A write-ahead log is a record of changes written before updating data files.",
+    },
+    {
+      query: "如何配置预演的队列和写入路径",
+      topic: "上线",
+      distractor: "为预演指定队列和写入路径：",
+      passage: "```sh\nQUEUE=staging \\\nOUTPUT_PATH=./preview \\\n./deploy --dry-run\n```",
+      expected: "QUEUE=staging \\ OUTPUT_PATH=./preview \\ ./deploy --dry-run",
+    },
+  ])(
+    "extracts a grounded answer outside the window domain ($query)",
+    ({ query, topic, distractor, passage, expected }) => {
+      const config = { ...fixed, chunkSize: 512 };
+      const source = projectSemanticSource(
+        `## 概述\n\n${query.replace(/[?？]$/u, "")}？请参考下面的说明。\n\n## ${topic}\n\n${distractor}\n\n${passage}`,
+        wikiText,
+        true,
+      );
+      const [chunk] = semanticChunks("手册", source.text, config);
+      const result = selectSemanticEvidence(
+        "手册",
+        source,
+        config,
+        [{ ordinal: 0, text: chunk.text, score: 1 }],
+        query,
+      );
+      expect(result.semanticSnippet).toBe(expected);
+      expect(result.semanticEvidence).toMatchObject({
+        heading: [topic],
+        anchor: { kind: "text", quote: expected },
+      });
+    },
+  );
+
+  test("does not treat an unrelated duration as an answer to an expiration question", () => {
+    const config = { ...fixed, chunkSize: 512 };
+    const source = projectSemanticSource(
+      "## 附件链接\n\n附件链接多久过期？设置随账户而异。\n\n附件链接的访问日志会保留 30 天。",
+      wikiText,
+      true,
+    );
+    const [chunk] = semanticChunks("分享", source.text, config);
+    const result = selectSemanticEvidence(
+      "分享",
+      source,
+      config,
+      [{ ordinal: 0, text: chunk.text, score: 1 }],
+      "附件链接多久过期",
+    );
+    expect(result.semanticSnippet).toContain("设置随账户而异");
+    expect(result.semanticSnippet).not.toContain("30 天");
+  });
+
+  test.each([true, false])(
+    "source commands may use a matching section as context (%s)",
+    (sameSection) => {
+      const config = { ...paragraph, chunkSize: 42 };
+      const source = projectSemanticSource(
+        `## 验证导出压缩包\n\n如何验证导出压缩包？下方提供操作说明。\n\n${sameSection ? "" : "## 检查下载目录\n\n"}\`\`\`sh\n# 如何验证导出压缩包：以下操作仅用于演示\nunzip -t archive.zip\n\`\`\``,
+        wikiText,
+        true,
+      );
+      const [chunk] = semanticChunks("手册", source.text, config);
+      expect(chunk.text).not.toContain("unzip");
+      const result = selectSemanticEvidence(
+        "手册",
+        source,
+        config,
+        [{ ordinal: 0, text: chunk.text, score: 1 }],
+        "如何验证导出压缩包",
+      );
+      if (sameSection) {
+        expect(result.semanticSnippet).toBe("unzip -t archive.zip");
+        expect(result.semanticEvidence).toMatchObject({
+          heading: ["验证导出压缩包"],
+          anchor: { kind: "text", quote: "unzip -t archive.zip" },
+        });
+      } else {
+        expect(result.semanticSnippet).not.toContain("unzip");
+      }
+    },
+  );
+
+  test("assesses all shortlisted chunks even without a recognized question pattern", () => {
+    const distractors = Array.from(
+      { length: 5 },
+      (_, index) => `## 归档 ${index}\n一般审计说明。${"供后续人工核对。".repeat(6)}`,
+    );
+    const answer = "每次变更都写入独立的审计记录。";
+    const source = projectSemanticSource(
+      [...distractors, "## 留存\n" + answer].join("\n\n"),
+      wikiText,
+      true,
+    );
+    const chunks = [...semanticChunks("变更管理", source.text, paragraph)];
+    const shortlist = chunks
+      .map(({ text }, ordinal) => ({ ordinal, text, score: 1 - ordinal / 200 }))
+      .filter(({ text }) => text.includes("一般审计说明") || text.includes(answer));
+    expect(shortlist).toHaveLength(6);
+    const result = selectSemanticEvidence("变更管理", source, paragraph, shortlist, "变更审计记录");
+    expect(result.semanticSnippet).toBe(answer);
+    expect(result.ordinal).toBe(shortlist[5].ordinal);
+  });
+
   test("checks a sixth candidate and verifies shortcut prose as well as table rows", () => {
     const steps = "按 `Alt+h` 聚焦左侧窗口。";
     const distractors = Array.from(
