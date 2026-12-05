@@ -1,7 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { listNotes } from "./note-query";
-import { semanticSearch } from "./semantic-search";
+import { SEMANTIC_SEARCH_LIMIT, semanticSearch } from "./semantic-search";
 import {
   all,
   NOTE_CONTENT_MAX_LENGTH,
@@ -62,9 +62,9 @@ export function registerMcpNoteTools(
             .number()
             .int()
             .min(1)
-            .max(100)
+            .max(SEMANTIC_SEARCH_LIMIT)
             .optional()
-            .describe("最多返回的笔记数，默认 100，最大 100"),
+            .describe("最多返回的笔记数，默认 10，最大 10"),
         })
         .strict(),
     },

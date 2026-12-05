@@ -9,6 +9,8 @@ import {
 } from "./core";
 import { searchableNoteTextFromMarkdown } from "./note-search";
 
+export const SEMANTIC_SEARCH_LIMIT = 10;
+
 type Environment = Record<string, string | undefined>;
 type Config = {
   url: string;
@@ -436,7 +438,7 @@ export async function semanticSearch(
   }
   const ranked = [...scores]
     .sort((a, b) => b[1].score - a[1].score || a[0].localeCompare(b[0]))
-    .slice(0, Math.max(1, Math.min(input.limit ?? 100, 100)));
+    .slice(0, Math.max(1, Math.min(input.limit ?? SEMANTIC_SEARCH_LIMIT, SEMANTIC_SEARCH_LIMIT)));
   const read = database.query<NoteRow & { tags_json: string }, [string, string]>(
     `SELECT ${NOTE_LIST_SELECT} FROM ${NOTE_FROM} WHERE n.id = ? AND n.user_id = ? AND n.deleted_at IS NULL`,
   );

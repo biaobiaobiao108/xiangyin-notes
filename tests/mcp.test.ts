@@ -1893,7 +1893,7 @@ describe("remote MCP endpoint", () => {
     }>;
     const semanticSearchTool = tools.find((tool) => tool.name === "semantic_search_notes")!;
     expect(semanticSearchTool.description).toContain("远程嵌入服务");
-    expect(semanticSearchTool.inputSchema.properties.limit.description).toContain("默认 100");
+    expect(semanticSearchTool.inputSchema.properties.limit.description).toContain("默认 10");
     expect(semanticSearchTool.inputSchema.properties.query.description).toContain("主题");
     const search = tools.find((tool) => tool.name === "search_notes")!;
     expect(search.inputSchema.properties.tag).toBeUndefined();

@@ -247,3 +247,34 @@ test("rebuild clears semantic data without changing notes", async () => {
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("semantic search returns at most the ten best matching notes", async () => {
+  const server = Bun.serve({
+    port: 0,
+    fetch: async (request) => {
+      const body = (await request.json()) as { input: string };
+      const index = Number(body.input.match(/笔记(\d+)/)?.[1] ?? 12);
+      return Response.json({ data: [{ index: 0, embedding: [index + 1, 1] }] });
+    },
+  });
+  const db = await openDatabase(":memory:");
+  const env = { XIANGYING_EMBEDDING_URL: String(server.url), XIANGYING_EMBEDDING_MODEL: "test" };
+  try {
+    db.exec(`INSERT INTO users (id, username, password_hash, password_salt, created_at) VALUES ('u', 'u', 'h', 's', 1);
+      INSERT INTO notebooks (id, user_id, name, created_at, updated_at) VALUES ('b', 'u', 'B', 1, 1);`);
+    for (let index = 0; index < 12; index++) createNote(db, "u", "b", `笔记${index}`, "内容");
+    while (await indexOneSemanticNote(db, semanticConfig(env)!)) {}
+    const result = await semanticSearch(db, env, "u", { query: "查询" });
+    expect(result.notes).toHaveLength(10);
+    expect(result.notes?.map((note) => note.title)).toEqual(
+      Array.from({ length: 10 }, (_, index) => `笔记${11 - index}`),
+    );
+    expect((await semanticSearch(db, env, "u", { query: "查询", limit: 3 })).notes).toHaveLength(3);
+    expect((await semanticSearch(db, env, "u", { query: "查询", limit: 100 })).notes).toHaveLength(
+      10,
+    );
+  } finally {
+    db.close();
+    await server.stop(true);
+  }
+});
