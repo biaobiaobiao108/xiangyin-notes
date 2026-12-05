@@ -28,23 +28,30 @@ const WINDOW = /窗口|窗格|分屏/u;
 const KEY =
   /\b(?:(?:ctrl|control|cmd|command|alt|option|shift|meta)\s*\+\s*[\p{L}\p{N}]|f(?:[1-9]|1[0-2])\b)|[⌃⌥⇧⌘]+[\p{L}\p{N}]/iu;
 
-function windowAction(text: string) {
-  if (!WINDOW.test(text)) return;
+function windowAction(text: string, windowContext = false) {
+  const hasWindow = WINDOW.test(text);
+  if (!hasWindow && !windowContext) return;
   if (/(?:切换|切到|聚焦|跳到)[^。！？；]{0,6}(?:下一个|下一扇|下个)(?:窗口|窗格|分屏)/u.test(text))
     return { kind: "next" } as const;
-  if (/关闭.{0,8}(?:窗口|窗格|分屏)|(?:窗口|窗格|分屏).{0,8}关闭/u.test(text))
-    return { kind: "close" } as const;
+  if (/关闭.{0,8}(?:窗口|窗格|分屏)|(?:窗口|窗格|分屏).{0,8}关闭/u.test(text)) {
+    const target = text.match(
+      /关闭(?:掉)?\s*(?:所有|全部)?\s*(当前|这[个扇]|其他|其它|其余)(?:的)?(?:窗口|窗格|分屏)/u,
+    )?.[1];
+    const scope = !target ? "unspecified" : /^(?:当前|这)/u.test(target) ? "current" : "others";
+    return { kind: "close", scope } as const;
+  }
   const direction =
-    text.match(/(?:向|往|聚焦|切到|切换到)([左右上下](?:\/[左右上下])*)/u)?.[1] ??
-    text.match(/([左右上下])(?:边|侧|方)(?:的)?(?:窗口|窗格|分屏)/u)?.[1];
+    text.match(
+      /(?:向|往|聚焦|切到|切换到|移[到至]|挪[到至])\s*([左右上下](?:\/[左右上下])*)/u,
+    )?.[1] ?? text.match(/([左右上下])(?:边|侧|方)(?:的)?(?:窗口|窗格|分屏)/u)?.[1];
   const directions = direction?.split("/") ?? [];
-  const focus = /聚焦|焦点.{0,8}(?:切换|切到|移动|移到)|(?:切换|移动|切到|移到).{0,8}焦点/u.test(
-    text,
-  );
+  const focus =
+    /聚焦|焦点.{0,8}(?:切[换到]|[移挪][动到至])|(?:切[换到]|[移挪][动到至]).{0,8}焦点/u.test(text);
   const adjacent = /旁边|相邻/u.test(text);
   if (focus || (/(?:切到|切换到)/u.test(text) && (directions.length || adjacent)))
     return { kind: "focus", directions, adjacent } as const;
-  if (/移动|挪动|挪到/u.test(text)) return { kind: "move", directions, adjacent } as const;
+  if (hasWindow && /移动|移[到至]|挪[动到至]/u.test(text))
+    return { kind: "move", directions, adjacent } as const;
 }
 
 function answerIntent(query: string) {
@@ -59,7 +66,20 @@ function answerIntent(query: string) {
         /^\s*(?:是|指|表示|意为)/u.test(text.slice(subject.length)),
     } as const;
   }
-  const action = windowAction(query);
+  const clauses = query
+    .replace(/而不是|并不是|而非|并非|不是(?=\s*(?:把|将|切|聚焦|移动|移到|关闭))/gu, "，$&")
+    .split(/[，,。！？!?；;\n]+/u)
+    .map((clause) => clause.trim())
+    .filter(
+      (clause) =>
+        !/^(?:(?:请|也)\s*)?(?:而不是|并不是|不是|而非|并非|(?:不要|别|无需|不必)\s*(?=把|将|再|切|聚焦|移动|移到|挪|关闭))/u.test(
+          clause,
+        ),
+    );
+  const windowContext = clauses.some((clause) => WINDOW.test(clause));
+  const action = clauses
+    .map((clause) => windowAction(clause, windowContext))
+    .find((intent) => intent !== undefined);
   if (!action) return;
   return {
     kind: "window",
@@ -74,7 +94,12 @@ function answerIntent(query: string) {
           return false;
         const match = windowAction(clause);
         if (!match || match.kind !== action.kind) return false;
-        if (match.kind === "next" || match.kind === "close") return true;
+        if (match.kind === "next") return true;
+        if (match.kind === "close")
+          return (
+            action.kind === "close" &&
+            (action.scope === "unspecified" || action.scope === match.scope)
+          );
         const directions =
           action.kind === "focus" || action.kind === "move" ? action.directions : [];
         const adjacent = (action.kind === "focus" || action.kind === "move") && action.adjacent;

@@ -124,6 +124,7 @@ describe("semantic evidence", () => {
   });
 
   const focus = "Ctrl+w → h/j/k/l 聚焦左/下/上/右窗口";
+  const move = "Ctrl+w → H/J/K/L 将当前窗口向左/下/上/右移动";
   const definition = "分屏是窗口布局，不是复制文件。";
   const guide = [
     "## 进阶操作：分屏与宏",
@@ -134,6 +135,7 @@ describe("semantic evidence", () => {
     "| `Ctrl+w` → `v` | 在左侧创建分屏 |",
     "| `Ctrl+w` → `h/j/k/l` | 聚焦左/下/上/右窗口 |",
     "| `Ctrl+w` → `w` | 切换到下一个窗口 |",
+    "| `Ctrl+w` → `o` | 只保留当前窗口，关闭其他窗口 |",
     "| `Ctrl+w` → `q` | 关闭当前窗口 |",
     "| `Ctrl+w` → `H/J/K/L` | 将当前窗口向左/下/上/右移动 |",
     "",
@@ -142,12 +144,21 @@ describe("semantic evidence", () => {
 
   test.each([
     ["在 Helix 里把焦点切到左边的分屏", focus],
+    ["在 Helix 分屏里，怎么把焦点移到左边", focus],
+    ["把分屏焦点移至左边", focus],
+    ["把分屏焦点挪到左边", focus],
     ["Helix 分屏怎么切换焦点，用什么快捷键", focus],
     ["把编辑器分成两个窗口以后，不用鼠标就能切到旁边的窗口", focus],
     ["Helix Ctrl+w 聚焦左边分屏", focus],
     ["Helix 分屏怎么切到下一个窗口", "Ctrl+w → w 切换到下一个窗口"],
-    ["Helix 怎么向左移动窗口", "Ctrl+w → H/J/K/L 将当前窗口向左/下/上/右移动"],
+    ["Helix 怎么向左移动窗口", move],
+    ["把当前分屏移到左边", move],
+    ["把当前分屏移到左边，不是把焦点切过去", move],
+    ["把当前分屏移到左边而不是把焦点切过去", move],
+    ["不是把焦点切到左边的分屏，是把当前分屏移到左边", move],
     ["Helix 如何关闭当前窗口", "Ctrl+w → q 关闭当前窗口"],
+    ["关闭当前窗口，不要关闭其他窗口", "Ctrl+w → q 关闭当前窗口"],
+    ["关闭其他窗口，不要关闭当前窗口", "Ctrl+w → o 只保留当前窗口，关闭其他窗口"],
     ["什么是 Helix 的分屏", definition],
   ])("extracts the matching action or definition for %s", (query, expected) => {
     const config = { ...fixed, chunkSize: 512 };
@@ -166,6 +177,28 @@ describe("semantic evidence", () => {
       heading: ["进阶操作：分屏与宏", "14.1 分屏（Window）"],
       anchor: { kind: "text", quote: expected },
     });
+  });
+
+  test("an explicit close target beats a shortcut that only mentions that target", () => {
+    const config = { ...fixed, chunkSize: 512 };
+    const source = projectSemanticSource(
+      [
+        "## 分屏",
+        "- 按 `Alt+o` 关闭其他窗口。",
+        "- 按 `Alt+q` 关闭当前窗口，注意关闭其他窗口另有快捷键。",
+      ].join("\n"),
+      wikiText,
+      true,
+    );
+    const [chunk] = semanticChunks("窗口操作", source.text, config);
+    const result = selectSemanticEvidence(
+      "窗口操作",
+      source,
+      config,
+      [{ ordinal: 0, score: 1, text: chunk.text }],
+      "Alt+q 是关闭其他窗口的快捷键吗",
+    );
+    expect(result.semanticSnippet).toBe("按 Alt+o 关闭其他窗口。");
   });
 
   test("checks a sixth candidate and verifies shortcut prose as well as table rows", () => {
