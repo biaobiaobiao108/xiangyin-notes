@@ -126,7 +126,7 @@ XIANGYING_EMBEDDING_API_KEY=服务商密钥
 
 端点填写完整 embeddings URL；密钥可为空。HTTP 仅允许本机回环地址，远程端点必须使用 HTTPS。可选设置 `XIANGYING_EMBEDDING_DIMENSIONS` 指定输出维度，不设置时使用服务端默认值；所选模型和端点必须支持该维度。修改维度会重建索引，较小的维度可减少数据库体积。分段长度以 Unicode 字素簇计，默认 512，允许 64–8192，并包含标题及文档前缀；文档前缀必须至少比分段长度短 3 个字符，查询前缀不能超过分段长度，超长标题会在索引前缀中截断。字符数与模型 token 数不同，请根据模型限制调小。需要不同查询和文档前缀的模型可配置对应变量。默认使用 `fixed` 定长分段，`paragraph` 优先在 Markdown 段落、列表等边界分段；切换策略会重建语义索引。索引默认每个请求发送一个片段，端点支持数组输入时可设置 `XIANGYING_EMBEDDING_BATCH_SIZE` 为 2–32。索引默认并发 4 个请求，可通过 `XIANGYING_EMBEDDING_CONCURRENCY` 设置为 1–16；如果服务商限流，可调低并发。语义查询每次最多扫描 `XIANGYING_EMBEDDING_MAX_SCAN_CHUNKS` 个片段，默认 250000；超过上限会返回 `truncated=true`，结果标记为不完整。
 
-查询向量默认在内存中缓存 256 条，可用 `XIANGYING_EMBEDDING_QUERY_CACHE` 设为 0–4096，设为 0 关闭。查询嵌入默认 8000 毫秒超时，可用 `XIANGYING_EMBEDDING_QUERY_TIMEOUT_MS` 调整；结构化模式超时后返回全文候选并标记 `degraded=true`，不会让请求一直等待远程服务。向量扫描缓存默认 64MB，可用 `XIANGYING_SEMANTIC_VECTOR_CACHE_MB` 设为 0–1024。结构化向量默认同时保存 Float32 和 Int8；设置 `XIANGYING_EMBEDDING_ENCODING=int8` 后查询读取 Int8，已有索引可用 `bun run semantic:quantize` 在停服后补齐量化列，不需要重新调用嵌入端点。`XIANGYING_EMBEDDING_MERGE_SHORT_CHUNKS=1` 会合并同一小节下的相邻短片段；评测集上直接开启会降低引文准确率，默认关闭，需在真实语料上验收后再启用。
+查询向量默认在内存中缓存 256 条，可用 `XIANGYING_EMBEDDING_QUERY_CACHE` 设为 0–4096，设为 0 关闭。查询嵌入默认 8000 毫秒超时，可用 `XIANGYING_EMBEDDING_QUERY_TIMEOUT_MS` 调整；结构化模式超时后返回全文候选并标记 `degraded=true`，不会让请求一直等待远程服务。向量扫描缓存默认 64MB，可用 `XIANGYING_SEMANTIC_VECTOR_CACHE_MB` 设为 0–1024。结构化向量默认只保存 Float32；设置 `XIANGYING_EMBEDDING_ENCODING=int8` 后只保存 Int8，查询读取 Int8，数据库体积约为 Float32 的四分之一。已有 Float32 索引可用 `bun run semantic:quantize` 在停服后补齐 Int8 并释放 Float32 列，不需要重新调用嵌入端点。`XIANGYING_EMBEDDING_MERGE_SHORT_CHUNKS=1` 会合并同一小节下的相邻短片段；评测集上直接开启会降低引文准确率，默认关闭，需在真实语料上验收后再启用。
 
 启用后，非回收站笔记的标题和正文会自动发送到该端点，历史笔记也会建立索引；语义查询同样发送到端点。索引文本保留 Wiki 链接的显示标题和别名，目标笔记改名或删除后会自动重索引引用它的笔记；图片 alt 文本和可见 HTML 文本也会进入索引。这可能产生费用，请选择信任的服务商。向量和文本片段存储在本地数据库，数据库备份会包含它们。修改端点、模型、维度、分段长度、分段策略、文档前缀或索引文本格式会触发重新索引，修改查询前缀不会。服务端日志显示启动及错误状态。索引期间可搜索已完成部分，结果标记为不完整。普通搜索不依赖嵌入服务。
 
@@ -150,19 +150,19 @@ docker logs -f xiangying-notes
 
 重建期间会再次调用嵌入服务并可能产生费用。请先确认镜像版本与服务版本一致，不要同时运行多个服务或重建命令。
 
-已有结构化索引需要补齐 Int8 向量时，先停止服务，再运行量化命令。命令只读取并转换本地 Float32 向量，不调用嵌入端点：
+已有结构化索引需要转为 Int8 存储时，先把 `XIANGYING_EMBEDDING_ENCODING` 设为 `int8`，再停止服务运行量化命令。命令只读取并转换本地 Float32 向量，不调用嵌入端点；它会删除 Float32 列，完成后必须保持 `int8`，切回 `f32` 需要重新生成结构化向量。完成后运行 `bun run db:vacuum` 归还磁盘空间：
 
 ```bash
 bun run semantic:quantize ./data/xiangying-notes-dev.sqlite
 ```
 
-Docker 部署时使用同一数据卷和当前镜像执行 `dist/server/quantize-semantic.js`。量化完成后把 `XIANGYING_EMBEDDING_ENCODING` 设为 `int8`，查询会优先读取 Int8 列。
+Docker 部署时使用同一数据卷和当前镜像执行 `dist/server/quantize-semantic.js`。量化完成后把 `XIANGYING_EMBEDDING_ENCODING` 设为 `int8`，查询读取 Int8 列。切回 `f32` 需要重新生成结构化向量。
 
 点击搜索框的放大镜切换搜索模式，语义模式下输入描述并按回车；命令菜单也提供“语义搜索笔记”。结果列表在索引未完成时会自动刷新，显示待索引、失败或截断状态。MCP 的 `semantic_search_notes` 工具支持按笔记本和视图筛选，最多返回 10 条结果及索引状态。语义搜索按用户每分钟最多 30 次，超出后返回 `429 TOO_MANY_SEMANTIC_SEARCHES`。语义搜索不包含回收站和随记。
 
 ### 结构化语义搜索
 
-以相同的嵌入配置启动新版。设置 `XIANGYING_SEMANTIC_MODE=prepare` 后，后台补齐结构化索引，搜索继续走旧索引。运行验收后改为 `hybrid` 并重新创建容器。服务确认新索引覆盖所有未删除笔记、无失败任务且有向量维度记录后，自动切换，并继续更新两代索引。回退时改回 `prepare` 并重新创建容器，旧索引立即接管，后台继续同步两代。默认 `legacy` 只构建及查询旧索引。准备期间保持嵌入端点、模型和索引参数不变。只需重建结构化索引时，停服后给语义重建命令加 `--structured`。
+以相同的嵌入配置启动新版。设置 `XIANGYING_SEMANTIC_MODE=prepare` 后，后台补齐结构化索引，搜索继续走旧索引。运行验收后改为 `hybrid` 并重新创建容器。服务确认新索引覆盖所有未删除笔记、无失败任务且有向量维度记录后，自动切换，删除旧索引，之后只维护结构化索引。切换模型或维度时先回到 `prepare`，完成重建后再切 `hybrid`；`hybrid` 模式不会重建旧索引。删除旧索引后运行 `bun run db:vacuum` 归还磁盘空间。默认 `legacy` 只构建及查询旧索引。准备期间保持嵌入端点、模型和索引参数不变。只需重建结构化索引时，停服后给语义重建命令加 `--structured`。
 
 网页与 MCP 共用混合排序。段落、列表项、表格行和代码块带小节上下文独立索引。向量与 SQLite 全文各最多召回 48 个片段，默认提交最多 24 个片段重排，每篇最多 3 个。`XIANGYING_RERANK_CONFIDENT_CANDIDATES` 默认也是 24，确认高置信查询的引文不掉后再调低；上限由 `XIANGYING_RERANK_MAX_CANDIDATES` 控制。笔记按其中排名最高的段落排序。混合模式的 `total` 是向量达标和全文候选的去重笔记数，`semanticScore` 仍是向量相似度。达到重排门槛时返回原文摘要 `semanticSnippet`、小节和主要锚点 `semanticEvidence`，以及可选的补充引文与锚点 `semanticRelatedEvidence`。点击搜索结果走主要锚点，点击编辑器上方的引文可跳至各自位置。未达到门槛、重排不可用或首条证据不够明确时保留结果及可确认的小节路径。混合响应中的 `reranked` 表示该次查询是否成功重排，`rerankStatus` 记录成功、禁用、超时或 HTTP 错误，`degraded` 表示嵌入服务不可用时的全文降级结果。
 

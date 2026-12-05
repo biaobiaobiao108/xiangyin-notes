@@ -93,6 +93,20 @@ type Config = {
   storage: Storage;
 };
 
+type StoredVector =
+  { kind: "f32"; data: Uint8Array } | { kind: "int8"; data: Uint8Array; invNorm: number };
+
+type SavedVectorRow = {
+  text: string;
+  embedding: Uint8Array;
+  embedding_q8: Uint8Array | null;
+  embedding_inv_norm: number | null;
+};
+
+function storedVectorSize(vector: StoredVector) {
+  return vector.kind === "int8" ? vector.data.byteLength * 4 : vector.data.byteLength;
+}
+
 export function semanticConfig(env: Environment): Config | null {
   const url = env.XIANGYING_EMBEDDING_URL?.trim() ?? "";
   const model = env.XIANGYING_EMBEDDING_MODEL?.trim() ?? "";
@@ -225,6 +239,45 @@ export function clearStructuredSemanticIndex(database: SqliteDatabase) {
     })
     .immediate();
   clearSemanticCaches();
+}
+
+function clearLegacySemanticIndex(database: SqliteDatabase) {
+  const cleared = database
+    .transaction(() => {
+      const hasRows = Boolean(
+        database.query("SELECT 1 FROM semantic_note_chunks LIMIT 1").get() ||
+        database.query("SELECT 1 FROM semantic_note_index LIMIT 1").get() ||
+        database.query("SELECT 1 FROM semantic_pending_chunks LIMIT 1").get() ||
+        database.query("SELECT 1 FROM semantic_index_jobs LIMIT 1").get() ||
+        database
+          .query("SELECT 1 FROM app_metadata WHERE key IN (?, ?, ?) LIMIT 1")
+          .get(
+            SEMANTIC_INDEX_CONFIG_KEY,
+            SEMANTIC_INDEX_VECTOR_SIZE_KEY,
+            SEMANTIC_INDEX_VECTOR_SIZE_CANDIDATE_KEY,
+          ),
+      );
+      if (!hasRows) return false;
+      database.exec(`
+        DELETE FROM semantic_note_chunks;
+        DELETE FROM semantic_note_index;
+        DELETE FROM semantic_pending_chunks;
+        DELETE FROM semantic_index_jobs;
+      `);
+      database
+        .query("DELETE FROM app_metadata WHERE key IN (?, ?, ?)")
+        .run(
+          SEMANTIC_INDEX_CONFIG_KEY,
+          SEMANTIC_INDEX_VECTOR_SIZE_KEY,
+          SEMANTIC_INDEX_VECTOR_SIZE_CANDIDATE_KEY,
+        );
+      return true;
+    })
+    .immediate();
+  if (cleared) {
+    clearSemanticCaches();
+    console.info("[semantic] 已删除旧索引，后续只维护结构化索引");
+  }
 }
 
 function useStructured(config: Config) {
@@ -517,6 +570,7 @@ function acceptVectorSize(
   beforeRequest: number | undefined,
   size: number,
   storage: Storage,
+  quantized = false,
 ) {
   if (!Number.isSafeInteger(size) || size <= 0) return false;
   const current = indexedVectorSize(database, storage);
@@ -539,15 +593,18 @@ function acceptVectorSize(
   let removed: Array<{ note_id: string }> = [];
   database
     .transaction(() => {
+      const invalidChunk = quantized
+        ? "(embedding_q8 IS NULL OR length(embedding_q8) * 4 != ?) AND length(embedding) != ?"
+        : "length(embedding) != ?";
       removed = database
-        .query<{ note_id: string }, [string, number]>(
+        .query<{ note_id: string }, Array<string | number>>(
           `DELETE FROM ${storage.index}
            WHERE config_hash = ? AND note_id IN (
-             SELECT note_id FROM ${storage.chunks} WHERE length(embedding) != ?
+             SELECT note_id FROM ${storage.chunks} WHERE ${invalidChunk}
            )
            RETURNING note_id`,
         )
-        .all(configHash, size);
+        .all(configHash, ...(quantized ? [size, size] : [size]));
       const requeue = database.query(`
         INSERT INTO ${storage.jobs} (note_id)
         SELECT id FROM notes WHERE id = ? AND deleted_at IS NULL
@@ -707,18 +764,56 @@ export async function indexOneSemanticNote(
     for (const pendingPart of pendingParts) {
       if (!currentParts.has(pendingPart.text)) removePending.run(note.id, pendingPart.text);
     }
-    const saved = database
-      .query<{ text: string; embedding: Uint8Array }, [string, string]>(
-        `SELECT c.text, c.embedding FROM ${storage.chunks} c JOIN ${storage.index} i ON i.note_id = c.note_id WHERE c.note_id = ? AND i.config_hash = ?
-       UNION ALL SELECT text, embedding FROM ${storage.pending} WHERE note_id = ?1 AND config_hash = ?2`,
-      )
-      .all(note.id, config.hash);
-    const cachedSize = indexedVectorSize(database, storage) ?? saved[0]?.embedding.byteLength;
-    const cache = new Map(
+    const saved: SavedVectorRow[] = structured
+      ? database
+          .query<SavedVectorRow, [string, string]>(
+            `SELECT c.text, c.embedding, c.embedding_q8, c.embedding_inv_norm
+             FROM ${storage.chunks} c
+             JOIN ${storage.index} i ON i.note_id = c.note_id
+             WHERE c.note_id = ? AND i.config_hash = ?
+             UNION ALL
+             SELECT text, embedding, NULL, NULL FROM ${storage.pending}
+             WHERE note_id = ?1 AND config_hash = ?2`,
+          )
+          .all(note.id, config.hash)
+      : database
+          .query<SavedVectorRow, [string, string]>(
+            `SELECT c.text, c.embedding, NULL AS embedding_q8, NULL AS embedding_inv_norm
+             FROM ${storage.chunks} c
+             JOIN ${storage.index} i ON i.note_id = c.note_id
+             WHERE c.note_id = ? AND i.config_hash = ?
+             UNION ALL
+             SELECT text, embedding, NULL, NULL FROM ${storage.pending}
+             WHERE note_id = ?1 AND config_hash = ?2`,
+          )
+          .all(note.id, config.hash);
+    const cachedSize =
+      indexedVectorSize(database, storage) ??
       saved
-        .filter((row) => row.embedding.byteLength === cachedSize)
-        .map((row) => [row.text, row.embedding]),
-    );
+        .map((row) =>
+          row.embedding_q8 ? row.embedding_q8.byteLength * 4 : row.embedding.byteLength,
+        )
+        .find((value) => value > 0);
+    const cache = new Map<string, StoredVector>();
+    if (cachedSize !== undefined) {
+      for (const row of saved) {
+        if (
+          structured &&
+          config.encoding === "int8" &&
+          row.embedding_q8 &&
+          row.embedding_inv_norm !== null &&
+          row.embedding_q8.byteLength * 4 === cachedSize
+        ) {
+          cache.set(row.text, {
+            kind: "int8",
+            data: row.embedding_q8,
+            invNorm: row.embedding_inv_norm,
+          });
+        } else if (row.embedding.byteLength === cachedSize) {
+          cache.set(row.text, { kind: "f32", data: row.embedding });
+        }
+      }
+    }
     const missing = [...new Set(parts.filter((part) => !cache.has(part)))];
     const saveParts = database.transaction((batch: string[], vectors: Float32Array[]) => {
       const save = database.query(`
@@ -728,7 +823,7 @@ export async function indexOneSemanticNote(
       for (const [index, part] of batch.entries()) {
         const bytes = new Uint8Array(vectors[index].buffer);
         save.run(note.id, config.hash, part, bytes, note.id);
-        cache.set(part, bytes);
+        cache.set(part, { kind: "f32", data: bytes });
       }
     });
     let next = 0;
@@ -741,7 +836,16 @@ export async function indexOneSemanticNote(
         const vectors = await embedParts(batch.length === 1 ? batch[0] : batch);
         const size = vectors[0].byteLength;
         if (vectors.some((vector) => vector.byteLength !== size)) throw new Error("向量维度不一致");
-        if (!acceptVectorSize(database, config.hash, beforeRequest, size, storage)) {
+        if (
+          !acceptVectorSize(
+            database,
+            config.hash,
+            beforeRequest,
+            size,
+            storage,
+            structured && config.encoding === "int8",
+          )
+        ) {
           retry = true;
           return;
         }
@@ -758,12 +862,23 @@ export async function indexOneSemanticNote(
     if (failed?.status === "rejected") throw failed.reason;
     const size = indexedVectorSize(database, storage) ?? cachedSize;
     if (retry) return true;
-    const vectors: Uint8Array[] = [];
+    const vectors: StoredVector[] = [];
     for (const part of parts) {
       const vector = cache.get(part);
-      if (!vector || vector.byteLength !== size) return true;
+      if (!vector || storedVectorSize(vector) !== size) return true;
       vectors.push(vector);
     }
+    const prepared = vectors.map((vector) => {
+      if (!structured || config.encoding === "f32")
+        return vector.kind === "f32" ? { embedding: vector.data, q8: null, invNorm: null } : null;
+      const quantized = vector.kind === "int8" ? vector : quantizeVector(toFloat32(vector.data));
+      return {
+        embedding: new Uint8Array(0),
+        q8: quantized.data,
+        invNorm: quantized.invNorm,
+      };
+    });
+    if (prepared.some((vector) => !vector)) return true;
     const lexicalTerms = structured
       ? chunks.map(({ text }) => passageTerms(text.slice(config.documentPrefix.length)).join(" "))
       : [];
@@ -785,14 +900,14 @@ export async function indexOneSemanticNote(
               start_offset, end_offset, heading, terms)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
           chunks.forEach((chunk, index) => {
-            const quantized = quantizeVector(toFloat32(vectors[index]!));
+            const vector = prepared[index]!;
             insert.run(
               note.id,
               index,
               chunk.text,
-              vectors[index]!,
-              quantized.data,
-              quantized.invNorm,
+              vector.embedding,
+              vector.q8,
+              vector.invNorm,
               chunk.start,
               chunk.end,
               JSON.stringify(chunk.heading),
@@ -803,7 +918,9 @@ export async function indexOneSemanticNote(
           const insert = database.query(
             `INSERT INTO ${storage.chunks} (note_id, ordinal, text, embedding) VALUES (?, ?, ?, ?)`,
           );
-          parts.forEach((part, index) => insert.run(note.id, index, part, vectors[index]!));
+          parts.forEach((part, index) =>
+            insert.run(note.id, index, part, prepared[index]!.embedding),
+          );
         }
         database.query(`DELETE FROM ${storage.pending} WHERE note_id = ?`).run(note.id);
         database.query(`DELETE FROM ${storage.jobs} WHERE note_id = ?`).run(note.id);
@@ -831,6 +948,8 @@ export function startSemanticIndexer(database: SqliteDatabase, env: Environment)
     return async () => {};
   }
   const legacy = config;
+  const structured = structuredSemanticConfig(legacy);
+  const mode = env.XIANGYING_SEMANTIC_MODE?.trim();
   const shutdown = new AbortController();
   const { signal } = shutdown;
   const timers = new Set<ReturnType<typeof setTimeout>>();
@@ -898,8 +1017,10 @@ export function startSemanticIndexer(database: SqliteDatabase, env: Environment)
             );
             reportedIdle = true;
           }
-          if (activate && inFlight.size === 0 && activateStructuredIndex(database, activeConfig))
+          if (activate && inFlight.size === 0 && activateStructuredIndex(database, activeConfig)) {
             console.info("[semantic] 结构化索引已启用");
+            if (mode === "hybrid") clearLegacySemanticIndex(database);
+          }
           schedule(hasWork ? 0 : 5000);
         } catch (error) {
           if (signal.aborted) return;
@@ -954,10 +1075,15 @@ export function startSemanticIndexer(database: SqliteDatabase, env: Environment)
     );
     for (let i = 0; i < workers; i++) run();
   };
-  const mode = env.XIANGYING_SEMANTIC_MODE?.trim();
-  start(legacy, false, legacy.concurrency);
-  if (mode === "prepare" || mode === "hybrid")
-    start(structuredSemanticConfig(legacy), mode === "hybrid", 1);
+  if (mode === "prepare") {
+    start(legacy, false, legacy.concurrency);
+    start(structured, true, 1);
+  } else if (mode === "hybrid") {
+    start(structured, true, 1);
+    if (activeStructuredHash(database) === structured.hash) clearLegacySemanticIndex(database);
+  } else {
+    start(legacy, false, legacy.concurrency);
+  }
   return async () => {
     shutdown.abort();
     for (const timer of timers) clearTimeout(timer);
@@ -982,6 +1108,20 @@ export async function semanticSearch(
   if (env.XIANGYING_SEMANTIC_MODE?.trim() === "hybrid") {
     const structured = structuredSemanticConfig(config);
     if (activeStructuredHash(database) === structured.hash) config = structured;
+  }
+  if (useStructured(config) && config.encoding === "f32") {
+    const quantizedOnly = database
+      .query<{ present: number }, []>(
+        "SELECT EXISTS(SELECT 1 FROM semantic_structured_chunks WHERE length(embedding) = 0 AND embedding_q8 IS NOT NULL) AS present",
+      )
+      .get()?.present;
+    if (quantizedOnly)
+      return {
+        error: {
+          code: "SEMANTIC_INDEX_INVALID",
+          message: "语义索引仅含 Int8 向量，请使用 int8 编码或重建索引",
+        },
+      };
   }
   const { storage } = config;
   const query = input.query.trim();
@@ -1052,7 +1192,14 @@ export async function semanticSearch(
   const queued = queuedConfiguration(database, storage);
   if (queued === undefined) prepareSemanticJobs(database, config.hash, storage);
   if (queued === undefined || queued === config.hash) {
-    acceptVectorSize(database, config.hash, beforeRequest, vector.byteLength, storage);
+    acceptVectorSize(
+      database,
+      config.hash,
+      beforeRequest,
+      vector.byteLength,
+      storage,
+      structured && config.encoding === "int8",
+    );
   }
   const scanStartedAt = performance.now();
   const scope = input.notebookId ? " AND n.notebook_id = ?" : "";

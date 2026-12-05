@@ -9,6 +9,7 @@ import {
   indexOneSemanticNote,
   semanticConfig,
   semanticSearch,
+  startSemanticIndexer,
   structuredSemanticConfig,
 } from "../server/semantic-search";
 import { clearSemanticCaches } from "../server/semantic-cache";
@@ -44,10 +45,11 @@ test("int8 search reads quantized structured vectors and caches the query", asyn
     while (await indexOneSemanticNote(database, structured)) {}
     expect(activateStructuredIndex(database, structured)).toBe(true);
     const stored = database
-      .query<{ q8: number; inv: number | null }, []>(
-        "SELECT length(embedding_q8) AS q8, embedding_inv_norm AS inv FROM semantic_structured_chunks",
+      .query<{ f32: number; q8: number; inv: number | null }, []>(
+        "SELECT length(embedding) AS f32, length(embedding_q8) AS q8, embedding_inv_norm AS inv FROM semantic_structured_chunks",
       )
       .get();
+    expect(stored?.f32).toBe(0);
     expect(stored?.q8).toBe(2);
     expect(stored?.inv).toBeGreaterThan(0);
 
@@ -59,6 +61,16 @@ test("int8 search reads quantized structured vectors and caches the query", asyn
     const second = await semanticSearch(database, env, "u", { query: "苹果" });
     expect(second.notes?.[0]?.id).toBe(note);
     expect(requests.length).toBe(1);
+
+    const wrongEncoding = await semanticSearch(
+      database,
+      { ...env, XIANGYING_EMBEDDING_ENCODING: "f32" },
+      "u",
+      { query: "苹果" },
+    );
+    expect(wrongEncoding).toMatchObject({
+      error: { code: "SEMANTIC_INDEX_INVALID" },
+    });
 
     clearSemanticCaches();
     failed = true;
@@ -112,11 +124,69 @@ test("quantize command backfills existing structured vectors", async () => {
           )
           .get()?.count,
       ).toBe(0);
+      expect(
+        reopened
+          .query<{ bytes: number }, []>(
+            "SELECT coalesce(sum(length(embedding)), 0) AS bytes FROM semantic_structured_chunks",
+          )
+          .get()?.bytes,
+      ).toBe(0);
     } finally {
       reopened.close();
     }
   } finally {
     await provider.stop(true);
     await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("hybrid indexing deletes the unused legacy index", async () => {
+  clearSemanticCaches();
+  const provider = Bun.serve({
+    port: 0,
+    async fetch() {
+      return Response.json({ data: [{ index: 0, embedding: [1, 0] }] });
+    },
+  });
+  const database = await openDatabase(":memory:");
+  try {
+    database.exec(`INSERT INTO users (id, username, password_hash, password_salt, created_at) VALUES ('u', 'u', 'h', 's', 1);
+      INSERT INTO notebooks (id, user_id, name, created_at, updated_at) VALUES ('b', 'u', 'B', 1, 1);`);
+    createNote(database, "u", "b", "苹果", "苹果 香蕉");
+    const env = {
+      XIANGYING_EMBEDDING_URL: String(provider.url),
+      XIANGYING_EMBEDDING_MODEL: "m",
+      XIANGYING_EMBEDDING_ENCODING: "int8",
+      XIANGYING_SEMANTIC_MODE: "hybrid",
+    };
+    const legacy = semanticConfig(env)!;
+    const structured = structuredSemanticConfig(legacy);
+    while (await indexOneSemanticNote(database, legacy)) {}
+    while (await indexOneSemanticNote(database, structured)) {}
+    expect(activateStructuredIndex(database, structured)).toBe(true);
+    expect(
+      database
+        .query<{ count: number }, []>("SELECT count(*) AS count FROM semantic_note_chunks")
+        .get()?.count,
+    ).toBeGreaterThan(0);
+
+    const stop = startSemanticIndexer(database, env);
+    expect(
+      database
+        .query<{ count: number }, []>("SELECT count(*) AS count FROM semantic_note_chunks")
+        .get()?.count,
+    ).toBe(0);
+    expect(
+      database
+        .query<{ count: number }, []>(
+          "SELECT count(*) AS count FROM app_metadata WHERE key = 'semantic-index-config'",
+        )
+        .get()?.count,
+    ).toBe(0);
+    await stop();
+  } finally {
+    database.close();
+    await provider.stop(true);
+    clearSemanticCaches();
   }
 });
