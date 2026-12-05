@@ -8,6 +8,7 @@ import {
   indexOneSemanticNote,
   semanticConfig,
   semanticSearch,
+  semanticIndexProgress,
   structuredSemanticConfig,
 } from "../server/semantic-search";
 import { normalizeSemanticText } from "../shared/semantic-text";
@@ -55,7 +56,9 @@ async function evaluate(
     const result = await semanticSearch(database, env, "eval", { query: entry.query });
     latencies.push(performance.now() - start);
     if (!result.notes || result.incomplete)
-      throw new Error(`第 ${index + 1} 个查询失败或结果不完整`);
+      throw new Error(
+        `第 ${index + 1} 个查询失败或结果不完整（pending=${result.pending}，failed=${result.failed}，truncated=${result.truncated}，degraded=${result.degraded ?? false}）`,
+      );
     if ("reranked" in result && result.reranked) reranked++;
     if (!entry.id || !entry.quote) {
       negative++;
@@ -150,7 +153,34 @@ try {
   if (invalidQuotes.length) throw new Error(`标注引文不在原文中：\n${invalidQuotes.join("\n")}`);
   const indexGeneration = async (generation: typeof config, table: string) => {
     const start = performance.now();
-    while (await indexOneSemanticNote(database, generation)) {}
+    const deadline = Date.now() + 600_000;
+    while (Date.now() < deadline) {
+      try {
+        await indexOneSemanticNote(database, generation);
+      } catch (error) {
+        if (Date.now() >= deadline) throw error;
+        await Bun.sleep(1000);
+        continue;
+      }
+      const progress = semanticIndexProgress(database, generation.hash, generation.storage);
+      const jobs =
+        database
+          .query<{ count: number }, []>(`SELECT count(*) AS count FROM ${generation.storage.jobs}`)
+          .get()?.count ?? 0;
+      if (progress.pending === 0 && progress.failed === 0 && jobs === 0) break;
+      if (progress.failed > 0)
+        throw new Error(`索引失败：${progress.failed} 篇，${progress.total} 篇总计`);
+      await Bun.sleep(500);
+    }
+    const finalProgress = semanticIndexProgress(database, generation.hash, generation.storage);
+    const finalJobs =
+      database
+        .query<{ count: number }, []>(`SELECT count(*) AS count FROM ${generation.storage.jobs}`)
+        .get()?.count ?? 0;
+    if (finalProgress.ready !== finalProgress.total || finalJobs !== 0)
+      throw new Error(
+        `索引未完成：${finalProgress.ready}/${finalProgress.total} 篇，${finalProgress.pending} 篇待处理，${finalProgress.failed} 篇失败，${finalJobs} 个任务`,
+      );
     const row = database
       .query<{ passages: number; vectorBytes: number }, []>(
         `SELECT count(*) AS passages, coalesce(sum(length(embedding)), 0) AS vectorBytes FROM ${table}`,

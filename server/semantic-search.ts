@@ -20,6 +20,15 @@ import {
   selectSemanticEvidence,
 } from "./semantic-evidence";
 import { fusePassages, passageTerms, removeQueryEcho, rerankPassages } from "./semantic-hybrid";
+import {
+  cachedQueryVector,
+  cachedVectorRows,
+  clearSemanticCaches,
+  clearVectorRowsForNote,
+  storeVectorRows,
+  type CachedVectorRow,
+} from "./semantic-cache";
+import { dotFloat32, dotInt8, quantizeVector, toFloat32 } from "./semantic-vector";
 import type { NoteSummary } from "../shared/types";
 import { normalizeNoteId } from "../shared/note-id";
 
@@ -76,6 +85,11 @@ type Config = {
   hash: string;
   concurrency: number;
   maxScanChunks: number;
+  mergeShortChunks: boolean;
+  encoding: "f32" | "int8";
+  queryCacheSize: number;
+  queryTimeoutMs: number;
+  vectorCacheBytes: number;
   storage: Storage;
 };
 
@@ -128,6 +142,20 @@ export function semanticConfig(env: Environment): Config | null {
   );
   if (!Number.isInteger(maxScanChunks) || maxScanChunks < 1_000 || maxScanChunks > 5_000_000)
     throw new Error("语义搜索扫描片段上限必须为 1000 到 5000000 的整数");
+  const mergeShortChunks = env.XIANGYING_EMBEDDING_MERGE_SHORT_CHUNKS?.trim() || "0";
+  if (mergeShortChunks !== "0" && mergeShortChunks !== "1")
+    throw new Error("结构化短片段合并必须为 0 或 1");
+  const encoding = env.XIANGYING_EMBEDDING_ENCODING?.trim() || "f32";
+  if (encoding !== "f32" && encoding !== "int8") throw new Error("语义向量编码必须为 f32 或 int8");
+  const queryCacheSize = Number(env.XIANGYING_EMBEDDING_QUERY_CACHE ?? "256");
+  if (!Number.isInteger(queryCacheSize) || queryCacheSize < 0 || queryCacheSize > 4096)
+    throw new Error("查询向量缓存条目必须为 0 到 4096 的整数");
+  const queryTimeoutMs = Number(env.XIANGYING_EMBEDDING_QUERY_TIMEOUT_MS ?? "8000");
+  if (!Number.isInteger(queryTimeoutMs) || queryTimeoutMs < 100 || queryTimeoutMs > 30_000)
+    throw new Error("查询嵌入超时必须为 100 到 30000 毫秒");
+  const vectorCacheMb = Number(env.XIANGYING_SEMANTIC_VECTOR_CACHE_MB ?? "64");
+  if (!Number.isInteger(vectorCacheMb) || vectorCacheMb < 0 || vectorCacheMb > 1024)
+    throw new Error("语义向量缓存必须为 0 到 1024 MB");
   const rawMinScore = env.XIANGYING_EMBEDDING_MIN_SCORE?.trim();
   const minScore = rawMinScore ? Number(rawMinScore) : 0.5;
   if (!Number.isFinite(minScore) || minScore < -1 || minScore > 1)
@@ -136,6 +164,7 @@ export function semanticConfig(env: Environment): Config | null {
   const identity = [url, model, chunkSize, documentPrefix, "", 1, SEMANTIC_INDEX_FORMAT_VERSION];
   if (dimensions !== undefined) identity.push(dimensions);
   if (chunkStrategy === "paragraph") identity.push("paragraph-v1");
+  if (mergeShortChunks === "1") identity.push("merge-short-v1");
   const hash = new Bun.CryptoHasher("sha256").update(JSON.stringify(identity)).digest("hex");
   return {
     url,
@@ -151,6 +180,11 @@ export function semanticConfig(env: Environment): Config | null {
     hash,
     concurrency,
     maxScanChunks,
+    mergeShortChunks: mergeShortChunks === "1",
+    encoding,
+    queryCacheSize,
+    queryTimeoutMs,
+    vectorCacheBytes: vectorCacheMb * 1024 * 1024,
     storage: LEGACY_STORAGE,
   };
 }
@@ -190,6 +224,7 @@ export function clearStructuredSemanticIndex(database: SqliteDatabase) {
         );
     })
     .immediate();
+  clearSemanticCaches();
 }
 
 function useStructured(config: Config) {
@@ -262,7 +297,12 @@ class EmbeddingHttpError extends Error {
   }
 }
 
-async function embed(config: Config, input: string | string[], signal?: AbortSignal) {
+async function embed(
+  config: Config,
+  input: string | string[],
+  signal?: AbortSignal,
+  timeoutMs = 30_000,
+) {
   const headers = new Headers({ "Content-Type": "application/json" });
   if (config.key) headers.set("Authorization", `Bearer ${config.key}`);
   let response: Response;
@@ -276,8 +316,8 @@ async function embed(config: Config, input: string | string[], signal?: AbortSig
         ...(config.dimensions !== undefined ? { dimensions: config.dimensions } : {}),
       }),
       signal: signal
-        ? AbortSignal.any([signal, AbortSignal.timeout(30_000)])
-        : AbortSignal.timeout(30_000),
+        ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
+        : AbortSignal.timeout(timeoutMs),
     });
   } catch {
     throw new Error("网络错误或请求超时");
@@ -318,17 +358,88 @@ function normalizedVector(values: number[], dimensions?: number) {
   return vector;
 }
 
-function cosineSimilarity(query: Float32Array, candidate: Float32Array, queryNorm: number) {
-  let dot = 0;
-  let candidateNorm = 0;
-  for (let i = 0; i < query.length; i++) {
-    const value = candidate[i];
-    dot += query[i] * value;
-    candidateNorm += value * value;
+function vectorScore(query: Float32Array, row: CachedVectorRow, queryInvNorm: number) {
+  const score =
+    (row.values instanceof Int8Array ? dotInt8(query, row.values) : dotFloat32(query, row.values)) *
+    queryInvNorm *
+    (row.invNorm ?? 1);
+  return Math.abs(score) >= 1 - 4 * Number.EPSILON ? Math.sign(score) : score;
+}
+
+function float32InvNorm(values: Float32Array) {
+  let norm = 0;
+  for (const value of values) norm += value * value;
+  return 1 / Math.sqrt(norm);
+}
+
+function readNoteVectors(
+  database: SqliteDatabase,
+  config: Config,
+  noteId: string,
+  revision: number,
+  dimensions: number,
+): CachedVectorRow[] {
+  const key = `${config.hash}:${config.encoding}:${noteId}:${revision}:${dimensions}`;
+  const cached = cachedVectorRows(key, config.vectorCacheBytes);
+  if (cached) return cached;
+  const { storage } = config;
+  if (!useStructured(config)) {
+    const rows = database
+      .query<{ ordinal: number; embedding: Uint8Array }, [string, number, string]>(
+        `SELECT c.ordinal, c.embedding FROM ${storage.chunks} c
+         JOIN ${storage.index} i ON i.note_id = c.note_id
+         WHERE c.note_id = ? AND i.version = ? AND i.config_hash = ?
+         ORDER BY c.ordinal`,
+      )
+      .all(noteId, revision, config.hash);
+    const result: CachedVectorRow[] = [];
+    for (const { ordinal, embedding } of rows) {
+      if (embedding.byteLength !== dimensions * Float32Array.BYTES_PER_ELEMENT) continue;
+      const values = new Float32Array(toFloat32(embedding));
+      result.push({ ordinal, values, invNorm: float32InvNorm(values) });
+    }
+    storeVectorRows(key, result, config.vectorCacheBytes);
+    return result;
   }
-  const score = dot / Math.sqrt(queryNorm * candidateNorm);
-  if (Math.abs(score) >= 1 - 4 * Number.EPSILON) return Math.sign(score);
-  return score;
+  const rows = database
+    .query<
+      {
+        ordinal: number;
+        embedding: Uint8Array;
+        embedding_q8: Uint8Array | null;
+        embedding_inv_norm: number | null;
+      },
+      [string, number, string]
+    >(
+      `SELECT c.ordinal, c.embedding, c.embedding_q8, c.embedding_inv_norm
+       FROM ${storage.chunks} c
+       JOIN ${storage.index} i ON i.note_id = c.note_id
+       WHERE c.note_id = ? AND i.version = ? AND i.config_hash = ?
+       ORDER BY c.ordinal`,
+    )
+    .all(noteId, revision, config.hash);
+  const result: CachedVectorRow[] = [];
+  for (const row of rows) {
+    if (
+      config.encoding === "int8" &&
+      row.embedding_q8 &&
+      row.embedding_q8.byteLength === dimensions &&
+      row.embedding_inv_norm !== null &&
+      Number.isFinite(row.embedding_inv_norm)
+    ) {
+      result.push({
+        ordinal: row.ordinal,
+        values: new Int8Array(row.embedding_q8),
+        invNorm: row.embedding_inv_norm,
+      });
+      continue;
+    }
+    if (row.embedding.byteLength !== dimensions * Float32Array.BYTES_PER_ELEMENT) continue;
+    const values = new Float32Array(toFloat32(row.embedding));
+    result.push({ ordinal: row.ordinal, values, invNorm: float32InvNorm(values) });
+  }
+  storeVectorRows(key, result, config.vectorCacheBytes);
+  return result;
 }
 
 export function semanticIndexProgress(
@@ -425,9 +536,10 @@ function acceptVectorSize(
       return false;
     }
   }
+  let removed: Array<{ note_id: string }> = [];
   database
     .transaction(() => {
-      const removed = database
+      removed = database
         .query<{ note_id: string }, [string, number]>(
           `DELETE FROM ${storage.index}
            WHERE config_hash = ? AND note_id IN (
@@ -452,6 +564,7 @@ function acceptVectorSize(
       database.query("DELETE FROM app_metadata WHERE key = ?").run(storage.vectorCandidateKey);
     })
     .immediate();
+  for (const note of removed) clearVectorRowsForNote(note.note_id);
   return true;
 }
 
@@ -668,20 +781,24 @@ export async function indexOneSemanticNote(
           .run(note.id, note.revision, config.hash);
         if (structured) {
           const insert = database.query(`INSERT INTO semantic_structured_chunks
-            (note_id, ordinal, text, embedding, start_offset, end_offset, heading, terms)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
-          chunks.forEach((chunk, index) =>
+            (note_id, ordinal, text, embedding, embedding_q8, embedding_inv_norm,
+              start_offset, end_offset, heading, terms)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+          chunks.forEach((chunk, index) => {
+            const quantized = quantizeVector(toFloat32(vectors[index]!));
             insert.run(
               note.id,
               index,
               chunk.text,
               vectors[index]!,
+              quantized.data,
+              quantized.invNorm,
               chunk.start,
               chunk.end,
               JSON.stringify(chunk.heading),
               lexicalTerms[index]!,
-            ),
-          );
+            );
+          });
         } else {
           const insert = database.query(
             `INSERT INTO ${storage.chunks} (note_id, ordinal, text, embedding) VALUES (?, ?, ?, ?)`,
@@ -692,6 +809,7 @@ export async function indexOneSemanticNote(
         database.query(`DELETE FROM ${storage.jobs} WHERE note_id = ?`).run(note.id);
       })
       .immediate();
+    clearVectorRowsForNote(note.id);
     return true;
   } catch (error) {
     throw new SemanticIndexError(note.id, note.revision, error);
@@ -877,18 +995,65 @@ export async function semanticSearch(
     queuedConfiguration(database, storage) === config.hash
       ? indexedVectorSize(database, storage)
       : undefined;
+  const requestedLimit = Number.isSafeInteger(input.limit) ? input.limit : undefined;
+  const limit = Math.max(
+    1,
+    Math.min(requestedLimit ?? SEMANTIC_SEARCH_LIMIT, SEMANTIC_SEARCH_LIMIT),
+  );
+  const structured = useStructured(config);
   let vector: Float32Array;
+  let lexical: Array<{ id: string; ordinal: number }> = [];
   try {
-    [vector] = await embed(config, config.queryPrefix + query, input.signal);
-  } catch {
+    const queryKey = `${config.hash}\0${config.queryPrefix}${query}`;
+    const embedding = cachedQueryVector(queryKey, config.queryCacheSize, 3_600_000, async () => {
+      const [value] = await embed(
+        config,
+        config.queryPrefix + query,
+        input.signal,
+        config.queryTimeoutMs,
+      );
+      return value;
+    });
+    if (structured) {
+      try {
+        lexical = structuredLexicalCandidates(database, config, userId, input, query);
+      } catch {
+        lexical = [];
+      }
+    }
+    vector = await embedding;
+  } catch (error) {
+    if (input.signal?.aborted)
+      return { error: { code: "SEMANTIC_SEARCH_CANCELLED", message: "语义搜索已取消" } };
+    if (structured) {
+      const degradedReason =
+        error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")
+          ? "embedding_timeout"
+          : "embedding_error";
+      return structuredSearchResults(
+        database,
+        config,
+        env,
+        userId,
+        input,
+        query,
+        new Map(),
+        lexical,
+        limit,
+        false,
+        false,
+        true,
+        degradedReason,
+      );
+    }
     return { error: { code: "SEMANTIC_PROVIDER_ERROR", message: "嵌入服务不可用，请稍后重试" } };
   }
+  const queryInvNorm = 1 / Math.sqrt(squaredNorm(vector));
   const queued = queuedConfiguration(database, storage);
   if (queued === undefined) prepareSemanticJobs(database, config.hash, storage);
   if (queued === undefined || queued === config.hash) {
     acceptVectorSize(database, config.hash, beforeRequest, vector.byteLength, storage);
   }
-  const queryNorm = squaredNorm(vector);
   const scanStartedAt = performance.now();
   const scope = input.notebookId ? " AND n.notebook_id = ?" : "";
   const view = input.view === "favorites" ? " AND n.is_favorite = 1" : "";
@@ -902,58 +1067,37 @@ export async function semanticSearch(
   );
   const scopeParams = [config.hash, userId, ...(input.notebookId ? [input.notebookId] : [])];
   const candidates = readCandidates.all(...scopeParams);
-  const readPage = database.query<
-    { embedding: Uint8Array; ordinal: number },
-    [string, number, string, number, number]
-  >(`SELECT c.embedding, c.ordinal FROM ${storage.chunks} c
-    JOIN ${storage.index} i ON i.note_id = c.note_id
-    WHERE c.note_id = ? AND i.version = ? AND i.config_hash = ? AND c.ordinal > ?
-    ORDER BY c.ordinal LIMIT ?`);
-  const pageSize = Math.max(1, Math.min(64, Math.floor(32_768 / vector.length)));
   const scores = new Map<string, ScoredNote>();
   let scanned = 0;
   let truncated = false;
   let yielded = false;
   let sliceStartedAt = performance.now();
   for (const { id, revision } of candidates) {
-    let ordinal = -1;
-    let hasMore = true;
     let best: ScoredChunk | undefined;
     const shortlist: ScoredChunk[] = [];
-    while (hasMore) {
+    const rows = readNoteVectors(database, config, id, revision, vector.length);
+    for (const row of rows) {
       if (scanned >= config.maxScanChunks) {
         truncated = true;
         break;
       }
-      const page = readPage.all(id, revision, config.hash, ordinal, pageSize);
-      hasMore = page.length === pageSize;
-      scanned += page.length;
-      for (const row of page) {
-        ordinal = row.ordinal;
-        const bytes = row.embedding;
-        if (bytes.byteLength !== vector.byteLength) continue;
-        const values =
-          bytes.byteOffset % Float32Array.BYTES_PER_ELEMENT === 0
-            ? new Float32Array(bytes.buffer, bytes.byteOffset, vector.length)
-            : new Float32Array(bytes.slice().buffer);
-        const score = cosineSimilarity(vector, values, queryNorm);
-        if (!Number.isFinite(score))
-          return { error: { code: "SEMANTIC_INDEX_INVALID", message: "语义索引数据无效" } };
-        if (!best || score > best.score) best = { score, ordinal };
-        // The final best score is unknown until the note is fully scanned.
-        const index = shortlist.findIndex((item) => item.score < score);
-        if (index === -1) shortlist.push({ score, ordinal });
-        else shortlist.splice(index, 0, { score, ordinal });
-        if (shortlist.length > SEMANTIC_EVIDENCE_CANDIDATES) shortlist.pop();
-      }
-      if (performance.now() - sliceStartedAt >= 8) {
-        // Each page releases its SQLite statement before other requests can write.
-        await new Promise<void>((resolve) => setImmediate(resolve));
-        if (input.signal?.aborted)
-          return { error: { code: "SEMANTIC_SEARCH_CANCELLED", message: "语义搜索已取消" } };
-        yielded = true;
-        sliceStartedAt = performance.now();
-      }
+      scanned++;
+      const score = vectorScore(vector, row, queryInvNorm);
+      if (!Number.isFinite(score))
+        return { error: { code: "SEMANTIC_INDEX_INVALID", message: "语义索引数据无效" } };
+      if (!best || score > best.score) best = { score, ordinal: row.ordinal };
+      // The final best score is unknown until the note is fully scanned.
+      const index = shortlist.findIndex((item) => item.score < score);
+      if (index === -1) shortlist.push({ score, ordinal: row.ordinal });
+      else shortlist.splice(index, 0, { score, ordinal: row.ordinal });
+      if (shortlist.length > SEMANTIC_EVIDENCE_CANDIDATES) shortlist.pop();
+    }
+    if (performance.now() - sliceStartedAt >= 8) {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      if (input.signal?.aborted)
+        return { error: { code: "SEMANTIC_SEARCH_CANCELLED", message: "语义搜索已取消" } };
+      yielded = true;
+      sliceStartedAt = performance.now();
     }
     if (best) {
       const bestScore = best.score;
@@ -979,12 +1123,7 @@ export async function semanticSearch(
     for (const [id, match] of scores) if (current.get(id) !== match.revision) scores.delete(id);
   }
 
-  const requestedLimit = Number.isSafeInteger(input.limit) ? input.limit : undefined;
-  const limit = Math.max(
-    1,
-    Math.min(requestedLimit ?? SEMANTIC_SEARCH_LIMIT, SEMANTIC_SEARCH_LIMIT),
-  );
-  if (useStructured(config)) {
+  if (structured) {
     const dimensionsChanged = indexedVectorSize(database, storage) !== vector.byteLength;
     return structuredSearchResults(
       database,
@@ -994,9 +1133,12 @@ export async function semanticSearch(
       input,
       query,
       scores,
+      lexical,
       limit,
       truncated,
       dimensionsChanged,
+      false,
+      undefined,
     );
   }
   const ranked: (ScoredNote & { id: string })[] = [];
@@ -1123,10 +1265,67 @@ export async function semanticSearch(
     notes,
     total: matching,
     incomplete: pending > 0 || failed > 0 || dimensionsChanged || truncated,
+    degraded: false,
     pending,
     failed,
     truncated,
   };
+}
+
+function rerankBudget(
+  env: Environment,
+  query: string,
+  passages: Array<{ id: string; ordinal: number; fusion: number }>,
+  dense: Array<{ id: string; ordinal: number }>,
+  lexical: Array<{ id: string; ordinal: number }>,
+) {
+  const maximum = Number(env.XIANGYING_RERANK_MAX_CANDIDATES ?? "24");
+  const confident = Number(env.XIANGYING_RERANK_CONFIDENT_CANDIDATES ?? "24");
+  const max = Number.isInteger(maximum) && maximum > 0 ? Math.min(maximum, 48) : 24;
+  const short = Number.isInteger(confident) && confident > 0 ? Math.min(confident, max) : 12;
+  if (passages.length <= short) return passages.length;
+  const top = passages[0];
+  const second = passages[1];
+  const denseTop = dense[0];
+  const lexicalTop = lexical[0];
+  const agree =
+    denseTop && lexicalTop && denseTop.id === top.id && denseTop.ordinal === top.ordinal;
+  const margin = top.fusion - (second?.fusion ?? 0);
+  const simple =
+    textCharacters(query).length <= 16 && !/[0-9０-９]|不|没|无|除|否|not|no/i.test(query);
+  return agree && margin >= 0.005 && simple ? short : max;
+}
+
+function structuredLexicalCandidates(
+  database: SqliteDatabase,
+  config: Config,
+  userId: string,
+  input: SearchInput,
+  query: string,
+) {
+  const scope = `${input.notebookId ? " AND n.notebook_id = ?" : ""}${input.view === "favorites" ? " AND n.is_favorite = 1" : ""}${input.view === "inbox" ? " AND EXISTS (SELECT 1 FROM notebooks b WHERE b.id = n.notebook_id AND b.is_system = 1)" : ""}`;
+  const scopeParams = [userId, ...(input.notebookId ? [input.notebookId] : [])];
+  const visible = `n.user_id = ? AND n.deleted_at IS NULL${scope}`;
+  const terms = passageTerms(query).slice(0, 32);
+  if (!terms.length) return [];
+  return database
+    .query<{ id: string; ordinal: number }, string[]>(
+      `
+      WITH hits AS MATERIALIZED (
+        SELECT c.note_id AS id, c.ordinal, bm25(semantic_structured_fts) AS score
+        FROM semantic_structured_fts
+        JOIN semantic_structured_chunks c ON c.id = semantic_structured_fts.rowid
+        JOIN semantic_structured_index i ON i.note_id = c.note_id AND i.config_hash = ?
+        JOIN notes n ON n.id = i.note_id AND n.semantic_revision = i.version
+        WHERE semantic_structured_fts MATCH ? AND ${visible}
+        ORDER BY score, c.note_id, c.ordinal LIMIT 192
+      ), ranked AS (
+        SELECT *, ROW_NUMBER() OVER (PARTITION BY id ORDER BY score, ordinal) AS position FROM hits
+      )
+      SELECT id, ordinal FROM ranked WHERE position <= 3 ORDER BY score, id, ordinal LIMIT 48
+    `,
+    )
+    .all(config.hash, terms.join(" OR "), ...scopeParams);
 }
 
 async function structuredSearchResults(
@@ -1137,9 +1336,12 @@ async function structuredSearchResults(
   input: SearchInput,
   query: string,
   scores: Map<string, ScoredNote>,
+  lexical: Array<{ id: string; ordinal: number }>,
   limit: number,
   truncated: boolean,
   dimensionsChanged: boolean,
+  degraded: boolean,
+  degradedReason: string | undefined,
 ) {
   const startedAt = performance.now();
   const scope = `${input.notebookId ? " AND n.notebook_id = ?" : ""}${input.view === "favorites" ? " AND n.is_favorite = 1" : ""}${input.view === "inbox" ? " AND EXISTS (SELECT 1 FROM notebooks b WHERE b.id = n.notebook_id AND b.is_system = 1)" : ""}`;
@@ -1155,27 +1357,6 @@ async function structuredSearchResults(
     .flatMap(([id, note]) => note.shortlist.slice(0, 3).map((chunk) => ({ id, ...chunk })))
     .sort((left, right) => right.score - left.score)
     .slice(0, 48);
-  const terms = passageTerms(query).slice(0, 32);
-  const lexical = terms.length
-    ? database
-        .query<{ id: string; ordinal: number }, string[]>(
-          `
-      WITH hits AS MATERIALIZED (
-        SELECT c.note_id AS id, c.ordinal, bm25(semantic_structured_fts) AS score
-        FROM semantic_structured_fts
-        JOIN semantic_structured_chunks c ON c.id = semantic_structured_fts.rowid
-        JOIN semantic_structured_index i ON i.note_id = c.note_id AND i.config_hash = ?
-        JOIN notes n ON n.id = i.note_id AND n.semantic_revision = i.version
-        WHERE semantic_structured_fts MATCH ? AND ${visible}
-        ORDER BY score, c.note_id, c.ordinal LIMIT 192
-      ), ranked AS (
-        SELECT *, ROW_NUMBER() OVER (PARTITION BY id ORDER BY score, ordinal) AS position FROM hits
-      )
-      SELECT id, ordinal FROM ranked WHERE position <= 3 ORDER BY score, id, ordinal LIMIT 48
-    `,
-        )
-        .all(config.hash, terms.join(" OR "), ...scopeParams)
-    : [];
   const candidates = fusePassages(dense, lexical);
   const readPassage = database.query<
     {
@@ -1208,8 +1389,9 @@ async function structuredSearchResults(
         ]
       : [];
   });
-  const modelCandidates = passages.filter(({ rerankText }) => rerankText);
-  const reranked = await rerankPassages(
+  const budget = rerankBudget(env, query, passages, dense, lexical);
+  const modelCandidates = passages.slice(0, budget).filter(({ rerankText }) => rerankText);
+  const rerank = await rerankPassages(
     env,
     query,
     modelCandidates.map(({ rerankText }) => rerankText),
@@ -1217,6 +1399,7 @@ async function structuredSearchResults(
   );
   if (input.signal?.aborted)
     return { error: { code: "SEMANTIC_SEARCH_CANCELLED", message: "语义搜索已取消" } };
+  const reranked = rerank.scores;
   const relevanceByPassage = new Map(
     modelCandidates.map((passage, index) => [passage, reranked?.get(index)]),
   );
@@ -1228,6 +1411,24 @@ async function structuredSearchResults(
     ordered.sort(
       (left, right) => (right.relevance ?? 0) - (left.relevance ?? 0) || right.fusion - left.fusion,
     );
+  const minimum = z.coerce
+    .number()
+    .min(0)
+    .max(1)
+    .safeParse(env.XIANGYING_RERANK_MIN_SCORE?.trim() || "0.5");
+  const minimumScore = minimum.success ? minimum.data : 0.5;
+  const noAnswerMargin = z.coerce
+    .number()
+    .min(0)
+    .max(1)
+    .safeParse(env.XIANGYING_RERANK_NO_ANSWER_MARGIN?.trim() || "0");
+  const margin = noAnswerMargin.success ? noAnswerMargin.data : 0;
+  const topRelevance = ordered[0]?.relevance;
+  const secondRelevance = ordered[1]?.relevance ?? 0;
+  const noAnswer =
+    topRelevance === undefined ||
+    topRelevance < minimumScore ||
+    (margin > 0 && topRelevance < 0.85 && topRelevance - secondRelevance < margin);
   const byNote = new Map<string, typeof ordered>();
   for (const passage of ordered) {
     const matches = byNote.get(passage.id);
@@ -1242,12 +1443,6 @@ async function structuredSearchResults(
     JOIN semantic_structured_index i ON i.note_id = n.id AND i.version = n.semantic_revision AND i.config_hash = ?
     WHERE n.id = ? AND n.semantic_revision = ? AND ${visible}
   `);
-  const minimum = z.coerce
-    .number()
-    .min(0)
-    .max(1)
-    .safeParse(env.XIANGYING_RERANK_MIN_SCORE?.trim() || "0.5");
-  const minimumScore = minimum.success ? minimum.data : 0.5;
   const wikiText = wikiLinkTextForUser(database, userId);
   const notes: NoteSummary[] = [];
   for (const [id, matches] of byNote) {
@@ -1262,7 +1457,13 @@ async function structuredSearchResults(
       semanticPosition: primary.ordinal / (primary.last_ordinal + 1),
     };
     const relevance = primary.relevance;
-    if (relevance === undefined || relevance < minimumScore) {
+    const lexicalOnly = vectorMatch?.revision !== primary.version;
+    const lexicalWeak =
+      lexicalOnly &&
+      relevance !== undefined &&
+      relevance < 0.85 &&
+      relevance - secondRelevance < 0.1;
+    if (relevance === undefined || relevance < minimumScore || noAnswer || lexicalWeak) {
       const heading: string[] = JSON.parse(primary.heading);
       notes.push({
         ...summary,
@@ -1333,13 +1534,16 @@ async function structuredSearchResults(
   const pending = progress?.pending ?? 0;
   const failed = progress?.failed ?? 0;
   console.info(
-    `[semantic] 混合召回：向量 ${dense.length} 段，全文 ${lexical.length} 段，候选 ${passages.length} 段，重排 ${reranked ? "成功" : "未使用"}，用时 ${Math.round(performance.now() - startedAt)}ms`,
+    `[semantic] 混合召回：向量 ${dense.length} 段，全文 ${lexical.length} 段，候选 ${passages.length} 段，重排 ${reranked ? `成功（${modelCandidates.length} 段）` : rerank.status}，拒答 ${noAnswer ? "是" : "否"}，用时 ${Math.round(performance.now() - startedAt)}ms`,
   );
   return {
     notes,
     total: new Set([...eligible.map(([id]) => id), ...lexical.map(({ id }) => id)]).size,
     reranked: Boolean(reranked),
-    incomplete: pending > 0 || failed > 0 || truncated || dimensionsChanged,
+    rerankStatus: rerank.status,
+    degraded,
+    degradedReason,
+    incomplete: pending > 0 || failed > 0 || truncated || dimensionsChanged || degraded,
     pending,
     failed,
     truncated,

@@ -1816,6 +1816,7 @@ describe("remote MCP endpoint", () => {
       XIANGYING_MCP_TOKEN: token,
       XIANGYING_EMBEDDING_URL: String(embedding.url),
       XIANGYING_EMBEDDING_MODEL: "test",
+      XIANGYING_EMBEDDING_QUERY_CACHE: "0",
     };
     try {
       const first = toolData(

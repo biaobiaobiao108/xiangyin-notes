@@ -3864,6 +3864,7 @@ describe("Bun Server API", () => {
       ...environment,
       XIANGYING_EMBEDDING_URL: String(embeddingServer.url),
       XIANGYING_EMBEDDING_MODEL: "test",
+      XIANGYING_EMBEDDING_QUERY_CACHE: "0",
     };
     try {
       const login = await request(

@@ -178,6 +178,7 @@ test("configured dimensions are sent for indexing and queries and changes rebuil
   const base = {
     XIANGYING_EMBEDDING_URL: String(server.url),
     XIANGYING_EMBEDDING_MODEL: "example",
+    XIANGYING_EMBEDDING_QUERY_CACHE: "0",
   };
   const env = { ...base, XIANGYING_EMBEDDING_DIMENSIONS: "2" };
   try {
@@ -228,6 +229,7 @@ test("requeues incompatible vectors when the provider changes its default dimens
     XIANGYING_EMBEDDING_CHUNK_STRATEGY: "paragraph",
     XIANGYING_EMBEDDING_CHUNK_SIZE: "64",
     XIANGYING_EMBEDDING_CONCURRENCY: "1",
+    XIANGYING_EMBEDDING_QUERY_CACHE: "0",
   };
   const config = semanticConfig(env)!;
   try {

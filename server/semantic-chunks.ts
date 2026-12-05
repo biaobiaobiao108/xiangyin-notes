@@ -7,6 +7,7 @@ type ChunkOptions = {
   chunkSize: number;
   chunkStrategy: "fixed" | "paragraph";
   documentPrefix: string;
+  mergeShortChunks?: boolean;
 };
 
 type GraphemeSegmenter = {
@@ -149,12 +150,21 @@ export function* structuredSemanticChunks(
 ) {
   const prefix = chunkPrefix(title, config);
   const budget = config.chunkSize - textCharacters(prefix).length;
+  const minimumCharacters = 60;
   const headings: { depth: number; name: string }[] = [];
   let tableHeader = "";
   let group: ChunkRange | undefined;
   let emitted = false;
+  const raw: Array<{
+    start: number;
+    end: number;
+    heading: string[];
+    contextPrefix: string;
+    body: string;
+    text: string;
+  }> = [];
 
-  function* emit(range: ChunkRange, header = "") {
+  function emit(range: ChunkRange, header = "") {
     const heading = headings.map(({ name }) => name);
     const context = [heading.join(" / "), header].filter(Boolean).join("\n");
     const contextLimit = Math.floor(budget / 3) - 1;
@@ -169,11 +179,13 @@ export function* structuredSemanticChunks(
       budget - textCharacters(contextPrefix).length,
       characterOffsets(value),
     )) {
-      yield {
+      raw.push({
         ...part,
-        heading,
+        heading: [...heading],
+        contextPrefix,
+        body: source.text.slice(part.start, part.end),
         text: prefix + contextPrefix + source.text.slice(part.start, part.end),
-      };
+      });
     }
   }
 
@@ -184,7 +196,7 @@ export function* structuredSemanticChunks(
         textCharacters(source.text.slice(group.start, span.end)).length >
           Math.ceil((budget * 2) / 3))
     ) {
-      yield* emit(group);
+      emit(group);
       group = undefined;
     }
     if (span.kind === "heading") {
@@ -202,15 +214,46 @@ export function* structuredSemanticChunks(
       if (group) group.end = span.end;
       else group = { start: span.start, end: span.end };
     } else if (span.kind !== "heading") {
-      yield* emit(span, span.kind === "table" ? tableHeader : "");
+      emit(span, span.kind === "table" ? tableHeader : "");
     }
   }
-  if (group) yield* emit(group);
+  if (group) emit(group);
   if (!emitted) {
     for (const part of semanticChunks(title, source.text, {
       ...config,
       chunkStrategy: "paragraph",
     }))
       yield { ...part, heading: [] };
+    return;
   }
+
+  if (!config.mergeShortChunks) {
+    for (const chunk of raw) yield chunk;
+    return;
+  }
+
+  const merged: typeof raw = [];
+  for (const chunk of raw) {
+    const previous = merged.at(-1);
+    if (previous) {
+      const previousLength = textCharacters(previous.body).length;
+      const nextLength = textCharacters(chunk.body).length;
+      const gap = source.text.slice(previous.end, chunk.start);
+      const limit = budget - textCharacters(previous.contextPrefix).length;
+      if (
+        previous.contextPrefix === chunk.contextPrefix &&
+        JSON.stringify(previous.heading) === JSON.stringify(chunk.heading) &&
+        previousLength < minimumCharacters &&
+        nextLength < minimumCharacters &&
+        previousLength + nextLength + (gap.trim() ? 1 : 0) <= Math.floor(limit * 0.5)
+      ) {
+        previous.end = chunk.end;
+        previous.body = source.text.slice(previous.start, previous.end).trimEnd();
+        previous.text = prefix + previous.contextPrefix + previous.body;
+        continue;
+      }
+    }
+    merged.push({ ...chunk });
+  }
+  for (const chunk of merged) yield chunk;
 }

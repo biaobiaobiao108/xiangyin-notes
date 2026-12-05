@@ -92,21 +92,29 @@ const jinaRanks = z.object({
 const teiRanks = z.array(z.object({ index: rankIndex, score: rankScore }));
 type Environment = Record<string, string | undefined>;
 
+export type RerankStatus = "success" | "disabled" | "invalid" | "timeout" | "http_error";
+
+export type RerankResult = {
+  scores?: Map<number, number>;
+  status: RerankStatus;
+  httpStatus?: number;
+};
+
 export async function rerankPassages(
   env: Environment,
   query: string,
   documents: string[],
   signal?: AbortSignal,
-) {
+): Promise<RerankResult> {
   const address = env.XIANGYING_RERANK_URL?.trim();
-  if (!address || !documents.length) return;
+  if (!address || !documents.length) return { status: "disabled" };
   const protocol = env.XIANGYING_RERANK_PROTOCOL?.trim() || "tei";
-  if (protocol !== "tei" && protocol !== "jina") return;
+  if (protocol !== "tei" && protocol !== "jina") return { status: "invalid" };
   const deadline = z.coerce
     .number()
     .int()
     .min(100)
-    .max(3000)
+    .max(6000)
     .safeParse(env.XIANGYING_RERANK_TIMEOUT_MS?.trim() || "750");
   const timeout = AbortSignal.timeout(deadline.success ? deadline.data : 750);
   try {
@@ -119,10 +127,11 @@ export async function rerankPassages(
       (url.protocol !== "https:" &&
         !(url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)))
     )
-      return;
+      return { status: "invalid" };
     const headers = new Headers({ "Content-Type": "application/json" });
     const key = env.XIANGYING_RERANK_API_KEY?.trim();
     if (key) headers.set("Authorization", `Bearer ${key}`);
+    const instruction = env.XIANGYING_RERANK_INSTRUCTION?.trim();
     const response = await fetch(url, {
       method: "POST",
       headers,
@@ -135,11 +144,13 @@ export async function rerankPassages(
               documents,
               model: env.XIANGYING_RERANK_MODEL?.trim(),
               top_n: documents.length,
+              return_documents: false,
+              ...(instruction ? { instruction } : {}),
             },
       ),
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
-    if (!response.ok) return;
+    if (!response.ok) return { status: "http_error", httpStatus: response.status };
     const body: unknown = await response.json();
     const jina = protocol === "jina" ? jinaRanks.safeParse(body) : undefined;
     const tei = protocol === "tei" ? teiRanks.safeParse(body) : undefined;
@@ -148,16 +159,17 @@ export async function rerankPassages(
       : jina?.success
         ? jina.data.results.map(({ index, relevance_score }) => ({ index, score: relevance_score }))
         : undefined;
-    if (ranked?.length !== documents.length) return;
+    if (ranked?.length !== documents.length) return { status: "invalid" };
     const scores = new Map(ranked.map(({ index, score }) => [index, score]));
     if (
       scores.size !== documents.length ||
       [...scores.keys()].some((index) => index >= documents.length)
     )
-      return;
-    return scores;
-  } catch {
+      return { status: "invalid" };
+    return { scores, status: "success" };
+  } catch (error) {
     // Protocol, availability, and deadline failures all fall back to the fused order.
-    return;
+    const name = error instanceof Error ? error.name : "";
+    return { status: name === "TimeoutError" || name === "AbortError" ? "timeout" : "invalid" };
   }
 }

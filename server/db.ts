@@ -18,7 +18,7 @@ const DEFAULT_SCHEMA_PATH = "./database/schema.sql";
 const BASELINE_SCHEMA_VERSION = 1;
 
 export const MIN_SUPPORTED_SCHEMA_VERSION = BASELINE_SCHEMA_VERSION;
-export const CURRENT_SCHEMA_VERSION = 20;
+export const CURRENT_SCHEMA_VERSION = 21;
 export const SEARCH_INDEX_REBUILD_KEY = "search-index-rebuild-required";
 export const NOTE_SEARCH_REVISION_KEY = "note-search-revision";
 
@@ -625,6 +625,15 @@ const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
         DELETE FROM semantic_structured_pending WHERE note_id = new.id;
         DELETE FROM semantic_structured_jobs WHERE note_id = new.id;
       END;
+    `),
+  },
+  {
+    sourceVersion: 20,
+    targetVersion: 21,
+    migrate: (database) =>
+      database.exec(`
+      ALTER TABLE semantic_structured_chunks ADD COLUMN embedding_q8 BLOB;
+      ALTER TABLE semantic_structured_chunks ADD COLUMN embedding_inv_norm REAL;
     `),
   },
 ];
