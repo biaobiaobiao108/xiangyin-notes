@@ -586,17 +586,20 @@ if (import.meta.main) {
         }, 5_000);
       });
 
+      const indexingStopped = stopSemanticIndexer().catch((error) =>
+        console.error("[semantic] 索引服务关闭失败", error),
+      );
       try {
         realtime.stop();
         await Promise.race([server.stop(), forceShutdown]);
       } finally {
         if (forceShutdownTimer) clearTimeout(forceShutdownTimer);
+        await indexingStopped;
         try {
           await waitForOrphanAssetCleanup(database);
         } catch (error) {
           console.warn("[assets] orphan cleanup failed during shutdown", error);
         }
-        await stopSemanticIndexer();
         try {
           checkpointDatabase(database);
         } catch (error) {

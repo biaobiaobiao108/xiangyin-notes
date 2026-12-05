@@ -235,7 +235,7 @@ export const Sidebar = memo(function Sidebar({
   onToggleSearchMode: () => void;
   searchRef: RefObject<HTMLInputElement | null>;
   onNewInboxNote: () => void;
-  onNewMemo: () => void;
+  onNewMemo: (trigger: HTMLButtonElement) => void;
   creatingNote?: boolean;
   onCreateNotebook: () => void;
   collapsed: boolean;
@@ -296,7 +296,7 @@ export const Sidebar = memo(function Sidebar({
         <button
           className="sidebar-create-button sidebar-create-memo"
           type="button"
-          onClick={onNewMemo}
+          onClick={(event) => onNewMemo(event.currentTarget)}
         >
           <FilePenLine size={16} aria-hidden="true" />
           新建随记

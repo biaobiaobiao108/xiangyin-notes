@@ -28,16 +28,17 @@ export function QuickMemoHeader({ titleId, onClose }: { titleId: string; onClose
 }
 
 export default function QuickMemoDialog({
+  trigger,
   onClose,
   onSaved,
 }: {
+  trigger: HTMLButtonElement | null;
   onClose: () => void;
   onSaved: () => void;
 }) {
   const memo = useMemoWorkspace();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const composerRef = useRef<MemoComposerHandle>(null);
-  const triggerRef = useRef<HTMLElement | null>(null);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const closingRef = useRef(false);
   const closedRef = useRef(false);
@@ -74,22 +75,19 @@ export default function QuickMemoDialog({
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
-    const activeElement = document.activeElement;
-    if (activeElement instanceof HTMLElement && !dialog.contains(activeElement))
-      triggerRef.current = activeElement;
     if (!dialog.open) dialog.showModal();
     return () => {
       if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
       if (dialog.open) dialog.close();
-      const trigger =
-        visibleFocusTarget(triggerRef.current) ??
+      const focusTarget =
+        visibleFocusTarget(trigger) ??
         visibleFocusTarget(document.querySelector<HTMLElement>(".sidebar-create-memo")) ??
         visibleFocusTarget(
           document.querySelector<HTMLElement>(".memo-feed .memo-composer [role='textbox']"),
         );
-      if (trigger) requestAnimationFrame(() => trigger.focus({ preventScroll: true }));
+      if (focusTarget) requestAnimationFrame(() => focusTarget.focus({ preventScroll: true }));
     };
-  }, []);
+  }, [trigger]);
 
   return (
     <dialog

@@ -169,9 +169,12 @@ export function WorkspaceLayout({
   splitMarkdownDirtyNoteRef,
   trashOperationsRef,
 }: WorkspaceLayoutInput) {
-  const [quickMemoOpen, setQuickMemoOpen] = useState(false);
-  const openQuickMemo = useCallback(() => setQuickMemoOpen(true), []);
-  const closeQuickMemo = useCallback(() => setQuickMemoOpen(false), []);
+  const [quickMemo, setQuickMemo] = useState<{ trigger: HTMLButtonElement | null } | null>(null);
+  const openQuickMemo = useCallback(
+    (trigger: HTMLButtonElement | null = null) => setQuickMemo({ trigger }),
+    [],
+  );
+  const closeQuickMemo = useCallback(() => setQuickMemo(null), []);
   const searchState = useWorkspaceSearchState();
   const handleCommand = useCallback(
     (id: CommandId) => {
@@ -336,7 +339,7 @@ export function WorkspaceLayout({
           isMobileViewport={isMobileViewport}
           mobilePage={mobilePage}
           memosOpen={memosOpen}
-          quickMemoOpen={quickMemoOpen}
+          quickMemoOpen={quickMemo !== null}
           tasksOpen={tasksOpen}
           kanbanOpen={kanbanOpen}
           view={view}
@@ -592,9 +595,10 @@ export function WorkspaceLayout({
             }
           />
         )}
-        {quickMemoOpen && (
+        {quickMemo && (
           <Suspense fallback={null}>
             <LazyQuickMemoDialog
+              trigger={quickMemo.trigger}
               onClose={closeQuickMemo}
               onSaved={() => notices.notifyInfo("随记已保存")}
             />

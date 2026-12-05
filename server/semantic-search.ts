@@ -12,6 +12,7 @@ import { searchableBlocksFromMarkdown } from "./search-text";
 
 export const SEMANTIC_SEARCH_LIMIT = 10;
 export const SEMANTIC_INDEX_CONFIG_KEY = "semantic-index-config";
+const SEMANTIC_INDEX_VECTOR_SIZE_KEY = "semantic-index-vector-size";
 
 type Environment = Record<string, string | undefined>;
 type Config = {
@@ -161,25 +162,33 @@ async function embed(config: Config, input: string | string[], signal?: AbortSig
   });
 }
 
+function squaredNorm(vector: Float32Array) {
+  let norm = 0;
+  for (const value of vector) norm += value * value;
+  return norm;
+}
+
 function normalizedVector(values: number[], dimensions?: number) {
   const vector = Float32Array.from(values);
   if (dimensions !== undefined && vector.length !== dimensions)
     throw new Error("嵌入端点返回的向量维度与配置不一致");
-  let norm = 0;
-  for (const value of vector) {
-    if (!Number.isFinite(value)) throw new Error("嵌入向量包含无效数值");
-    norm += value * value;
-  }
+  const norm = squaredNorm(vector);
   if (!Number.isFinite(norm) || norm === 0) throw new Error("嵌入向量长度无效");
-  norm = Math.sqrt(norm);
-  for (let i = 0; i < vector.length; i++) vector[i] /= norm;
+  const length = Math.sqrt(norm);
+  for (let i = 0; i < vector.length; i++) vector[i] /= length;
   return vector;
 }
 
-function dotProduct(query: Float32Array, candidate: Float32Array) {
-  let score = 0;
-  const length = query.length;
-  for (let i = 0; i < length; i++) score += query[i] * candidate[i];
+function cosineSimilarity(query: Float32Array, candidate: Float32Array, queryNorm: number) {
+  let dot = 0;
+  let candidateNorm = 0;
+  for (let i = 0; i < query.length; i++) {
+    const value = candidate[i];
+    dot += query[i] * value;
+    candidateNorm += value * value;
+  }
+  const score = dot / Math.sqrt(queryNorm * candidateNorm);
+  if (Math.abs(score) >= 1 - 4 * Number.EPSILON) return Math.sign(score);
   return score;
 }
 
@@ -263,11 +272,59 @@ function queuedConfiguration(database: SqliteDatabase) {
     .get(SEMANTIC_INDEX_CONFIG_KEY)?.value;
 }
 
+function indexedVectorSize(database: SqliteDatabase) {
+  const row = database
+    .query<{ value: string }, [string]>("SELECT value FROM app_metadata WHERE key = ?")
+    .get(SEMANTIC_INDEX_VECTOR_SIZE_KEY);
+  return row ? Number(row.value) : undefined;
+}
+
+function acceptVectorSize(
+  database: SqliteDatabase,
+  configHash: string,
+  beforeRequest: number | undefined,
+  size: number,
+) {
+  const current = indexedVectorSize(database);
+  if (current === size) return true;
+  // Another response may have changed dimensions while this request was in flight.
+  if (current !== beforeRequest) return false;
+  database
+    .transaction(() => {
+      const removed = database
+        .query<{ note_id: string }, [string, number]>(
+          `DELETE FROM semantic_note_index
+           WHERE config_hash = ? AND note_id IN (
+             SELECT note_id FROM semantic_note_chunks WHERE length(embedding) != ?
+           )
+           RETURNING note_id`,
+        )
+        .all(configHash, size);
+      const requeue = database.query(`
+        INSERT INTO semantic_index_jobs (note_id)
+        SELECT id FROM notes WHERE id = ? AND deleted_at IS NULL
+        ON CONFLICT(note_id) DO UPDATE SET available_at = 0
+      `);
+      for (const { note_id } of removed) requeue.run(note_id);
+      database
+        .query(
+          "DELETE FROM semantic_pending_chunks WHERE config_hash = ? AND length(embedding) != ?",
+        )
+        .run(configHash, size);
+      database
+        .query("INSERT OR REPLACE INTO app_metadata (key, value) VALUES (?, ?)")
+        .run(SEMANTIC_INDEX_VECTOR_SIZE_KEY, String(size));
+    })
+    .immediate();
+  return true;
+}
+
 function prepareSemanticJobs(database: SqliteDatabase, configHash: string) {
   if (queuedConfiguration(database) === configHash) return;
   database
     .transaction(() => {
       database.exec("DELETE FROM semantic_index_jobs");
+      database.query("DELETE FROM app_metadata WHERE key = ?").run(SEMANTIC_INDEX_VECTOR_SIZE_KEY);
       // Content changes enqueue at zero so live edits precede historical backfill.
       database
         .query(
@@ -355,7 +412,12 @@ export async function indexOneSemanticNote(
        UNION ALL SELECT text, embedding FROM semantic_pending_chunks WHERE note_id = ?1 AND config_hash = ?2`,
       )
       .all(note.id, config.hash);
-    const cache = new Map(saved.map((row) => [row.text, row.embedding]));
+    const cachedSize = indexedVectorSize(database) ?? saved[0]?.embedding.byteLength;
+    const cache = new Map(
+      saved
+        .filter((row) => row.embedding.byteLength === cachedSize)
+        .map((row) => [row.text, row.embedding]),
+    );
     const missing = [...new Set(parts.filter((part) => !cache.has(part)))];
     const saveParts = database.transaction((batch: string[], vectors: Float32Array[]) => {
       const save = database.query(`
@@ -369,11 +431,19 @@ export async function indexOneSemanticNote(
       }
     });
     let next = 0;
+    let retry = false;
     const work = async () => {
-      while (next < missing.length) {
+      while (!retry && next < missing.length) {
         const batch = missing.slice(next, next + config.batchSize);
         next += config.batchSize;
+        const beforeRequest = indexedVectorSize(database);
         const vectors = await embedParts(batch.length === 1 ? batch[0] : batch);
+        const size = vectors[0].byteLength;
+        if (vectors.some((vector) => vector.byteLength !== size)) throw new Error("向量维度不一致");
+        if (!acceptVectorSize(database, config.hash, beforeRequest, size)) {
+          retry = true;
+          return;
+        }
         saveParts.immediate(batch, vectors);
       }
     };
@@ -385,13 +455,14 @@ export async function indexOneSemanticNote(
     );
     const failed = results.find((result) => result.status === "rejected");
     if (failed?.status === "rejected") throw failed.reason;
-    const vectors = parts.map((part) => {
+    const size = indexedVectorSize(database) ?? cachedSize;
+    if (retry) return true;
+    const vectors: Uint8Array[] = [];
+    for (const part of parts) {
       const vector = cache.get(part);
-      if (!vector) throw new Error("索引片段缺失");
-      return vector;
-    });
-    if (vectors.some((vector) => vector.byteLength !== vectors[0].byteLength))
-      throw new Error("向量维度不一致");
+      if (!vector || vector.byteLength !== size) return true;
+      vectors.push(vector);
+    }
     database
       .transaction(() => {
         const current = database
@@ -407,7 +478,7 @@ export async function indexOneSemanticNote(
         const insert = database.query(
           "INSERT INTO semantic_note_chunks (note_id, ordinal, text, embedding) VALUES (?, ?, ?, ?)",
         );
-        parts.forEach((part, index) => insert.run(note.id, index, part, vectors[index]));
+        parts.forEach((part, index) => insert.run(note.id, index, part, vectors[index]!));
         database.query("DELETE FROM semantic_pending_chunks WHERE note_id = ?").run(note.id);
         database.query("DELETE FROM semantic_index_jobs WHERE note_id = ?").run(note.id);
       })
@@ -433,7 +504,8 @@ export function startSemanticIndexer(database: SqliteDatabase, env: Environment)
     return async () => {};
   }
   const activeConfig = config;
-  let stopped = false;
+  const shutdown = new AbortController();
+  const { signal } = shutdown;
   const timers = new Set<ReturnType<typeof setTimeout>>();
   const running = new Set<Promise<void>>();
   const inFlight = new Set<string>();
@@ -444,8 +516,9 @@ export function startSemanticIndexer(database: SqliteDatabase, env: Environment)
     if (available === 0) await new Promise<void>((resolve) => waiting.push(resolve));
     else available--;
     try {
+      signal.throwIfAborted();
       if (providerRetry && providerRetry.retryAt > Date.now()) throw providerRetry;
-      return await embed(activeConfig, parts);
+      return await embed(activeConfig, parts, signal);
     } catch (error) {
       if (error instanceof EmbeddingHttpError && error.retryAt > (providerRetry?.retryAt ?? 0))
         providerRetry = error;
@@ -461,7 +534,7 @@ export function startSemanticIndexer(database: SqliteDatabase, env: Environment)
   const run = (delay = 1000) => {
     const task = (async () => {
       const schedule = (wait: number, nextDelay = 1000) => {
-        if (stopped) return;
+        if (signal.aborted) return;
         const timer = setTimeout(
           () => {
             timers.delete(timer);
@@ -473,6 +546,7 @@ export function startSemanticIndexer(database: SqliteDatabase, env: Environment)
       };
       try {
         const hasWork = await indexOneSemanticNote(database, activeConfig, inFlight, embedParts);
+        if (signal.aborted) return;
         if (hasWork) {
           if (Date.now() - lastProgressAt >= 5000) {
             lastProgressAt = Date.now();
@@ -493,6 +567,7 @@ export function startSemanticIndexer(database: SqliteDatabase, env: Environment)
         }
         schedule(hasWork ? 0 : 5000);
       } catch (error) {
+        if (signal.aborted) return;
         if (error instanceof SemanticIndexError) {
           database
             .query(
@@ -525,7 +600,7 @@ export function startSemanticIndexer(database: SqliteDatabase, env: Environment)
   );
   for (let i = 0; i < activeConfig.concurrency; i++) run();
   return async () => {
-    stopped = true;
+    shutdown.abort();
     for (const timer of timers) clearTimeout(timer);
     await Promise.all(running);
   };
@@ -556,12 +631,20 @@ export async function semanticSearch(
     return { error: { code: "INVALID_ARGUMENT", message: "查询不能为空且不能超过 80 个字符" } };
   if (input.view && !["all", "inbox", "favorites"].includes(input.view))
     return { error: { code: "INVALID_VIEW", message: "语义搜索不支持此视图" } };
+  const beforeRequest =
+    queuedConfiguration(database) === config.hash ? indexedVectorSize(database) : undefined;
   let vector: Float32Array;
   try {
     [vector] = await embed(config, config.queryPrefix + query, input.signal);
   } catch {
     return { error: { code: "SEMANTIC_PROVIDER_ERROR", message: "嵌入服务不可用，请稍后重试" } };
   }
+  const queued = queuedConfiguration(database);
+  if (queued === undefined) prepareSemanticJobs(database, config.hash);
+  if (queued === undefined || queued === config.hash) {
+    acceptVectorSize(database, config.hash, beforeRequest, vector.byteLength);
+  }
+  const queryNorm = squaredNorm(vector);
   const scanStartedAt = performance.now();
   const scope = input.notebookId ? " AND n.notebook_id = ?" : "";
   const view = input.view === "favorites" ? " AND n.is_favorite = 1" : "";
@@ -598,18 +681,12 @@ export async function semanticSearch(
       for (const row of page) {
         ordinal = row.ordinal;
         const bytes = row.embedding;
-        if (bytes.byteLength !== vector.byteLength)
-          return {
-            error: {
-              code: "SEMANTIC_DIMENSION_MISMATCH",
-              message: "索引与查询向量维度不一致，请检查模型配置",
-            },
-          };
+        if (bytes.byteLength !== vector.byteLength) continue;
         const values =
           bytes.byteOffset % Float32Array.BYTES_PER_ELEMENT === 0
             ? new Float32Array(bytes.buffer, bytes.byteOffset, vector.length)
             : new Float32Array(bytes.slice().buffer);
-        const score = dotProduct(vector, values);
+        const score = cosineSimilarity(vector, values, queryNorm);
         if (!Number.isFinite(score))
           return { error: { code: "SEMANTIC_INDEX_INVALID", message: "语义索引数据无效" } };
         if (!best || score > best.score) best = { score, ordinal, revision };
@@ -676,29 +753,30 @@ export async function semanticSearch(
         },
       ];
     });
-  const pending =
-    queuedConfiguration(database) === config.hash
-      ? (database
-          .query<{ count: number }, [string]>(
-            `
+  const activeConfig = queuedConfiguration(database) === config.hash;
+  const pending = activeConfig
+    ? (database
+        .query<{ count: number }, [string]>(
+          `
         SELECT count(*) AS count FROM semantic_index_jobs j JOIN notes n ON n.id = j.note_id
         WHERE n.user_id = ?
       `,
-          )
-          .get(userId)?.count ?? 0)
-      : (database
-          .query<{ count: number }, [string, string]>(
-            `
+        )
+        .get(userId)?.count ?? 0)
+    : (database
+        .query<{ count: number }, [string, string]>(
+          `
         SELECT count(*) AS count FROM notes n LEFT JOIN semantic_note_index i ON i.note_id = n.id
         WHERE n.user_id = ? AND n.deleted_at IS NULL
           AND (i.note_id IS NULL OR i.version != n.semantic_revision OR i.config_hash != ?)
       `,
-          )
-          .get(userId, config.hash)?.count ?? 0);
+        )
+        .get(userId, config.hash)?.count ?? 0);
   console.info(
     `[semantic] 搜索：阈值 ${config.minScore}，扫描 ${scanned} 片段，候选 ${scores.size} 篇，达标 ${matching} 篇，返回 ${notes.length} 篇，最高分 ${
       ranked.map((match) => match.score.toFixed(3)).join(", ") || "无"
     }，嵌入 ${Math.round(scanStartedAt - startedAt)}ms，扫描与排序 ${Math.round(readStartedAt - scanStartedAt)}ms，读取 ${Math.round(performance.now() - readStartedAt)}ms`,
   );
-  return { notes, total: notes.length, incomplete: pending > 0, pending };
+  const dimensionsChanged = activeConfig && indexedVectorSize(database) !== vector.byteLength;
+  return { notes, total: notes.length, incomplete: pending > 0 || dimensionsChanged, pending };
 }

@@ -161,6 +161,100 @@ test("configured dimensions are sent for indexing and queries and changes rebuil
   }
 });
 
+test("requeues incompatible vectors when the provider changes its default dimensions", async () => {
+  let embedding = [1, 0];
+  const requests: string[] = [];
+  const server = Bun.serve({
+    port: 0,
+    async fetch(request) {
+      const { input } = (await request.json()) as { input: string };
+      requests.push(input);
+      return Response.json({ data: [{ index: 0, embedding }] });
+    },
+  });
+  const db = await openDatabase(":memory:");
+  const env = {
+    XIANGYING_EMBEDDING_URL: String(server.url),
+    XIANGYING_EMBEDDING_MODEL: "m",
+    XIANGYING_EMBEDDING_CHUNK_STRATEGY: "paragraph",
+    XIANGYING_EMBEDDING_CHUNK_SIZE: "64",
+    XIANGYING_EMBEDDING_CONCURRENCY: "1",
+  };
+  const config = semanticConfig(env)!;
+  try {
+    db.exec(`INSERT INTO users (id, username, password_hash, password_salt, created_at) VALUES ('u', 'u', 'h', 's', 1);
+      INSERT INTO notebooks (id, user_id, name, created_at, updated_at) VALUES ('b', 'u', 'B', 1, 1);`);
+    const unchanged = "A".repeat(59);
+    const edited = createNote(db, "u", "b", "标题", unchanged + "\n\n" + "B".repeat(59));
+    const untouched = createNote(db, "u", "b", "其他", "旧索引");
+    while (await indexOneSemanticNote(db, config)) {}
+
+    embedding = [1, 0, 0];
+    const newChunk = "C".repeat(59);
+    db.query("UPDATE notes SET content_markdown = ?, version = version + 1 WHERE id = ?").run(
+      unchanged + "\n\n" + newChunk,
+      edited,
+    );
+    requests.length = 0;
+    expect(await indexOneSemanticNote(db, config)).toBe(true);
+    expect(semanticIndexProgress(db, config.hash).pending).toBe(2);
+    while (await indexOneSemanticNote(db, config)) {}
+    expect(requests.filter((text) => text.includes(newChunk))).toHaveLength(1);
+    expect(requests.some((text) => text.includes(unchanged))).toBe(true);
+    const ready = await semanticSearch(db, env, "u", { query: "查询" });
+    expect(ready.notes?.map((note) => note.id).sort()).toEqual([edited, untouched].sort());
+
+    db.query("UPDATE notes SET title = ?, version = version + 1 WHERE id = ?").run(
+      "新标题",
+      untouched,
+    );
+    const delayedResponse = Promise.withResolvers<Float32Array[]>();
+    const oldJob = indexOneSemanticNote(db, config, new Set(), () => delayedResponse.promise);
+    embedding = [1, 0, 0, 0];
+    const rebuilding = await semanticSearch(db, env, "u", { query: "查询" });
+    delayedResponse.resolve([Float32Array.of(1, 0, 0)]);
+    await oldJob;
+    expect(rebuilding).toMatchObject({ notes: [], pending: 2, incomplete: true });
+    expect(semanticIndexProgress(db, config.hash).pending).toBe(2);
+    while (await indexOneSemanticNote(db, config)) {}
+    const rebuilt = await semanticSearch(db, env, "u", { query: "查询" });
+    expect(rebuilt).toMatchObject({ total: 2, pending: 0, incomplete: false });
+  } finally {
+    db.close();
+    await server.stop(true);
+  }
+});
+
+test("semantic minimum score of one accepts identical embeddings", async () => {
+  const server = Bun.serve({
+    port: 0,
+    async fetch(request) {
+      const { input } = (await request.json()) as { input: string };
+      return Response.json({
+        data: [{ index: 0, embedding: input.includes("接近") ? [1, 1.001] : [1, 1] }],
+      });
+    },
+  });
+  const db = await openDatabase(":memory:");
+  const env = {
+    XIANGYING_EMBEDDING_URL: String(server.url),
+    XIANGYING_EMBEDDING_MODEL: "m",
+    XIANGYING_EMBEDDING_MIN_SCORE: "1",
+  };
+  try {
+    db.exec(`INSERT INTO users (id, username, password_hash, password_salt, created_at) VALUES ('u', 'u', 'h', 's', 1);
+      INSERT INTO notebooks (id, user_id, name, created_at, updated_at) VALUES ('b', 'u', 'B', 1, 1);`);
+    const exact = createNote(db, "u", "b", "完全匹配", "正文");
+    createNote(db, "u", "b", "接近", "正文");
+    while (await indexOneSemanticNote(db, semanticConfig(env)!)) {}
+    const result = await semanticSearch(db, env, "u", { query: "查询" });
+    expect(result.notes?.map(({ id, semanticScore }) => [id, semanticScore])).toEqual([[exact, 1]]);
+  } finally {
+    db.close();
+    await server.stop(true);
+  }
+});
+
 test("reuses unchanged chunks and resumes successful chunks after a failure", async () => {
   const requests: string[] = [];
   let fail = true;
@@ -378,6 +472,56 @@ test("the indexer persists a provider retry deadline", async () => {
     await stop();
     expect(requests).toBe(1);
   } finally {
+    await stop?.();
+    db.close();
+    await server.stop(true);
+  }
+});
+
+test("stopping aborts the current request and retains completed chunks for resuming", async () => {
+  const seenSecondRequest = Promise.withResolvers<void>();
+  const releaseSecondRequest = Promise.withResolvers<void>();
+  const requests: string[] = [];
+  const server = Bun.serve({
+    port: 0,
+    async fetch(request) {
+      const { input } = (await request.json()) as { input: string };
+      requests.push(input);
+      if (requests.length === 2) {
+        seenSecondRequest.resolve();
+        await releaseSecondRequest.promise;
+      }
+      return Response.json({ data: [{ index: 0, embedding: [1, 0] }] });
+    },
+  });
+  const db = await openDatabase(":memory:");
+  const env = {
+    XIANGYING_EMBEDDING_URL: String(server.url),
+    XIANGYING_EMBEDDING_MODEL: "m",
+    XIANGYING_EMBEDDING_CHUNK_STRATEGY: "paragraph",
+    XIANGYING_EMBEDDING_CHUNK_SIZE: "64",
+    XIANGYING_EMBEDDING_CONCURRENCY: "1",
+  };
+  const config = semanticConfig(env)!;
+  let stop: (() => Promise<void>) | undefined;
+  try {
+    db.exec(`INSERT INTO users (id, username, password_hash, password_salt, created_at) VALUES ('u', 'u', 'h', 's', 1);
+      INSERT INTO notebooks (id, user_id, name, created_at, updated_at) VALUES ('b', 'u', 'B', 1, 1);`);
+    const parts = ["A", "B", "C"].map((part) => part.repeat(59));
+    createNote(db, "u", "b", "标题", parts.join("\n\n"));
+    stop = startSemanticIndexer(db, env);
+    await seenSecondRequest.promise;
+    await stop();
+    expect(requests).toEqual(parts.slice(0, 2).map((part) => "标题\n" + part));
+    expect(semanticIndexProgress(db, config.hash).pending).toBe(1);
+
+    releaseSecondRequest.resolve();
+    requests.length = 0;
+    expect(await indexOneSemanticNote(db, config)).toBe(true);
+    expect(requests).toEqual(parts.slice(1).map((part) => "标题\n" + part));
+    expect(semanticIndexProgress(db, config.hash).pending).toBe(0);
+  } finally {
+    releaseSecondRequest.resolve();
     await stop?.();
     db.close();
     await server.stop(true);
