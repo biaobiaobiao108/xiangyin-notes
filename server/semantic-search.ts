@@ -1488,6 +1488,52 @@ function structuredLexicalCandidates(
     .all(config.hash, terms.join(" OR "), ...scopeParams);
 }
 
+const SUBJECT_STOP = new Set([
+  "how",
+  "what",
+  "which",
+  "where",
+  "when",
+  "why",
+  "who",
+  "can",
+  "could",
+  "should",
+  "the",
+  "and",
+  "for",
+  "with",
+  "ctrl",
+  "control",
+  "cmd",
+  "command",
+  "alt",
+  "option",
+  "shift",
+  "meta",
+  "fn",
+  "tab",
+  "esc",
+  "enter",
+  "space",
+  "arrow",
+  "mac",
+  "macos",
+]);
+
+function subjectToken(text: string) {
+  const tokens = text.normalize("NFKC").match(/\b[A-Za-z][A-Za-z0-9.+-]{2,}\b/g) ?? [];
+  return tokens.find((token) => {
+    if (SUBJECT_STOP.has(token.toLowerCase())) return false;
+    return /^[A-Z]/u.test(token) || /[A-Z]/u.test(token.slice(1)) || /\d/u.test(token);
+  });
+}
+
+function noteMatchesSubject(title: string, heading: string, subject: string) {
+  const target = subject.toLowerCase();
+  return subjectToken(title)?.toLowerCase() === target || heading.toLowerCase().includes(target);
+}
+
 async function structuredSearchResults(
   database: SqliteDatabase,
   config: Config,
@@ -1607,6 +1653,7 @@ async function structuredSearchResults(
   const wikiText = wikiLinkTextForUser(database, userId);
   const notes: NoteSummary[] = [];
   const windowQuery = isExplicitWindowQuery(query);
+  const subject = windowQuery ? subjectToken(query) : undefined;
   for (const [id, matches] of byNote) {
     if (notes.length === limit) break;
     const primary = matches[0];
@@ -1626,6 +1673,14 @@ async function structuredSearchResults(
       relevance < 0.85 &&
       relevance - secondRelevance < 0.1;
     if (relevance === undefined || relevance < minimumScore || noAnswer || lexicalWeak) {
+      const heading: string[] = JSON.parse(primary.heading);
+      notes.push({
+        ...summary,
+        semanticEvidence: { version: 1, heading: heading.length ? heading : undefined },
+      });
+      continue;
+    }
+    if (subject && !noteMatchesSubject(row.title, primary.heading, subject)) {
       const heading: string[] = JSON.parse(primary.heading);
       notes.push({
         ...summary,

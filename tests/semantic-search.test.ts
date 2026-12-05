@@ -1423,3 +1423,141 @@ test("structured window intent picks the matching action instead of the top-rank
     await provider.stop(true);
   }
 });
+
+test("structured window intent reads macOS shortcuts instead of assuming Helix keys", async () => {
+  const provider = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      if (new URL(request.url).pathname === "/rerank") {
+        const { query, texts } = (await request.json()) as { query: string; texts: string[] };
+        return Response.json(
+          texts.map((text, index) => ({
+            index,
+            score: (() => {
+              if (query.includes("Loom")) {
+                if (text.includes("Alt+X")) return 0.99;
+              } else if (query.includes("只保留当前窗格")) {
+                if (text.includes("→ o")) return 0.99;
+              } else if (query.includes("关闭当前")) {
+                if (text.includes("恢复最近关闭")) return 0.99;
+                if (text.includes("⌘W")) return 0.98;
+              } else if (query.includes("下一个窗格")) {
+                if (text.includes("⌘W")) return 0.99;
+                if (text.includes("下一个窗格")) return 0.98;
+                if (text.includes("切换活动窗格")) return 0.97;
+                if (text.includes("移动窗格")) return 0.1;
+              } else if (query.includes("右边的窗格")) {
+                if (text.includes("下一个窗格")) return 0.99;
+                if (text.includes("移动窗格")) return 0.98;
+                if (text.includes("切换活动窗格")) return 0.97;
+              }
+              return 0.05;
+            })(),
+          })),
+        );
+      }
+      return Response.json({ data: [{ index: 0, embedding: [1, 0] }] });
+    },
+  });
+  const database = await openDatabase(":memory:");
+  try {
+    database.exec(`INSERT INTO users (id, username, password_hash, password_salt, created_at) VALUES ('u', 'u', 'h', 's', 1);
+      INSERT INTO notebooks (id, user_id, name, created_at, updated_at) VALUES ('b', 'u', 'B', 1, 1);`);
+    const note = createNote(
+      database,
+      "u",
+      "b",
+      "Rex 速查",
+      [
+        "# Rex 速查",
+        "",
+        "## 2. 快捷键",
+        "",
+        "| 快捷键 | 功能 |",
+        "| --- | --- |",
+        "| ⌘⇧T | 恢复最近关闭的窗格 |",
+        "| ⌘W | 关闭窗格 |",
+        "| ⌘[ / ] | 上一个 / 下一个窗格 |",
+        "| ⌘⌥方向键 | 切换活动窗格 |",
+        "| ⌘⌥⇧方向键 | 移动窗格 |",
+      ].join("\n"),
+    );
+    createNote(
+      database,
+      "u",
+      "b",
+      "Loom 速查",
+      [
+        "# Loom 速查",
+        "",
+        "## 2. 快捷键",
+        "",
+        "| 快捷键 | 功能 |",
+        "| --- | --- |",
+        "| Alt+X | 关闭当前窗格 |",
+      ].join("\n"),
+    );
+    createNote(
+      database,
+      "u",
+      "b",
+      "Helix 指南",
+      [
+        "# Helix 指南",
+        "",
+        "## 14.1 分屏（Window）",
+        "",
+        "| 快捷键 | 功能 |",
+        "| --- | --- |",
+        "| `Ctrl+w` → `o` | 只保留当前窗口，关闭其他窗口 |",
+      ].join("\n"),
+    );
+    const env = {
+      XIANGYING_EMBEDDING_URL: String(provider.url),
+      XIANGYING_EMBEDDING_MODEL: "fixture",
+      XIANGYING_SEMANTIC_MODE: "hybrid",
+      XIANGYING_RERANK_URL: new URL("/rerank", provider.url).href,
+      XIANGYING_RERANK_MIN_SCORE: "0.5",
+    };
+    const embed = async (input: string | string[]) =>
+      (Array.isArray(input) ? input : [input]).map(() => Float32Array.of(1, 0));
+    const structured = structuredSemanticConfig(semanticConfig(env)!);
+    while (await indexOneSemanticNote(database, structured, new Set(), embed)) {}
+    expect(activateStructuredIndex(database, structured)).toBe(true);
+
+    const cases = [
+      ["Rex 怎么关闭当前窗格", "⌘W 关闭窗格", "恢复最近关闭"],
+      ["Rex 怎么切换到下一个窗格", "⌘[ / ] 上一个 / 下一个窗格", "⌘W"],
+      ["Rex 如何把焦点切到右边的窗格", "⌘⌥方向键 切换活动窗格", "⌘⌥⇧"],
+    ] as const;
+    for (const [query, expected, excluded] of cases) {
+      const result = await semanticSearch(database, env, "u", { query });
+      const first = result.notes?.[0];
+      expect(first?.id).toBe(note);
+      expect(first?.semanticSnippet).toBe(expected);
+      expect(first?.semanticSnippet).not.toContain(excluded);
+      expect(first?.semanticEvidence?.anchor).toMatchObject({
+        kind: "text",
+        quote: expected,
+      });
+      expect(first?.semanticEvidence?.heading).toEqual(["Rex 速查", "2. 快捷键"]);
+    }
+
+    const alt = await semanticSearch(database, env, "u", { query: "Loom 怎么关闭当前窗格" });
+    expect(alt.notes?.[0]?.title).toBe("Loom 速查");
+    expect(alt.notes?.[0]?.semanticSnippet).toBe("Alt+X 关闭当前窗格");
+
+    const borrowed = await semanticSearch(database, env, "u", {
+      query: "Rex 怎么只保留当前窗格，关闭其他窗格",
+    });
+    const helix = borrowed.notes?.find((entry) => entry.title === "Helix 指南");
+    expect(helix).toBeDefined();
+    expect(helix?.semanticSnippet).toBeUndefined();
+    expect(borrowed.notes?.some((entry) => entry.semanticSnippet?.includes("→ o"))).toBe(false);
+    expect(borrowed.notes?.every((entry) => entry.semanticSnippet === undefined)).toBe(true);
+  } finally {
+    database.close();
+    await provider.stop(true);
+  }
+});

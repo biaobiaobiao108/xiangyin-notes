@@ -26,13 +26,28 @@ type Passage = {
 
 const WINDOW = /窗口|窗格|分屏/u;
 const KEY =
-  /\b(?:(?:ctrl|control|cmd|command|alt|option|shift|meta)\s*\+\s*[\p{L}\p{N}]|f(?:[1-9]|1[0-2])\b)|[⌃⌥⇧⌘]+[\p{L}\p{N}]/iu;
+  /\b(?:(?:ctrl|control|cmd|command|alt|option|shift|meta)\s*\+\s*[\p{L}\p{N}]|f(?:[1-9]|1[0-2])\b)|[⌃⌥⇧⌘]/iu;
+const WINDOW_NOISE =
+  /以.{0,20}为准|查阅|详见|请参考|恢复最近|撤销|重新打开|(?:不能|不会|无法|不要|别|无需|不必)\s*(?:聚焦|切到|切换|移动|关闭)/u;
+const ACTION_DELIMITER = /[。！？!?；;，,\n]+|或者?/u;
+
+type WindowAction =
+  | { kind: "next" }
+  | { kind: "close"; scope: "unspecified" | "current" | "others" }
+  | { kind: "focus" | "move"; directions: string[]; adjacent: boolean; allDirections: boolean };
 
 function windowAction(text: string, windowContext = false) {
   const hasWindow = WINDOW.test(text);
   if (!hasWindow && !windowContext) return;
-  if (/(?:切换|切到|聚焦|跳到)[^。！？；]{0,6}(?:下一个|下一扇|下个)(?:窗口|窗格|分屏)/u.test(text))
+  if (
+    /(?:切换|切到|聚焦|跳到)[^。！？；，,]{0,6}(?:下一个|下一扇|下个)(?:窗口|窗格|分屏)/u.test(
+      text,
+    ) ||
+    /(?:上一个\s*[/、]\s*)?下一个(?:窗口|窗格|分屏)/u.test(text)
+  )
     return { kind: "next" } as const;
+  if (/只保留\s*(?:当前|这[个])(?:的)?(?:窗口|窗格|分屏)/u.test(text))
+    return { kind: "close", scope: "others" } as const;
   if (/关闭.{0,8}(?:窗口|窗格|分屏)|(?:窗口|窗格|分屏).{0,8}关闭/u.test(text)) {
     const target = text.match(
       /关闭(?:掉)?\s*(?:所有|全部)?\s*(当前|这[个扇]|其他|其它|其余)(?:的)?(?:窗口|窗格|分屏)/u,
@@ -46,12 +61,45 @@ function windowAction(text: string, windowContext = false) {
     )?.[1] ?? text.match(/([左右上下])(?:边|侧|方)(?:的)?(?:窗口|窗格|分屏)/u)?.[1];
   const directions = direction?.split("/") ?? [];
   const focus =
-    /聚焦|焦点.{0,8}(?:切[换到]|[移挪][动到至])|(?:切[换到]|[移挪][动到至]).{0,8}焦点/u.test(text);
+    /聚焦|焦点.{0,8}(?:切[换到]|[移挪][动到至])|(?:切[换到]|[移挪][动到至]).{0,8}焦点|切换(?:活动)?(?:窗口|窗格|分屏)/u.test(
+      text,
+    );
   const adjacent = /旁边|相邻/u.test(text);
+  const allDirections = /方向键|各方向|任意方向|所有方向|四个方向/u.test(text);
   if (focus || (/(?:切到|切换到)/u.test(text) && (directions.length || adjacent)))
-    return { kind: "focus", directions, adjacent } as const;
+    return { kind: "focus", directions, adjacent, allDirections } as const;
   if (hasWindow && /移动|移[到至]|挪[动到至]/u.test(text))
-    return { kind: "move", directions, adjacent } as const;
+    return { kind: "move", directions, adjacent, allDirections } as const;
+}
+
+function windowActionAnswers(target: WindowAction, candidate: WindowAction | undefined) {
+  if (!candidate || candidate.kind !== target.kind) return false;
+  if (target.kind === "next") return true;
+  if (target.kind === "close" && candidate.kind === "close") {
+    if (target.scope === "unspecified") return true;
+    return (
+      candidate.scope === target.scope ||
+      (target.scope === "current" && candidate.scope === "unspecified")
+    );
+  }
+  if (
+    (target.kind === "focus" || target.kind === "move") &&
+    (candidate.kind === "focus" || candidate.kind === "move")
+  ) {
+    if (candidate.directions.length > 0)
+      return target.directions.every((direction) => candidate.directions.includes(direction));
+    if (candidate.allDirections) return true;
+    return target.directions.length === 0 && !target.adjacent;
+  }
+  return false;
+}
+
+function windowConflict(text: string, target: WindowAction) {
+  return text.split(ACTION_DELIMITER).some((clause) => {
+    if (!KEY.test(clause) || WINDOW_NOISE.test(clause)) return false;
+    const action = windowAction(clause, true);
+    return action !== undefined && !windowActionAnswers(target, action);
+  });
 }
 
 function explicitAnswerIntent(query: string) {
@@ -83,41 +131,13 @@ function explicitAnswerIntent(query: string) {
   if (!action) return;
   return {
     kind: "window",
-    keys:
-      action.kind === "next"
-        ? (["w"] as const)
-        : action.kind === "close"
-          ? action.scope === "unspecified"
-            ? undefined
-            : ([action.scope === "others" ? "o" : "q"] as const)
-          : action.kind === "move"
-            ? (["H", "J", "K", "L"] as const)
-            : (["h", "j", "k", "l"] as const),
-    matches: (text: string) =>
-      text.split(/[。！？!?；;]/u).some((clause) => {
-        if (
-          !KEY.test(clause) ||
-          /以.{0,20}为准|查阅|详见|请参考|(?:不能|不会|无法|不要)\s*(?:聚焦|切到|切换|移动|关闭)/u.test(
-            clause,
-          )
-        )
-          return false;
-        const match = windowAction(clause, true);
-        if (!match || match.kind !== action.kind) return false;
-        if (match.kind === "next") return true;
-        if (match.kind === "close")
-          return (
-            action.kind === "close" &&
-            (action.scope === "unspecified" || action.scope === match.scope)
-          );
-        const directions =
-          action.kind === "focus" || action.kind === "move" ? action.directions : [];
-        const adjacent = (action.kind === "focus" || action.kind === "move") && action.adjacent;
-        return (
-          directions.every((direction) => match.directions.includes(direction)) &&
-          (!adjacent || match.directions.length > 0)
-        );
-      }),
+    matches: (text: string) => {
+      const answered = text.split(ACTION_DELIMITER).some((clause) => {
+        if (!KEY.test(clause) || WINDOW_NOISE.test(clause)) return false;
+        return windowActionAnswers(action, windowAction(clause, true));
+      });
+      return answered && !windowConflict(text, action);
+    },
   } as const;
 }
 
@@ -213,23 +233,8 @@ const ENGLISH_DEFINITION = /^what (?:is|are)\s+(?:(?:a|an|the)\s+)?(.+?)\s*[?]*$
 type AnswerContext = { kind: Span["kind"]; heading?: string[]; introduction?: string };
 type AnswerIntent = {
   kind: "definition" | "window" | "procedure" | "measurement";
-  keys?: readonly string[];
   matches(text: string, context: AnswerContext): boolean;
 };
-
-const SHORTCUT =
-  /(?:ctrl|control|cmd|command|alt|option|shift|meta)\s*\+\s*([a-z0-9])(?:\s*(?:→|->)\s*([a-z]+(?:\/[a-z]+)*))?/giu;
-
-function shortcutKeys(text: string) {
-  return [...text.matchAll(SHORTCUT)].flatMap((match) => (match[2] ?? match[1]).split("/"));
-}
-
-function pureWindowEvidence(intent: AnswerIntent | undefined, text: string) {
-  if (intent?.kind !== "window" || !intent.keys) return true;
-  const allowed = intent.keys;
-  const keys = shortcutKeys(text);
-  return keys.length > 0 && keys.every((key) => allowed.includes(key));
-}
 
 export function isExplicitWindowQuery(query: string) {
   return (
@@ -509,7 +514,6 @@ function makePassage(
       span.kind !== "heading" &&
       span.kind !== "diagram" &&
       query.intent?.matches(text, context) === true &&
-      pureWindowEvidence(query.intent, text) &&
       query.intent.matches(
         prefix(text, MAX_SNIPPET_LENGTH - 2, MAX_SNIPPET_GRAPHEMES - 2),
         context,
