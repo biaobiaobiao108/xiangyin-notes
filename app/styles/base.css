@@ -89,12 +89,12 @@
   --tag-color: light-dark(#405b4c, #7aa88f);
   --tag-soft: light-dark(#edf4f0, rgba(78, 138, 110, 0.12));
   --h3-soft: light-dark(#edf3f7, rgba(130, 155, 168, 0.1));
-  --note-highlight-amber: light-dark(#f3e3b5, rgba(216, 178, 92, 0.24));
-  --note-highlight-sage: light-dark(#dfe9dc, rgba(126, 166, 121, 0.22));
-  --note-highlight-sky: light-dark(#dce8ef, rgba(109, 167, 199, 0.22));
-  --note-highlight-rose: light-dark(#f2deda, rgba(204, 119, 119, 0.2));
-  --note-highlight-lilac: light-dark(#e6e0ed, rgba(166, 135, 193, 0.22));
-  --note-highlight-sand: light-dark(#eadfcf, rgba(184, 158, 120, 0.22));
+  --note-highlight-amber: light-dark(#f3e3b5, #6e5628);
+  --note-highlight-sage: light-dark(#dfe9dc, #466043);
+  --note-highlight-sky: light-dark(#dce8ef, #3d5865);
+  --note-highlight-rose: light-dark(#f2deda, #6a4547);
+  --note-highlight-lilac: light-dark(#e6e0ed, #584c68);
+  --note-highlight-sand: light-dark(#eadfcf, #625341);
   --note-annotation-line: light-dark(rgba(54, 94, 78, 0.42), rgba(78, 138, 110, 0.48));
   --shadow-2xs: light-dark(0 1px 2px rgba(32, 38, 33, 0.04), 0 1px 2px rgba(0, 0, 0, 0.25));
   --shadow-xs: light-dark(0 2px 5px rgba(32, 38, 33, 0.05), 0 2px 5px rgba(0, 0, 0, 0.3));

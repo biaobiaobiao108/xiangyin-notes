@@ -216,6 +216,7 @@
   padding: 0;
   border-radius: 0.18em;
   background-color: var(--note-highlight-amber);
+  color: inherit;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
   transition: background-color var(--motion-fast) var(--motion-ease-out);
