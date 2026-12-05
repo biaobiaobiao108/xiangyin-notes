@@ -18,7 +18,7 @@ const DEFAULT_SCHEMA_PATH = "./database/schema.sql";
 const BASELINE_SCHEMA_VERSION = 1;
 
 export const MIN_SUPPORTED_SCHEMA_VERSION = BASELINE_SCHEMA_VERSION;
-export const CURRENT_SCHEMA_VERSION = 18;
+export const CURRENT_SCHEMA_VERSION = 19;
 export const SEARCH_INDEX_REBUILD_KEY = "search-index-rebuild-required";
 export const NOTE_SEARCH_REVISION_KEY = "note-search-revision";
 
@@ -476,6 +476,89 @@ const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
           ON CONFLICT(note_id) DO UPDATE SET
             available_at = 0, attempts = 0, last_error = NULL, failed_at = NULL;
       END;
+    `),
+  },
+  {
+    sourceVersion: 18,
+    targetVersion: 19,
+    migrate: (database) =>
+      database.exec(`
+      DROP TRIGGER semantic_index_link_update;
+      CREATE TRIGGER semantic_index_link_update
+      AFTER UPDATE OF title, deleted_at ON notes
+      WHEN old.title IS NOT new.title OR old.deleted_at IS NOT new.deleted_at
+      BEGIN
+        UPDATE notes
+        SET semantic_revision = semantic_revision + 1
+        WHERE deleted_at IS NULL AND id IN (
+          SELECT DISTINCT l.source_note_id
+          FROM note_links l
+          JOIN notes s ON s.id = l.source_note_id AND s.deleted_at IS NULL
+          WHERE l.target_note_id = new.id AND l.user_id = new.user_id AND l.has_plain_link = 1
+        );
+        INSERT INTO semantic_index_jobs (note_id)
+          SELECT DISTINCT l.source_note_id
+          FROM note_links l
+          JOIN notes s ON s.id = l.source_note_id AND s.deleted_at IS NULL
+          WHERE l.target_note_id = new.id AND l.user_id = new.user_id AND l.has_plain_link = 1
+          ON CONFLICT(note_id) DO UPDATE SET
+            available_at = 0, attempts = 0, last_error = NULL, failed_at = NULL;
+      END;
+
+      DROP TRIGGER semantic_index_link_insert;
+      CREATE TRIGGER semantic_index_link_insert
+      AFTER INSERT ON notes
+      BEGIN
+        UPDATE notes
+        SET semantic_revision = semantic_revision + 1
+        WHERE deleted_at IS NULL AND id IN (
+          SELECT DISTINCT l.source_note_id
+          FROM note_links l
+          JOIN notes s ON s.id = l.source_note_id AND s.deleted_at IS NULL
+          WHERE l.target_note_id = new.id AND l.user_id = new.user_id AND l.has_plain_link = 1
+        );
+        INSERT INTO semantic_index_jobs (note_id)
+          SELECT DISTINCT l.source_note_id
+          FROM note_links l
+          JOIN notes s ON s.id = l.source_note_id AND s.deleted_at IS NULL
+          WHERE l.target_note_id = new.id AND l.user_id = new.user_id AND l.has_plain_link = 1
+          ON CONFLICT(note_id) DO UPDATE SET
+            available_at = 0, attempts = 0, last_error = NULL, failed_at = NULL;
+      END;
+
+      DROP TRIGGER semantic_index_link_delete;
+      CREATE TRIGGER semantic_index_link_delete
+      AFTER DELETE ON notes
+      BEGIN
+        UPDATE notes
+        SET semantic_revision = semantic_revision + 1
+        WHERE deleted_at IS NULL AND id IN (
+          SELECT DISTINCT l.source_note_id
+          FROM note_links l
+          JOIN notes s ON s.id = l.source_note_id AND s.deleted_at IS NULL
+          WHERE l.target_note_id = old.id AND l.user_id = old.user_id AND l.has_plain_link = 1
+        );
+        INSERT INTO semantic_index_jobs (note_id)
+          SELECT DISTINCT l.source_note_id
+          FROM note_links l
+          JOIN notes s ON s.id = l.source_note_id AND s.deleted_at IS NULL
+          WHERE l.target_note_id = old.id AND l.user_id = old.user_id AND l.has_plain_link = 1
+          ON CONFLICT(note_id) DO UPDATE SET
+            available_at = 0, attempts = 0, last_error = NULL, failed_at = NULL;
+      END;
+
+      UPDATE notes
+      SET semantic_revision = semantic_revision + 1
+      WHERE deleted_at IS NULL AND id IN (
+        SELECT DISTINCT source_note_id FROM note_links WHERE has_plain_link = 1
+      );
+      INSERT INTO semantic_index_jobs (note_id)
+        SELECT DISTINCT l.source_note_id
+        FROM note_links l
+        JOIN notes s ON s.id = l.source_note_id AND s.deleted_at IS NULL
+        WHERE l.has_plain_link = 1
+        ON CONFLICT(note_id) DO UPDATE SET
+          available_at = 0, attempts = 0, last_error = NULL, failed_at = NULL;
     `),
   },
 ];

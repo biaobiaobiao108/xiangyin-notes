@@ -229,6 +229,66 @@ test("v14 rebuilds link targets with canonical lowercase UUIDs", async () => {
   }
 });
 
+test("v19 invalidates unaliased link sources and preserves aliases", async () => {
+  const database = await createExpectedSchemaDatabase(18);
+  try {
+    const target = "11111111-1111-4111-8111-111111111111";
+    const plain = "22222222-2222-4222-8222-222222222222";
+    const aliased = "33333333-3333-4333-8333-333333333333";
+    database.exec(`
+      INSERT INTO users (id, username, password_hash, password_salt, created_at)
+        VALUES ('owner', 'owner', 'hash', 'salt', 1);
+      INSERT INTO notebooks (id, user_id, name, created_at, updated_at)
+        VALUES ('inbox', 'owner', '收件箱', 1, 1);
+      INSERT INTO notes (id, user_id, notebook_id, title, content_markdown, created_at, updated_at)
+        VALUES
+          ('${target}', 'owner', 'inbox', '旧标题', '目标正文', 1, 1),
+          ('${plain}', 'owner', 'inbox', '普通引用', '正文', 1, 1),
+          ('${aliased}', 'owner', 'inbox', '别名引用', '正文', 1, 1);
+      INSERT INTO note_links (id, user_id, source_note_id, target_note_id, snippet, has_plain_link)
+        VALUES
+          ('plain-link', 'owner', '${plain}', '${target}', '', 1),
+          ('alias-link', 'owner', '${aliased}', '${target}', '', 0);
+      DELETE FROM semantic_index_jobs;
+    `);
+
+    await initializeDatabase(database);
+
+    expect(database.query("PRAGMA user_version").get()).toEqual({
+      user_version: CURRENT_SCHEMA_VERSION,
+    });
+    expect(database.query("SELECT id, semantic_revision FROM notes ORDER BY id").all()).toEqual(
+      [
+        { id: target, semantic_revision: 1 },
+        { id: plain, semantic_revision: 2 },
+        { id: aliased, semantic_revision: 1 },
+      ].sort((left, right) => left.id.localeCompare(right.id)),
+    );
+    const jobs = database.query("SELECT note_id FROM semantic_index_jobs").all() as Array<{
+      note_id: string;
+    }>;
+    expect(jobs).toEqual([{ note_id: plain }]);
+
+    database.query("UPDATE notes SET title = ? WHERE id = ?").run("新标题", target);
+    expect(
+      database
+        .query<{ semantic_revision: number }, [string]>(
+          "SELECT semantic_revision FROM notes WHERE id = ?",
+        )
+        .get(plain)?.semantic_revision,
+    ).toBe(3);
+    expect(
+      database
+        .query<{ semantic_revision: number }, [string]>(
+          "SELECT semantic_revision FROM notes WHERE id = ?",
+        )
+        .get(aliased)?.semantic_revision,
+    ).toBe(1);
+  } finally {
+    database.close();
+  }
+});
+
 test("resumes an interrupted initialization from an older empty schema", async () => {
   const database = await createExpectedSchemaDatabase(1);
   try {

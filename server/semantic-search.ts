@@ -806,15 +806,11 @@ export async function semanticSearch(
         if (!Number.isFinite(score))
           return { error: { code: "SEMANTIC_INDEX_INVALID", message: "语义索引数据无效" } };
         if (!best || score > best.score) best = { score, ordinal };
-        if (best.score >= config.minScore && best.score - score <= SEMANTIC_EVIDENCE_SCORE_GAP) {
-          const last = shortlist.at(-1);
-          if (shortlist.length < SEMANTIC_EVIDENCE_CANDIDATES || (last && score > last.score)) {
-            const index = shortlist.findIndex((item) => item.score < score);
-            if (index === -1) shortlist.push({ score, ordinal });
-            else shortlist.splice(index, 0, { score, ordinal });
-            if (shortlist.length > SEMANTIC_EVIDENCE_CANDIDATES) shortlist.pop();
-          }
-        }
+        // The final best score is unknown until the note is fully scanned.
+        const index = shortlist.findIndex((item) => item.score < score);
+        if (index === -1) shortlist.push({ score, ordinal });
+        else shortlist.splice(index, 0, { score, ordinal });
+        if (shortlist.length > SEMANTIC_EVIDENCE_CANDIDATES) shortlist.pop();
       }
       if (performance.now() - sliceStartedAt >= 8) {
         // Each page releases its SQLite statement before other requests can write.
@@ -831,7 +827,8 @@ export async function semanticSearch(
         ...best,
         revision,
         shortlist: shortlist.filter(
-          (item) => bestScore - item.score <= SEMANTIC_EVIDENCE_SCORE_GAP,
+          (item) =>
+            bestScore >= config.minScore && bestScore - item.score <= SEMANTIC_EVIDENCE_SCORE_GAP,
         ),
       });
     }

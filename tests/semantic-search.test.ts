@@ -655,6 +655,76 @@ test("semantic chunks include live wiki titles, image alt text and visible HTML"
   }
 });
 
+test("renaming a linked target invalidates an in-flight source embedding", async () => {
+  const db = await openDatabase(":memory:");
+  const config = semanticConfig({
+    XIANGYING_EMBEDDING_URL: "http://localhost",
+    XIANGYING_EMBEDDING_MODEL: "m",
+  })!;
+  const embed = async () => [Float32Array.of(1, 0)];
+  try {
+    db.exec(`INSERT INTO users (id, username, password_hash, password_salt, created_at) VALUES ('u', 'u', 'h', 's', 1);
+      INSERT INTO notebooks (id, user_id, name, created_at, updated_at) VALUES ('b', 'u', 'B', 1, 1);`);
+    const target = createNote(db, "u", "b", "旧目标", "目标正文");
+    const source = createNote(db, "u", "b", "来源", `参考 ${formatWikiLink(target)} 旧内容`);
+    while (await indexOneSemanticNote(db, config, new Set(), embed)) {}
+
+    db.query("UPDATE notes SET content_markdown = ?, version = version + 1 WHERE id = ?").run(
+      `参考 ${formatWikiLink(target)} 新内容`,
+      source,
+    );
+    const sourceRevision = db
+      .query<{ semantic_revision: number }, [string]>(
+        "SELECT semantic_revision FROM notes WHERE id = ?",
+      )
+      .get(source)!.semantic_revision;
+    const release = Promise.withResolvers<Float32Array[]>();
+    const started = Promise.withResolvers<void>();
+    const oldJob = indexOneSemanticNote(db, config, new Set(), async () => {
+      started.resolve();
+      return await release.promise;
+    });
+    await started.promise;
+
+    db.query("UPDATE notes SET title = ?, version = version + 1 WHERE id = ?").run(
+      "新目标",
+      target,
+    );
+    expect(
+      db
+        .query<{ semantic_revision: number }, [string]>(
+          "SELECT semantic_revision FROM notes WHERE id = ?",
+        )
+        .get(source)?.semantic_revision,
+    ).toBe(sourceRevision + 1);
+
+    release.resolve([Float32Array.of(1, 0)]);
+    await oldJob;
+    expect(
+      db
+        .query("SELECT 1 FROM semantic_note_index WHERE note_id = ? AND version = ?")
+        .get(source, sourceRevision),
+    ).toBeNull();
+    expect(
+      db.query("SELECT 1 FROM semantic_index_jobs WHERE note_id = ?").get(source),
+    ).toBeTruthy();
+
+    while (await indexOneSemanticNote(db, config, new Set(), embed)) {}
+    const chunks = db
+      .query<{ text: string }, [string]>(
+        "SELECT text FROM semantic_note_chunks WHERE note_id = ? ORDER BY ordinal",
+      )
+      .all(source)
+      .map((chunk) => chunk.text)
+      .join("\n");
+    expect(chunks).toContain("新目标");
+    expect(chunks).not.toContain("旧目标");
+    expect(semanticIndexProgress(db, config.hash)).toMatchObject({ ready: 2, pending: 0 });
+  } finally {
+    db.close();
+  }
+});
+
 test("invalid vector metadata is repaired instead of stalling the index", async () => {
   const db = await openDatabase(":memory:");
   const config = semanticConfig({
@@ -979,6 +1049,47 @@ test("nearby semantic chunks improve the citation without changing the result sc
     const mismatch = await semanticSearch(database, env, "u", { query: "素材授权须知" });
     expect(mismatch.notes?.[0]?.semanticSnippet).toBeUndefined();
     expect(mismatch.notes?.[0]?.semanticEvidence).toEqual({ version: 1 });
+  } finally {
+    database.close();
+    await provider.stop(true);
+  }
+});
+
+test("semantic evidence shortlists use the final best score instead of scan order", async () => {
+  const provider = Bun.serve({
+    port: 0,
+    fetch() {
+      return Response.json({ data: [{ index: 0, embedding: [1, 0] }] });
+    },
+  });
+  const database = await openDatabase(":memory:");
+  const env = {
+    XIANGYING_EMBEDDING_URL: String(provider.url),
+    XIANGYING_EMBEDDING_MODEL: "example",
+    XIANGYING_EMBEDDING_CHUNK_SIZE: "128",
+    XIANGYING_EMBEDDING_CHUNK_STRATEGY: "paragraph",
+  };
+  const config = semanticConfig(env)!;
+  const low = "低苹果" + "甲".repeat(72);
+  const high = "高香蕉" + "乙".repeat(72);
+  const embed = async (input: string | string[]) =>
+    (Array.isArray(input) ? input : [input]).map((part) => {
+      const score = part.includes("低苹果") ? 0.49 : 0.52;
+      return Float32Array.of(score, Math.sqrt(1 - score ** 2));
+    });
+  try {
+    database.exec(`INSERT INTO users (id, username, password_hash, password_salt, created_at) VALUES ('u', 'u', 'h', 's', 1);
+      INSERT INTO notebooks (id, user_id, name, created_at, updated_at) VALUES ('b', 'u', 'B', 1, 1);`);
+    const lowFirst = createNote(database, "u", "b", "低分在前", `${low}\n\n${high}`);
+    const highFirst = createNote(database, "u", "b", "高分在前", `${high}\n\n${low}`);
+    while (await indexOneSemanticNote(database, config, new Set(), embed)) {}
+
+    const result = await semanticSearch(database, env, "u", { query: "苹果" });
+    const snippets = new Map(
+      result.notes?.map((note) => [note.id, note.semanticSnippet] as const) ?? [],
+    );
+    expect(snippets.get(lowFirst)).toContain("低苹果");
+    expect(snippets.get(highFirst)).toContain("低苹果");
   } finally {
     database.close();
     await provider.stop(true);
