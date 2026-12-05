@@ -67,3 +67,50 @@ test("invalid configuration and embedding responses fail explicitly", async () =
     await server.stop(true);
   }
 });
+
+test("configured dimensions are sent for indexing and queries and changes rebuild the index", async () => {
+  const requests: Array<{ dimensions?: number }> = [];
+  let wrongDimensions = false;
+  const server = Bun.serve({
+    port: 0,
+    fetch: async (request) => {
+      const body = (await request.json()) as { dimensions?: number };
+      requests.push(body);
+      return Response.json({ data: [{ index: 0, embedding: wrongDimensions ? [1] : [1, 0] }] });
+    },
+  });
+  const db = await openDatabase(":memory:");
+  const base = {
+    XIANGYING_EMBEDDING_URL: String(server.url),
+    XIANGYING_EMBEDDING_MODEL: "example",
+  };
+  const env = { ...base, XIANGYING_EMBEDDING_DIMENSIONS: "2" };
+  try {
+    db.exec(`INSERT INTO users (id, username, password_hash, password_salt, created_at) VALUES ('u', 'u', 'h', 's', 1);
+      INSERT INTO notebooks (id, user_id, name, created_at, updated_at) VALUES ('b', 'u', 'B', 1, 1);`);
+    createNote(db, "u", "b", "标题", "正文");
+    expect(semanticConfig(base)?.hash).not.toBe(semanticConfig(env)?.hash);
+    expect(semanticConfig({ ...base, XIANGYING_EMBEDDING_DIMENSIONS: "" })?.hash).toBe(
+      semanticConfig(base)?.hash,
+    );
+    for (const invalid of ["0", "-1", "1.5", "2e3", "16385"]) {
+      expect(() => semanticConfig({ ...base, XIANGYING_EMBEDDING_DIMENSIONS: invalid })).toThrow();
+    }
+    await indexOneSemanticNote(db, semanticConfig(env)!);
+    const result = await semanticSearch(db, env, "u", { query: "内容" });
+    expect(result.notes).toHaveLength(1);
+    expect(requests.map((request) => request.dimensions)).toEqual([2, 2]);
+    const changed = await semanticSearch(db, base, "u", { query: "内容" });
+    expect(changed.pending).toBe(1);
+    expect(requests.at(-1)?.dimensions).toBeUndefined();
+    wrongDimensions = true;
+    const mismatch = await semanticSearch(db, env, "u", { query: "内容" });
+    expect(mismatch.error?.code).toBe("SEMANTIC_PROVIDER_ERROR");
+    await expect(
+      indexOneSemanticNote(db, semanticConfig({ ...env, XIANGYING_EMBEDDING_DIMENSIONS: "3" })!),
+    ).rejects.toThrow();
+  } finally {
+    db.close();
+    await server.stop(true);
+  }
+});

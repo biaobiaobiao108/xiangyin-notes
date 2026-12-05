@@ -15,6 +15,7 @@ type Config = {
   model: string;
   key: string;
   chunkSize: number;
+  dimensions?: number;
   documentPrefix: string;
   queryPrefix: string;
   hash: string;
@@ -38,16 +39,27 @@ export function semanticConfig(env: Environment): Config | null {
   const chunkSize = Number(env.XIANGYING_EMBEDDING_CHUNK_SIZE ?? "512");
   if (!Number.isInteger(chunkSize) || chunkSize < 64 || chunkSize > 8192)
     throw new Error("嵌入分段长度必须为 64 到 8192");
+  const rawDimensions = env.XIANGYING_EMBEDDING_DIMENSIONS?.trim();
+  const dimensions = rawDimensions ? Number(rawDimensions) : undefined;
+  if (
+    dimensions !== undefined &&
+    (!/^[0-9]+$/.test(rawDimensions!) ||
+      !Number.isSafeInteger(dimensions) ||
+      dimensions < 1 ||
+      dimensions > 16384)
+  )
+    throw new Error("嵌入向量维度必须为 1 到 16384 的整数");
   const documentPrefix = env.XIANGYING_EMBEDDING_DOCUMENT_PREFIX ?? "";
   const queryPrefix = env.XIANGYING_EMBEDDING_QUERY_PREFIX ?? "";
-  const hash = new Bun.CryptoHasher("sha256")
-    .update(JSON.stringify([url, model, chunkSize, documentPrefix, queryPrefix, 1]))
-    .digest("hex");
+  const identity = [url, model, chunkSize, documentPrefix, queryPrefix, 1];
+  if (dimensions !== undefined) identity.push(dimensions);
+  const hash = new Bun.CryptoHasher("sha256").update(JSON.stringify(identity)).digest("hex");
   return {
     url,
     model,
     key: env.XIANGYING_EMBEDDING_API_KEY ?? "",
     chunkSize,
+    dimensions,
     documentPrefix,
     queryPrefix,
     hash,
@@ -68,7 +80,11 @@ async function embed(config: Config, input: string): Promise<Float32Array> {
   const response = await fetch(config.url, {
     method: "POST",
     headers,
-    body: JSON.stringify({ model: config.model, input }),
+    body: JSON.stringify({
+      model: config.model,
+      input,
+      ...(config.dimensions !== undefined ? { dimensions: config.dimensions } : {}),
+    }),
     signal: AbortSignal.timeout(30_000),
   });
   if (!response.ok) throw new Error(`嵌入端点返回 HTTP ${response.status}`);
@@ -76,6 +92,8 @@ async function embed(config: Config, input: string): Promise<Float32Array> {
   if (!result.success || result.data.data.length !== 1 || result.data.data[0].index !== 0)
     throw new Error("嵌入端点返回无效向量");
   const vector = Float32Array.from(result.data.data[0].embedding);
+  if (config.dimensions !== undefined && vector.length !== config.dimensions)
+    throw new Error("嵌入端点返回的向量维度与配置不一致");
   let norm = 0;
   for (const value of vector) {
     if (!Number.isFinite(value)) throw new Error("嵌入向量包含无效数值");
