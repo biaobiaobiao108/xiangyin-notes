@@ -1,7 +1,12 @@
 import { expect, test } from "bun:test";
 import { openDatabase } from "../server/db";
 import { createNote } from "../server/routes/note-mutations";
-import { indexOneSemanticNote, semanticConfig, semanticSearch } from "../server/semantic-search";
+import {
+  indexOneSemanticNote,
+  semanticConfig,
+  semanticIndexProgress,
+  semanticSearch,
+} from "../server/semantic-search";
 
 test("semantic index respects versions, user scope, trash and model changes", async () => {
   const requests: string[] = [];
@@ -23,16 +28,20 @@ test("semantic index respects versions, user scope, trash and model changes", as
     const banana = createNote(db, "u", "b", "香蕉", "黄色水果");
     createNote(db, "v", "c", "私人苹果", "水果");
     const config = semanticConfig(env)!;
+    expect(semanticIndexProgress(db, config.hash)).toEqual({ total: 3, ready: 0, pending: 3 });
     let result = await semanticSearch(db, env, "u", { query: "苹果" });
     expect(result.pending).toBe(2);
     while (await indexOneSemanticNote(db, config)) {}
+    expect(semanticIndexProgress(db, config.hash)).toEqual({ total: 3, ready: 3, pending: 0 });
     result = await semanticSearch(db, env, "u", { query: "苹果" });
     expect(result.pending).toBe(0);
     expect(result.notes?.map((note) => note.id)).toEqual([apple, banana]);
     db.query("UPDATE notes SET deleted_at = 1 WHERE id = ?").run(apple);
+    expect(semanticIndexProgress(db, config.hash)).toEqual({ total: 2, ready: 2, pending: 0 });
     result = await semanticSearch(db, env, "u", { query: "苹果" });
     expect(result.notes?.map((note) => note.id)).toEqual([banana]);
     db.query("UPDATE notes SET version = version + 1 WHERE id = ?").run(banana);
+    expect(semanticIndexProgress(db, config.hash)).toEqual({ total: 2, ready: 1, pending: 1 });
     result = await semanticSearch(db, env, "u", { query: "苹果" });
     expect(result.pending).toBe(1);
     expect(result.notes).toEqual([]);

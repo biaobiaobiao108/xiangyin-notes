@@ -120,6 +120,20 @@ function chunks(title: string, content: string, config: Config): string[] {
   return output;
 }
 
+export function semanticIndexProgress(database: SqliteDatabase, configHash: string) {
+  const row = database
+    .query<{ total: number; ready: number }, [string]>(
+      `
+    SELECT count(*) AS total,
+      count(CASE WHEN i.version = n.version AND i.config_hash = ? THEN 1 END) AS ready
+    FROM notes n LEFT JOIN semantic_note_index i ON i.note_id = n.id
+    WHERE n.deleted_at IS NULL
+  `,
+    )
+    .get(configHash)!;
+  return { total: row.total, ready: row.ready, pending: row.total - row.ready };
+}
+
 type Pending = { id: string; version: number; title: string; content_markdown: string };
 class SemanticIndexError extends Error {
   constructor(
@@ -134,6 +148,7 @@ export async function indexOneSemanticNote(
   database: SqliteDatabase,
   config: Config,
   retryAfter: Map<string, { version: number; time: number }> = new Map(),
+  onChunkProgress?: (completed: number, total: number) => void,
 ): Promise<boolean> {
   database
     .query(
@@ -156,7 +171,11 @@ export async function indexOneSemanticNote(
   const vectors: Float32Array[] = [];
   try {
     parts = chunks(note.title, searchableNoteTextFromMarkdown(note.content_markdown), config);
-    for (const part of parts) vectors.push(await embed(config, part));
+    onChunkProgress?.(0, parts.length);
+    for (const part of parts) {
+      vectors.push(await embed(config, part));
+      onChunkProgress?.(vectors.length, parts.length);
+    }
     if (vectors.some((vector) => vector.length !== vectors[0].length))
       throw new Error("维度不一致");
   } catch {
@@ -205,35 +224,53 @@ export function startSemanticIndexer(database: SqliteDatabase, env: Environment)
   let timer: ReturnType<typeof setTimeout> | undefined;
   let running: Promise<void> = Promise.resolve();
   let delay = 1000;
-  let indexed = 0;
   let reportedIdle = false;
   const retryAfter = new Map<string, { version: number; time: number }>();
   const run = () => {
     running = (async () => {
       try {
-        const hasWork = await indexOneSemanticNote(database, activeConfig, retryAfter);
+        const hasWork = await indexOneSemanticNote(
+          database,
+          activeConfig,
+          retryAfter,
+          (completed, total) => {
+            if (total > 1 && (completed === 0 || (completed % 10 === 0 && completed < total)))
+              console.info(`[semantic] 正在索引笔记：片段 ${completed}/${total}`);
+          },
+        );
         delay = 1000;
         if (hasWork) {
-          indexed += 1;
-          reportedIdle = false;
-          if (indexed % 20 === 0) console.info(`[semantic] 本次启动已处理 ${indexed} 篇笔记`);
-        } else if (!reportedIdle) {
+          const progress = semanticIndexProgress(database, activeConfig.hash);
           console.info(
-            `[semantic] 索引暂时空闲，本次启动处理 ${indexed} 篇笔记${retryAfter.size ? "，失败的笔记将重试" : ""}`,
+            `[semantic] 索引进度：${progress.ready}/${progress.total} 篇完成，${progress.pending} 篇待处理`,
+          );
+          reportedIdle = false;
+        } else if (!reportedIdle) {
+          const progress = semanticIndexProgress(database, activeConfig.hash);
+          console.info(
+            progress.pending === 0
+              ? `[semantic] 索引完成：${progress.ready}/${progress.total} 篇`
+              : `[semantic] 索引等待重试：${progress.ready}/${progress.total} 篇完成，${progress.pending} 篇待处理`,
           );
           reportedIdle = true;
         }
         if (!stopped) timer = setTimeout(run, hasWork ? 0 : 5000);
       } catch (error) {
-        if (error instanceof SemanticIndexError)
+        if (error instanceof SemanticIndexError) {
           retryAfter.set(error.noteId, { version: error.version, time: Date.now() + 60_000 });
-        console.warn("[semantic] 索引失败，将稍后重试");
+          console.warn("[semantic] 笔记索引失败，将稍后重试");
+        } else {
+          console.error("[semantic] 索引处理失败，将稍后重试", error);
+        }
         delay = Math.min(delay * 2, 60_000);
         if (!stopped) timer = setTimeout(run, delay);
       }
     })();
   };
-  console.info("[semantic] 索引服务已启动");
+  const initial = semanticIndexProgress(database, activeConfig.hash);
+  console.info(
+    `[semantic] 索引服务已启动：${initial.ready}/${initial.total} 篇完成，${initial.pending} 篇待处理`,
+  );
   run();
   return async () => {
     stopped = true;
