@@ -39,11 +39,36 @@ test("semantic index respects versions, user scope, trash and model changes", as
     expect(semanticIndexProgress(db, config.hash)).toEqual({ total: 3, ready: 3, pending: 0 });
     result = await semanticSearch(db, env, "u", { query: "苹果" });
     expect(result.pending).toBe(0);
-    expect(result.notes?.map((note) => note.id)).toEqual([apple, banana]);
+    expect(result.notes?.map((note) => note.id)).toEqual([apple]);
+    const unfiltered = await semanticSearch(
+      db,
+      { ...env, XIANGYING_EMBEDDING_MIN_SCORE: "0" },
+      "u",
+      { query: "苹果" },
+    );
+    expect(unfiltered.notes?.map((note) => note.id)).toEqual([apple, banana]);
+    expect(semanticConfig(env)?.hash).toBe(
+      semanticConfig({ ...env, XIANGYING_EMBEDDING_MIN_SCORE: "0" })?.hash,
+    );
+    expect(semanticConfig(env)?.hash).toBe(
+      semanticConfig({ ...env, XIANGYING_EMBEDDING_QUERY_PREFIX: "query: " })?.hash,
+    );
+    const prefixed = await semanticSearch(
+      db,
+      { ...env, XIANGYING_EMBEDDING_QUERY_PREFIX: "query: " },
+      "u",
+      { query: "苹果" },
+    );
+    expect(prefixed.pending).toBe(0);
+    expect(prefixed.notes?.map((note) => note.id)).toEqual([apple]);
+    expect(requests.at(-1)).toBe("query: 苹果");
+    for (const invalid of ["NaN", "Infinity", "-1.1", "1.1", "invalid"]) {
+      expect(() => semanticConfig({ ...env, XIANGYING_EMBEDDING_MIN_SCORE: invalid })).toThrow();
+    }
     db.query("UPDATE notes SET deleted_at = 1 WHERE id = ?").run(apple);
     expect(semanticIndexProgress(db, config.hash)).toEqual({ total: 2, ready: 2, pending: 0 });
     result = await semanticSearch(db, env, "u", { query: "苹果" });
-    expect(result.notes?.map((note) => note.id)).toEqual([banana]);
+    expect(result.notes).toEqual([]);
     db.query("UPDATE notes SET version = version + 1 WHERE id = ?").run(banana);
     expect(semanticIndexProgress(db, config.hash)).toEqual({ total: 2, ready: 1, pending: 1 });
     result = await semanticSearch(db, env, "u", { query: "苹果" });

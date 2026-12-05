@@ -20,6 +20,7 @@ type Config = {
   dimensions?: number;
   documentPrefix: string;
   queryPrefix: string;
+  minScore: number;
   hash: string;
   concurrency: number;
 };
@@ -57,7 +58,12 @@ export function semanticConfig(env: Environment): Config | null {
     throw new Error("嵌入并发数必须为 1 到 16 的整数");
   const documentPrefix = env.XIANGYING_EMBEDDING_DOCUMENT_PREFIX ?? "";
   const queryPrefix = env.XIANGYING_EMBEDDING_QUERY_PREFIX ?? "";
-  const identity = [url, model, chunkSize, documentPrefix, queryPrefix, 1];
+  const rawMinScore = env.XIANGYING_EMBEDDING_MIN_SCORE?.trim();
+  const minScore = rawMinScore ? Number(rawMinScore) : 0.5;
+  if (!Number.isFinite(minScore) || minScore < -1 || minScore > 1)
+    throw new Error("语义搜索最低相似度必须为 -1 到 1 的数字");
+  // 保留原查询前缀的位置，使未配置查询前缀的已有索引继续有效。
+  const identity = [url, model, chunkSize, documentPrefix, "", 1];
   if (dimensions !== undefined) identity.push(dimensions);
   const hash = new Bun.CryptoHasher("sha256").update(JSON.stringify(identity)).digest("hex");
   return {
@@ -68,6 +74,7 @@ export function semanticConfig(env: Environment): Config | null {
     dimensions,
     documentPrefix,
     queryPrefix,
+    minScore,
     hash,
     concurrency,
   };
@@ -381,6 +388,7 @@ export async function semanticSearch(
   userId: string,
   input: { query: string; view?: string; notebookId?: string; limit?: number },
 ) {
+  const startedAt = performance.now();
   let config: Config | null;
   try {
     config = semanticConfig(env);
@@ -436,9 +444,20 @@ export async function semanticSearch(
     if (!scores.has(row.id) || score > scores.get(row.id)!.score)
       scores.set(row.id, { score, text: row.text, ordinal: row.ordinal });
   }
-  const ranked = [...scores]
-    .sort((a, b) => b[1].score - a[1].score || a[0].localeCompare(b[0]))
-    .slice(0, Math.max(1, Math.min(input.limit ?? SEMANTIC_SEARCH_LIMIT, SEMANTIC_SEARCH_LIMIT)));
+  const sorted = [...scores].sort((a, b) => b[1].score - a[1].score || a[0].localeCompare(b[0]));
+  const matching = sorted.filter(([, match]) => match.score >= config.minScore);
+  const ranked = matching.slice(
+    0,
+    Math.max(1, Math.min(input.limit ?? SEMANTIC_SEARCH_LIMIT, SEMANTIC_SEARCH_LIMIT)),
+  );
+  console.info(
+    `[semantic] 搜索：阈值 ${config.minScore}，候选 ${scores.size} 篇，达标 ${matching.length} 篇，返回 ${ranked.length} 篇，最高分 ${
+      sorted
+        .slice(0, SEMANTIC_SEARCH_LIMIT)
+        .map(([, match]) => match.score.toFixed(3))
+        .join(", ") || "无"
+    }，耗时 ${Math.round(performance.now() - startedAt)}ms`,
+  );
   const read = database.query<NoteRow & { tags_json: string }, [string, string]>(
     `SELECT ${NOTE_LIST_SELECT} FROM ${NOTE_FROM} WHERE n.id = ? AND n.user_id = ? AND n.deleted_at IS NULL`,
   );
