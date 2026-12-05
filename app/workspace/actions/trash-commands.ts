@@ -60,6 +60,18 @@ export function getBatchTrashEntries(notes: readonly NoteSummary[], noteIds: rea
     .map((note) => ({ id: note.id, version: note.version }));
 }
 
+function collectNoteVersions(
+  notes: readonly NoteSummary[],
+  noteIds: readonly string[],
+  overrides?: ReadonlyMap<string, number>,
+) {
+  const versions = new Map(overrides ?? []);
+  for (const { id, version } of getBatchTrashEntries(notes, noteIds)) {
+    if (!versions.has(id)) versions.set(id, version);
+  }
+  return versions;
+}
+
 export async function changeNoteDeletedState(options: UseTrashActionsOptions, deleted: boolean) {
   const { refs, saveQueue, list, ui } = options;
   refs.flushEditorDraftRef.current();
@@ -113,12 +125,14 @@ export async function performBatchDelete(
   versions?: ReadonlyMap<string, number>,
 ) {
   const { refs, saveQueue, list, ui } = options;
-  refs.flushEditorDraftRef.current();
   const ids = [...new Set(noteIds)];
   if (!ids.length) return;
   if (refs.emptyingTrashRef.current || refs.trashOperationsRef.current.size) {
     throw new ApiError(409, "TRASH_BUSY", "回收站正在处理其他操作，请稍后重试");
   }
+  // 列表会在回收站操作开始时隐藏目标笔记，版本必须在此之前固定下来。
+  const expectedVersions = collectNoteVersions(refs.notesRef.current, ids, versions);
+  refs.flushEditorDraftRef.current();
 
   ids.forEach((id) => refs.trashOperationsRef.current.add(id));
   ui.setPendingTrashCount(refs.trashOperationsRef.current.size);
@@ -131,18 +145,13 @@ export async function performBatchDelete(
         if (savedVersion !== undefined) savedVersions.set(id, savedVersion);
       }),
     );
-    const entries = versions
-      ? ids.map((id) => {
-          const version = savedVersions.get(id) ?? versions.get(id);
-          if (version === undefined) {
-            throw new ApiError(409, "NOTE_SELECTION_STALE", "笔记版本不可用，请刷新后重试");
-          }
-          return { id, version };
-        })
-      : getBatchTrashEntries(refs.notesRef.current, ids);
-    if (entries.length !== ids.length) {
-      throw new ApiError(409, "NOTE_SELECTION_STALE", "选中的笔记已不在当前列表，请重新选择");
-    }
+    const entries = ids.map((id) => {
+      const version = savedVersions.get(id) ?? expectedVersions.get(id);
+      if (version === undefined) {
+        throw new ApiError(409, "NOTE_SELECTION_STALE", "选中的笔记已不在当前列表，请重新选择");
+      }
+      return { id, version };
+    });
     const result = permanent ? await api.deleteNotes(entries) : await api.moveNotesToTrash(entries);
     for (const id of result.deletedIds) saveQueue.clearPendingForNote(id);
     list.removeManyFromList(result.deletedIds);
@@ -157,22 +166,32 @@ export async function performBatchDelete(
 
 export async function performBatchRestore(options: UseTrashActionsOptions, noteIds: string[]) {
   const { refs, saveQueue, list, ui } = options;
-  refs.flushEditorDraftRef.current();
   const ids = [...new Set(noteIds)];
   if (!ids.length) return;
   if (refs.emptyingTrashRef.current || refs.trashOperationsRef.current.size) {
     throw new ApiError(409, "TRASH_BUSY", "回收站正在处理其他操作，请稍后重试");
   }
+  const expectedVersions = collectNoteVersions(refs.notesRef.current, ids);
+  refs.flushEditorDraftRef.current();
 
   ids.forEach((id) => refs.trashOperationsRef.current.add(id));
   ui.setPendingTrashCount(refs.trashOperationsRef.current.size);
   list.invalidateCollections();
   try {
-    await Promise.all(ids.map((id) => saveQueue.runSave(id)));
-    const entries = getBatchTrashEntries(refs.notesRef.current, ids);
-    if (entries.length !== ids.length) {
-      throw new ApiError(409, "NOTE_SELECTION_STALE", "选中的笔记已不在当前列表，请重新选择");
-    }
+    const savedVersions = new Map<string, number>();
+    await Promise.all(
+      ids.map(async (id) => {
+        const savedVersion = await saveQueue.runSave(id);
+        if (savedVersion !== undefined) savedVersions.set(id, savedVersion);
+      }),
+    );
+    const entries = ids.map((id) => {
+      const version = savedVersions.get(id) ?? expectedVersions.get(id);
+      if (version === undefined) {
+        throw new ApiError(409, "NOTE_SELECTION_STALE", "选中的笔记已不在当前列表，请重新选择");
+      }
+      return { id, version };
+    });
     const result = await api.restoreNotes(entries);
     for (const id of result.restoredIds) saveQueue.clearPendingForNote(id);
     list.removeManyFromList(result.restoredIds);
@@ -213,19 +232,19 @@ export async function restoreNoteFromTrashList(options: UseTrashActionsOptions, 
   if (refs.emptyingTrashRef.current || refs.trashOperationsRef.current.size > 0) {
     throw new ApiError(409, "TRASH_BUSY", "回收站正在处理其他操作，请稍后重试");
   }
+  const target = refs.notesRef.current.find((note) => note.id === noteId);
+  if (!target || !target.deletedAt) {
+    throw new ApiError(409, "NOTE_SELECTION_STALE", "这篇笔记已不在回收站，请刷新后重试");
+  }
   refs.flushEditorDraftRef.current();
   refs.trashOperationsRef.current.add(noteId);
   ui.setPendingTrashCount(refs.trashOperationsRef.current.size);
   list.invalidateCollections();
   try {
-    await saveQueue.runSave(noteId);
-    const current = refs.notesRef.current.find((note) => note.id === noteId);
-    if (!current || !current.deletedAt) {
-      throw new ApiError(409, "NOTE_SELECTION_STALE", "这篇笔记已不在回收站，请刷新后重试");
-    }
+    const savedVersion = await saveQueue.runSave(noteId);
     await api.updateNote(
       noteId,
-      { version: current.version, deleted: false },
+      { version: savedVersion ?? target.version, deleted: false },
       { response: "summary" },
     );
     list.removeFromList(noteId);
