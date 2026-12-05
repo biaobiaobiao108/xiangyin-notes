@@ -17,6 +17,7 @@ import {
   LoaderCircle,
   NotebookPen,
   Plus,
+  BrainCircuit,
   Search,
   SquareKanban,
   X,
@@ -309,7 +310,8 @@ export const Sidebar = memo(function Sidebar({
           aria-label={searchMode === "semantic" ? "切换为普通搜索" : "切换为语义搜索"}
           aria-pressed={searchMode === "semantic"}
         >
-          <Search size={17} aria-hidden="true" />
+          <Search className="search-mode-keyword" size={17} aria-hidden="true" />
+          <BrainCircuit className="search-mode-semantic" size={17} aria-hidden="true" />
         </button>
         <input
           ref={searchRef}

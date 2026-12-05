@@ -8,6 +8,7 @@ import {
   NotebookPen,
   SquareKanban,
   Pencil,
+  BrainCircuit,
   Search,
   SquarePen,
   Trash2,
@@ -360,7 +361,8 @@ export function MobileBottomBar({
           aria-label={searchMode === "semantic" ? "切换为普通搜索" : "切换为语义搜索"}
           aria-pressed={searchMode === "semantic"}
         >
-          <Search size={21} aria-hidden="true" />
+          <Search className="search-mode-keyword" size={21} aria-hidden="true" />
+          <BrainCircuit className="search-mode-semantic" size={21} aria-hidden="true" />
         </button>
         <input
           ref={searchRef}
