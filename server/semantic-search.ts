@@ -19,7 +19,7 @@ import {
   SEMANTIC_EVIDENCE_SCORE_GAP,
   selectSemanticEvidence,
 } from "./semantic-evidence";
-import { fusePassages, passageTerms, rerankPassages } from "./semantic-hybrid";
+import { fusePassages, passageTerms, removeQueryEcho, rerankPassages } from "./semantic-hybrid";
 import type { NoteSummary } from "../shared/types";
 import { normalizeNoteId } from "../shared/note-id";
 
@@ -1194,21 +1194,34 @@ async function structuredSearchResults(
     JOIN notes n ON n.id = i.note_id AND n.semantic_revision = i.version
     WHERE c.note_id = ? AND c.ordinal = ? AND ${visible}
   `);
+  const withoutEcho = removeQueryEcho(query);
   const passages = candidates.flatMap((candidate) => {
     const row = readPassage.get(config.hash, candidate.id, candidate.ordinal, ...scopeParams);
-    return row ? [{ ...candidate, ...row }] : [];
+    return row
+      ? [
+          {
+            ...candidate,
+            ...row,
+            rerankText: withoutEcho(row.text.slice(config.documentPrefix.length)),
+          },
+        ]
+      : [];
   });
+  const modelCandidates = passages.filter(({ rerankText }) => rerankText);
   const reranked = await rerankPassages(
     env,
     query,
-    passages.map(({ text }) => text.slice(config.documentPrefix.length)),
+    modelCandidates.map(({ rerankText }) => rerankText),
     input.signal,
   );
   if (input.signal?.aborted)
     return { error: { code: "SEMANTIC_SEARCH_CANCELLED", message: "语义搜索已取消" } };
-  const ordered = passages.map((passage, index) => ({
+  const relevanceByPassage = new Map(
+    modelCandidates.map((passage, index) => [passage, reranked?.get(index)]),
+  );
+  const ordered = passages.map((passage) => ({
     ...passage,
-    relevance: reranked?.get(index),
+    relevance: relevanceByPassage.get(passage),
   }));
   if (reranked)
     ordered.sort(

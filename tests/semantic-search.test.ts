@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { rebuildSemanticIndex } from "../server/semantic-rebuild";
-import { passageTerms } from "../server/semantic-hybrid";
+import { passageTerms, removeQueryEcho } from "../server/semantic-hybrid";
 import { openDatabase } from "../server/db";
 import { createNote } from "../server/routes/note-mutations";
 import {
@@ -1100,6 +1100,17 @@ test("semantic evidence shortlists use the final best score instead of scan orde
   }
 });
 
+test("reranking masks repeated question lines while retaining the answer", () => {
+  const strip = removeQueryEcho("How do I rotate the API key?");
+  expect(strip("How do I rotate the API key?\nRun keys rotate.")).toBe("Run keys rotate.");
+  expect(strip("Manual\n“How do I rotate the API key?”\nRun keys rotate.")).toBe(
+    "Manual\n\nRun keys rotate.",
+  );
+  expect(strip("How do I rotate the API key in a staging environment?")).toBe(
+    "How do I rotate the API key in a staging environment?",
+  );
+});
+
 test("structured search builds beside the live index and reranks actual source passages", async () => {
   const seen: string[][] = [];
   let failRerank = false;
@@ -1197,6 +1208,8 @@ test("structured search builds beside the live index and reranks actual source p
       seen[0].some((document) => document.includes("参数 取值") && document.includes("124 MiB")),
     ).toBe(true);
     expect(seen[0].some((document) => document.includes("私有压缩包"))).toBe(false);
+    expect(seen[0].some((document) => document.includes("请见用户手册。"))).toBe(true);
+    expect(seen[0].every((document) => !document.includes(query))).toBe(true);
     expect(result.notes?.find(({ id }) => id === review)?.semanticSnippet).toBeUndefined();
     expect(result.notes?.[0]?.semanticRelatedEvidence).toMatchObject([
       {

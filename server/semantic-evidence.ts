@@ -1,6 +1,7 @@
 import { normalizeSemanticText, semanticDiagramFingerprint } from "../shared/semantic-text";
 import type { SemanticAnchor, SemanticEvidence } from "../shared/types";
 import { semanticChunks, textCharacters, type projectSemanticSource } from "./semantic-chunks";
+import { removeQueryEcho } from "./semantic-hybrid";
 
 export const SEMANTIC_EVIDENCE_CANDIDATES = 6;
 export const SEMANTIC_EVIDENCE_SCORE_GAP = 0.04;
@@ -296,6 +297,7 @@ function queryEvidence(query: string, structured = false) {
     relevance,
     intent: structured ? undefined : answerIntent(phrase),
     structured,
+    withoutEcho: structured ? removeQueryEcho(query) : undefined,
   };
 }
 
@@ -463,7 +465,9 @@ function makePassage(
     const overlap = Math.min(range.end, hit.end) - Math.max(range.start, hit.start);
     if (overlap <= 0) continue;
     const text = normalizeSemanticText(source.text.slice(range.start, range.end));
-    const rank = query.relevance(span.kind === "heading" ? "" : text, heading);
+    const evidenceText = query.withoutEcho ? query.withoutEcho(text) : text;
+    if (!evidenceText) continue;
+    const rank = query.relevance(span.kind === "heading" ? "" : evidenceText, heading);
     const answersQuery =
       span.kind !== "heading" &&
       span.kind !== "diagram" &&

@@ -25,6 +25,17 @@ const FILLER = new Set([
   "can",
 ]);
 
+export function removeQueryEcho(query: string) {
+  const phrase = query.trim().replace(/[。！？!?：:]+$/u, "");
+  if (phrase.length < 8 || !/[\s\p{Script=Han}]/u.test(phrase)) return (text: string) => text;
+  // Remove a verbatim question only when it stands on its own. The answer can follow it on the same line.
+  const repeat = new RegExp(
+    `(^|[。！？!?\\n])\\s*[“"「]?${RegExp.escape(phrase)}(?:[”"」]?[。！？!?：:]+[”"」]?|[”"」]?(?=$|\\n))`,
+    "giu",
+  );
+  return (text: string) => text.replace(repeat, "$1").trim();
+}
+
 export function passageTerms(text: string) {
   const normalized = text.normalize("NFKC").toLowerCase();
   const words = new Set<string>();
