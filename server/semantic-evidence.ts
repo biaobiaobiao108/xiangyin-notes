@@ -10,7 +10,7 @@ const CONTEXT_LENGTH = 32;
 const NEARBY_SPANS = 24;
 const NEARBY_LENGTH = 1500;
 
-type Candidate = { ordinal: number; score: number; text: string };
+type Candidate = { ordinal: number; score: number; text: string; range?: TextRange };
 type Projection = ReturnType<typeof projectSemanticSource>;
 type Span = Projection["spans"][number];
 type TextRange = { start: number; end: number };
@@ -261,7 +261,7 @@ function answerIntent(query: string): AnswerIntent | undefined {
   };
 }
 
-function queryEvidence(query: string) {
+function queryEvidence(query: string, structured = false) {
   const phrase = normalizeSemanticText(query).normalize("NFKC").toLowerCase();
   const positivePhrase = phrase.replace(
     /(?:避免(?:通过|使用)?|不要(?:通过|使用)?|无需(?:通过|使用)?)\p{Script=Han}{2,}/gu,
@@ -282,14 +282,21 @@ function queryEvidence(query: string) {
     const section = sections.at(-1) ?? "";
     let rank = phrase.length > 1 && body.includes(phrase) ? 12 : 0;
     if (sections.some((part) => part.length >= 2 && phrase.includes(part))) rank += 10;
-    if (narrative && !rights.test(query) && rights.test(section)) return 0;
+    if (!structured && narrative && !rights.test(query) && rights.test(section)) return 0;
     for (const term of terms) {
       if (body.includes(term)) rank += Math.min(6, term.length) * 2;
       else if (section.includes(term)) rank += Math.min(6, term.length);
     }
     return rank;
   };
-  return { code, diagram, diagramSource, relevance, intent: answerIntent(phrase) };
+  return {
+    code: code || structured,
+    diagram: diagram || structured,
+    diagramSource,
+    relevance,
+    intent: structured ? undefined : answerIntent(phrase),
+    structured,
+  };
 }
 
 function trimRange(text: string, range: TextRange) {
@@ -445,9 +452,14 @@ function makePassage(
   let bestOverlap = 0;
   for (const candidate of ranges) {
     const clippedStart = hit.start - candidate.start >= MAX_SNIPPET_GRAPHEMES;
-    const range = clippedStart
-      ? trimRange(source.text, { start: hit.start, end: candidate.end })
-      : candidate;
+    const range = query.structured
+      ? trimRange(source.text, {
+          start: Math.max(candidate.start, hit.start),
+          end: Math.min(candidate.end, hit.end),
+        })
+      : clippedStart
+        ? trimRange(source.text, { start: hit.start, end: candidate.end })
+        : candidate;
     const overlap = Math.min(range.end, hit.end) - Math.max(range.start, hit.start);
     if (overlap <= 0) continue;
     const text = normalizeSemanticText(source.text.slice(range.start, range.end));
@@ -643,21 +655,37 @@ export function selectSemanticEvidence(
 } {
   const matches = new Map(candidates.map((candidate) => [candidate.ordinal, candidate]));
   const hits = new Map<number, TextRange>();
-  const lastOrdinal = Math.max(...matches.keys());
-  let ordinal = 0;
-  for (const chunk of semanticChunks(title, source.text, config)) {
-    const match = matches.get(ordinal);
-    if (match) {
-      if (chunk.text !== match.text)
+  const structured = candidates.some((candidate) => candidate.range);
+  if (structured) {
+    for (const { ordinal, range, text } of candidates) {
+      if (
+        !range ||
+        range.start < 0 ||
+        range.end < range.start ||
+        range.end > source.text.length ||
+        (range.start !== range.end &&
+          !text.endsWith("\n" + source.text.slice(range.start, range.end)))
+      )
         return { semanticEvidence: { version: 1 }, fallback: "unaligned" };
-      hits.set(ordinal, chunk);
+      hits.set(ordinal, range);
     }
-    if (ordinal++ >= lastOrdinal) break;
+  } else {
+    const lastOrdinal = Math.max(...matches.keys());
+    let ordinal = 0;
+    for (const chunk of semanticChunks(title, source.text, config)) {
+      const match = matches.get(ordinal);
+      if (match) {
+        if (chunk.text !== match.text)
+          return { semanticEvidence: { version: 1 }, fallback: "unaligned" };
+        hits.set(ordinal, chunk);
+      }
+      if (ordinal++ >= lastOrdinal) break;
+    }
   }
   if (hits.size !== matches.size)
     return { semanticEvidence: { version: 1 }, fallback: "unaligned" };
 
-  const queryInfo = queryEvidence(query);
+  const queryInfo = queryEvidence(query, structured);
   const headings = headingPaths(source, hits.values());
   let selected: { passage: Passage; ordinal: number } | undefined;
   for (const candidate of candidates) {
@@ -681,6 +709,7 @@ export function selectSemanticEvidence(
   }
   if (!selected) return { semanticEvidence: { version: 1 }, fallback: "empty" };
   if (!selected.passage.answersQuery) {
+    if (structured) return { ...presentation(source, selected.passage), ordinal: selected.ordinal };
     const nearby = nearbyAnswer(source, selected.passage, queryInfo);
     if (nearby) return { ...presentation(source, nearby), ordinal: selected.ordinal };
   }

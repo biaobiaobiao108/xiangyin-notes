@@ -10,6 +10,7 @@ import {
 import {
   projectSemanticSource,
   semanticChunks,
+  structuredSemanticChunks,
   textCharacters,
   type WikiLinkText,
 } from "./semantic-chunks";
@@ -18,6 +19,7 @@ import {
   SEMANTIC_EVIDENCE_SCORE_GAP,
   selectSemanticEvidence,
 } from "./semantic-evidence";
+import { fusePassages, passageTerms, rerankPassages } from "./semantic-hybrid";
 import type { NoteSummary } from "../shared/types";
 import { normalizeNoteId } from "../shared/note-id";
 
@@ -28,8 +30,38 @@ export const SEMANTIC_INDEX_VECTOR_SIZE_CANDIDATE_KEY = "semantic-index-vector-s
 const SEMANTIC_INDEX_FORMAT_VERSION = "text-v2-grapheme-v1";
 const MAX_SEMANTIC_INDEX_ATTEMPTS = 8;
 const DEFAULT_MAX_SCAN_CHUNKS = 250_000;
+export const STRUCTURED_ACTIVE_KEY = "semantic-structured-active";
+
+const LEGACY_STORAGE = {
+  index: "semantic_note_index",
+  chunks: "semantic_note_chunks",
+  pending: "semantic_pending_chunks",
+  jobs: "semantic_index_jobs",
+  configKey: SEMANTIC_INDEX_CONFIG_KEY,
+  vectorKey: SEMANTIC_INDEX_VECTOR_SIZE_KEY,
+  vectorCandidateKey: SEMANTIC_INDEX_VECTOR_SIZE_CANDIDATE_KEY,
+};
+const STRUCTURED_STORAGE = {
+  index: "semantic_structured_index",
+  chunks: "semantic_structured_chunks",
+  pending: "semantic_structured_pending",
+  jobs: "semantic_structured_jobs",
+  configKey: "semantic-structured-config",
+  vectorKey: "semantic-structured-vector-size",
+  vectorCandidateKey: "semantic-structured-vector-size-candidate",
+};
+type Storage = typeof LEGACY_STORAGE;
 
 type Environment = Record<string, string | undefined>;
+type SearchInput = {
+  query: string;
+  view?: string;
+  notebookId?: string;
+  limit?: number;
+  signal?: AbortSignal;
+};
+type ScoredChunk = { score: number; ordinal: number };
+type ScoredNote = ScoredChunk & { revision: number; shortlist: ScoredChunk[] };
 type Config = {
   url: string;
   model: string;
@@ -44,6 +76,7 @@ type Config = {
   hash: string;
   concurrency: number;
   maxScanChunks: number;
+  storage: Storage;
 };
 
 export function semanticConfig(env: Environment): Config | null {
@@ -118,7 +151,75 @@ export function semanticConfig(env: Environment): Config | null {
     hash,
     concurrency,
     maxScanChunks,
+    storage: LEGACY_STORAGE,
   };
+}
+
+export function structuredSemanticConfig(config: Config): Config {
+  return {
+    ...config,
+    hash: new Bun.CryptoHasher("sha256")
+      .update(
+        JSON.stringify([
+          config.url,
+          config.model,
+          config.chunkSize,
+          config.documentPrefix,
+          config.dimensions,
+          "structure-v1",
+        ]),
+      )
+      .digest("hex"),
+    storage: STRUCTURED_STORAGE,
+  };
+}
+
+export function clearStructuredSemanticIndex(database: SqliteDatabase) {
+  database
+    .transaction(() => {
+      database.exec(
+        "DELETE FROM semantic_structured_pending; DELETE FROM semantic_structured_index; DELETE FROM semantic_structured_jobs;",
+      );
+      database
+        .query("DELETE FROM app_metadata WHERE key IN (?, ?, ?, ?)")
+        .run(
+          STRUCTURED_ACTIVE_KEY,
+          STRUCTURED_STORAGE.configKey,
+          STRUCTURED_STORAGE.vectorKey,
+          STRUCTURED_STORAGE.vectorCandidateKey,
+        );
+    })
+    .immediate();
+}
+
+function useStructured(config: Config) {
+  return config.storage === STRUCTURED_STORAGE;
+}
+
+function activeStructuredHash(database: SqliteDatabase) {
+  return database
+    .query<{ value: string }, [string]>("SELECT value FROM app_metadata WHERE key = ?")
+    .get(STRUCTURED_ACTIVE_KEY)?.value;
+}
+
+export function activateStructuredIndex(database: SqliteDatabase, config: Config) {
+  if (!useStructured(config) || activeStructuredHash(database) === config.hash) return false;
+  return database
+    .transaction(() => {
+      if (
+        queuedConfiguration(database, config.storage) !== config.hash ||
+        database.query("SELECT 1 FROM semantic_structured_jobs LIMIT 1").get() ||
+        !indexedVectorSize(database, config.storage)
+      )
+        return false;
+      const progress = semanticIndexProgress(database, config.hash, config.storage);
+      if (progress.ready !== progress.total || progress.failed) return false;
+      database
+        .query("INSERT OR REPLACE INTO app_metadata(key, value) VALUES (?, ?)")
+        .run(STRUCTURED_ACTIVE_KEY, config.hash);
+      return true;
+    })
+    .immediate();
 }
 
 function isLoopbackHost(hostname: string) {
@@ -230,13 +331,17 @@ function cosineSimilarity(query: Float32Array, candidate: Float32Array, queryNor
   return score;
 }
 
-export function semanticIndexProgress(database: SqliteDatabase, configHash: string) {
+export function semanticIndexProgress(
+  database: SqliteDatabase,
+  configHash: string,
+  storage = LEGACY_STORAGE,
+) {
   const row = database
     .query<{ total: number; ready: number }, [string]>(
       `
     SELECT count(*) AS total,
       count(CASE WHEN i.version = n.semantic_revision AND i.config_hash = ? THEN 1 END) AS ready
-    FROM notes n LEFT JOIN semantic_note_index i ON i.note_id = n.id
+    FROM notes n LEFT JOIN ${storage.index} i ON i.note_id = n.id
     WHERE n.deleted_at IS NULL
   `,
     )
@@ -244,7 +349,7 @@ export function semanticIndexProgress(database: SqliteDatabase, configHash: stri
   const failed =
     database
       .query<{ count: number }, []>(
-        "SELECT count(*) AS count FROM semantic_index_jobs WHERE failed_at IS NOT NULL",
+        `SELECT count(*) AS count FROM ${storage.jobs} WHERE failed_at IS NOT NULL`,
       )
       .get()?.count ?? 0;
   return {
@@ -263,25 +368,25 @@ type Pending = {
   content_markdown: string;
 };
 
-function queuedConfiguration(database: SqliteDatabase) {
+function queuedConfiguration(database: SqliteDatabase, storage: Storage) {
   return database
     .query<{ value: string }, [string]>("SELECT value FROM app_metadata WHERE key = ?")
-    .get(SEMANTIC_INDEX_CONFIG_KEY)?.value;
+    .get(storage.configKey)?.value;
 }
 
-function indexedVectorSize(database: SqliteDatabase) {
+function indexedVectorSize(database: SqliteDatabase, storage: Storage) {
   const row = database
     .query<{ value: string }, [string]>("SELECT value FROM app_metadata WHERE key = ?")
-    .get(SEMANTIC_INDEX_VECTOR_SIZE_KEY);
+    .get(storage.vectorKey);
   if (!row) return undefined;
   const size = Number(row.value);
   return Number.isSafeInteger(size) && size > 0 ? size : undefined;
 }
 
-function vectorSizeCandidate(database: SqliteDatabase) {
+function vectorSizeCandidate(database: SqliteDatabase, storage: Storage) {
   const value = database
     .query<{ value: string }, [string]>("SELECT value FROM app_metadata WHERE key = ?")
-    .get(SEMANTIC_INDEX_VECTOR_SIZE_CANDIDATE_KEY)?.value;
+    .get(storage.vectorCandidateKey)?.value;
   if (!value) return undefined;
   const [sizeText, countText] = value.split(":");
   const size = Number(sizeText);
@@ -291,10 +396,8 @@ function vectorSizeCandidate(database: SqliteDatabase) {
   return { size, count };
 }
 
-function clearVectorSizeCandidate(database: SqliteDatabase) {
-  database
-    .query("DELETE FROM app_metadata WHERE key = ?")
-    .run(SEMANTIC_INDEX_VECTOR_SIZE_CANDIDATE_KEY);
+function clearVectorSizeCandidate(database: SqliteDatabase, storage: Storage) {
+  database.query("DELETE FROM app_metadata WHERE key = ?").run(storage.vectorCandidateKey);
 }
 
 function acceptVectorSize(
@@ -302,22 +405,23 @@ function acceptVectorSize(
   configHash: string,
   beforeRequest: number | undefined,
   size: number,
+  storage: Storage,
 ) {
   if (!Number.isSafeInteger(size) || size <= 0) return false;
-  const current = indexedVectorSize(database);
+  const current = indexedVectorSize(database, storage);
   if (current === size) {
-    clearVectorSizeCandidate(database);
+    clearVectorSizeCandidate(database, storage);
     return true;
   }
   // Another response may have changed dimensions while this request was in flight.
   if (current !== beforeRequest) return false;
   if (current !== undefined) {
-    const candidate = vectorSizeCandidate(database);
+    const candidate = vectorSizeCandidate(database, storage);
     const count = candidate?.size === size ? candidate.count + 1 : 1;
     if (count < 2) {
       database
         .query("INSERT OR REPLACE INTO app_metadata (key, value) VALUES (?, ?)")
-        .run(SEMANTIC_INDEX_VECTOR_SIZE_CANDIDATE_KEY, `${size}:${count}`);
+        .run(storage.vectorCandidateKey, `${size}:${count}`);
       return false;
     }
   }
@@ -325,50 +429,46 @@ function acceptVectorSize(
     .transaction(() => {
       const removed = database
         .query<{ note_id: string }, [string, number]>(
-          `DELETE FROM semantic_note_index
+          `DELETE FROM ${storage.index}
            WHERE config_hash = ? AND note_id IN (
-             SELECT note_id FROM semantic_note_chunks WHERE length(embedding) != ?
+             SELECT note_id FROM ${storage.chunks} WHERE length(embedding) != ?
            )
            RETURNING note_id`,
         )
         .all(configHash, size);
       const requeue = database.query(`
-        INSERT INTO semantic_index_jobs (note_id)
+        INSERT INTO ${storage.jobs} (note_id)
         SELECT id FROM notes WHERE id = ? AND deleted_at IS NULL
         ON CONFLICT(note_id) DO UPDATE SET
           available_at = 0, attempts = 0, last_error = NULL, failed_at = NULL
       `);
       for (const { note_id } of removed) requeue.run(note_id);
       database
-        .query(
-          "DELETE FROM semantic_pending_chunks WHERE config_hash = ? AND length(embedding) != ?",
-        )
+        .query(`DELETE FROM ${storage.pending} WHERE config_hash = ? AND length(embedding) != ?`)
         .run(configHash, size);
       database
         .query("INSERT OR REPLACE INTO app_metadata (key, value) VALUES (?, ?)")
-        .run(SEMANTIC_INDEX_VECTOR_SIZE_KEY, String(size));
-      database
-        .query("DELETE FROM app_metadata WHERE key = ?")
-        .run(SEMANTIC_INDEX_VECTOR_SIZE_CANDIDATE_KEY);
+        .run(storage.vectorKey, String(size));
+      database.query("DELETE FROM app_metadata WHERE key = ?").run(storage.vectorCandidateKey);
     })
     .immediate();
   return true;
 }
 
-function prepareSemanticJobs(database: SqliteDatabase, configHash: string) {
-  if (queuedConfiguration(database) === configHash) return;
+function prepareSemanticJobs(database: SqliteDatabase, configHash: string, storage: Storage) {
+  if (queuedConfiguration(database, storage) === configHash) return;
   database
     .transaction(() => {
-      database.exec("DELETE FROM semantic_index_jobs");
+      database.exec(`DELETE FROM ${storage.jobs}`);
       database
         .query("DELETE FROM app_metadata WHERE key IN (?, ?)")
-        .run(SEMANTIC_INDEX_VECTOR_SIZE_KEY, SEMANTIC_INDEX_VECTOR_SIZE_CANDIDATE_KEY);
+        .run(storage.vectorKey, storage.vectorCandidateKey);
       // Content changes enqueue at zero so live edits precede historical backfill.
       database
         .query(
           `
-      INSERT INTO semantic_index_jobs (note_id, available_at)
-      SELECT n.id, 1 FROM notes n LEFT JOIN semantic_note_index i ON i.note_id = n.id
+      INSERT INTO ${storage.jobs} (note_id, available_at)
+      SELECT n.id, 1 FROM notes n LEFT JOIN ${storage.index} i ON i.note_id = n.id
       WHERE n.deleted_at IS NULL
         AND (i.note_id IS NULL OR i.version != n.semantic_revision OR i.config_hash != ?)
     `,
@@ -381,15 +481,15 @@ function prepareSemanticJobs(database: SqliteDatabase, configHash: string) {
       ON CONFLICT(key) DO UPDATE SET value = excluded.value
     `,
         )
-        .run(SEMANTIC_INDEX_CONFIG_KEY, configHash);
+        .run(storage.configKey, configHash);
     })
     .immediate();
 }
 
-function resetFailedSemanticJobs(database: SqliteDatabase) {
+function resetFailedSemanticJobs(database: SqliteDatabase, storage: Storage) {
   database
     .query(
-      `UPDATE semantic_index_jobs
+      `UPDATE ${storage.jobs}
        SET available_at = 0, attempts = 0, last_error = NULL, failed_at = NULL
        WHERE failed_at IS NOT NULL`,
     )
@@ -443,11 +543,12 @@ export async function indexOneSemanticNote(
   inFlight: Set<string> = new Set(),
   embedParts: EmbedParts = (input) => embed(config, input),
 ): Promise<boolean> {
-  prepareSemanticJobs(database, config.hash);
+  const { storage } = config;
+  prepareSemanticJobs(database, config.hash, storage);
   const candidates = database
     .query<{ note_id: string }, [number, number]>(
       `
-    SELECT j.note_id FROM semantic_index_jobs j
+    SELECT j.note_id FROM ${storage.jobs} j
     JOIN notes n ON n.id = j.note_id
     WHERE j.available_at <= ? AND j.failed_at IS NULL AND n.deleted_at IS NULL
     ORDER BY j.available_at, j.note_id LIMIT ?
@@ -467,37 +568,39 @@ export async function indexOneSemanticNote(
   if (!note) return false;
   inFlight.add(note.id);
   try {
+    const structured = useStructured(config);
     const source = projectSemanticSource(
       note.content_markdown,
       wikiLinkTextForUser(database, note.user_id),
-      false,
+      structured,
     );
-    const parts = Array.from(
-      semanticChunks(note.title, source.text, config),
-      (chunk) => chunk.text,
-    );
+    const chunks = structured
+      ? [...structuredSemanticChunks(note.title, source, config)]
+      : Array.from(semanticChunks(note.title, source.text, config), (chunk) => ({
+          ...chunk,
+          heading: [],
+        }));
+    const parts = chunks.map(({ text }) => text);
     database
-      .query("DELETE FROM semantic_pending_chunks WHERE note_id = ? AND config_hash != ?")
+      .query(`DELETE FROM ${storage.pending} WHERE note_id = ? AND config_hash != ?`)
       .run(note.id, config.hash);
     const currentParts = new Set(parts);
     const pendingParts = database
-      .query<{ text: string }, [string]>(
-        "SELECT text FROM semantic_pending_chunks WHERE note_id = ?",
-      )
+      .query<{ text: string }, [string]>(`SELECT text FROM ${storage.pending} WHERE note_id = ?`)
       .all(note.id);
     const removePending = database.query(
-      "DELETE FROM semantic_pending_chunks WHERE note_id = ? AND text = ?",
+      `DELETE FROM ${storage.pending} WHERE note_id = ? AND text = ?`,
     );
     for (const pendingPart of pendingParts) {
       if (!currentParts.has(pendingPart.text)) removePending.run(note.id, pendingPart.text);
     }
     const saved = database
       .query<{ text: string; embedding: Uint8Array }, [string, string]>(
-        `SELECT c.text, c.embedding FROM semantic_note_chunks c JOIN semantic_note_index i ON i.note_id = c.note_id WHERE c.note_id = ? AND i.config_hash = ?
-       UNION ALL SELECT text, embedding FROM semantic_pending_chunks WHERE note_id = ?1 AND config_hash = ?2`,
+        `SELECT c.text, c.embedding FROM ${storage.chunks} c JOIN ${storage.index} i ON i.note_id = c.note_id WHERE c.note_id = ? AND i.config_hash = ?
+       UNION ALL SELECT text, embedding FROM ${storage.pending} WHERE note_id = ?1 AND config_hash = ?2`,
       )
       .all(note.id, config.hash);
-    const cachedSize = indexedVectorSize(database) ?? saved[0]?.embedding.byteLength;
+    const cachedSize = indexedVectorSize(database, storage) ?? saved[0]?.embedding.byteLength;
     const cache = new Map(
       saved
         .filter((row) => row.embedding.byteLength === cachedSize)
@@ -506,7 +609,7 @@ export async function indexOneSemanticNote(
     const missing = [...new Set(parts.filter((part) => !cache.has(part)))];
     const saveParts = database.transaction((batch: string[], vectors: Float32Array[]) => {
       const save = database.query(`
-        INSERT OR REPLACE INTO semantic_pending_chunks (note_id, config_hash, text, embedding)
+        INSERT OR REPLACE INTO ${storage.pending} (note_id, config_hash, text, embedding)
         SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM notes WHERE id = ? AND deleted_at IS NULL)
       `);
       for (const [index, part] of batch.entries()) {
@@ -521,11 +624,11 @@ export async function indexOneSemanticNote(
       while (!retry && next < missing.length) {
         const batch = missing.slice(next, next + config.batchSize);
         next += config.batchSize;
-        const beforeRequest = indexedVectorSize(database);
+        const beforeRequest = indexedVectorSize(database, storage);
         const vectors = await embedParts(batch.length === 1 ? batch[0] : batch);
         const size = vectors[0].byteLength;
         if (vectors.some((vector) => vector.byteLength !== size)) throw new Error("向量维度不一致");
-        if (!acceptVectorSize(database, config.hash, beforeRequest, size)) {
+        if (!acceptVectorSize(database, config.hash, beforeRequest, size, storage)) {
           retry = true;
           return;
         }
@@ -540,7 +643,7 @@ export async function indexOneSemanticNote(
     );
     const failed = results.find((result) => result.status === "rejected");
     if (failed?.status === "rejected") throw failed.reason;
-    const size = indexedVectorSize(database) ?? cachedSize;
+    const size = indexedVectorSize(database, storage) ?? cachedSize;
     if (retry) return true;
     const vectors: Uint8Array[] = [];
     for (const part of parts) {
@@ -548,6 +651,9 @@ export async function indexOneSemanticNote(
       if (!vector || vector.byteLength !== size) return true;
       vectors.push(vector);
     }
+    const lexicalTerms = structured
+      ? chunks.map(({ text }) => passageTerms(text.slice(config.documentPrefix.length)).join(" "))
+      : [];
     database
       .transaction(() => {
         const current = database
@@ -556,16 +662,34 @@ export async function indexOneSemanticNote(
           )
           .get(note.id);
         if (!current || current.revision !== note.revision || current.deleted_at !== null) return;
-        database.query("DELETE FROM semantic_note_index WHERE note_id = ?").run(note.id);
+        database.query(`DELETE FROM ${storage.index} WHERE note_id = ?`).run(note.id);
         database
-          .query("INSERT INTO semantic_note_index (note_id, version, config_hash) VALUES (?, ?, ?)")
+          .query(`INSERT INTO ${storage.index} (note_id, version, config_hash) VALUES (?, ?, ?)`)
           .run(note.id, note.revision, config.hash);
-        const insert = database.query(
-          "INSERT INTO semantic_note_chunks (note_id, ordinal, text, embedding) VALUES (?, ?, ?, ?)",
-        );
-        parts.forEach((part, index) => insert.run(note.id, index, part, vectors[index]!));
-        database.query("DELETE FROM semantic_pending_chunks WHERE note_id = ?").run(note.id);
-        database.query("DELETE FROM semantic_index_jobs WHERE note_id = ?").run(note.id);
+        if (structured) {
+          const insert = database.query(`INSERT INTO semantic_structured_chunks
+            (note_id, ordinal, text, embedding, start_offset, end_offset, heading, terms)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
+          chunks.forEach((chunk, index) =>
+            insert.run(
+              note.id,
+              index,
+              chunk.text,
+              vectors[index]!,
+              chunk.start,
+              chunk.end,
+              JSON.stringify(chunk.heading),
+              lexicalTerms[index]!,
+            ),
+          );
+        } else {
+          const insert = database.query(
+            `INSERT INTO ${storage.chunks} (note_id, ordinal, text, embedding) VALUES (?, ?, ?, ?)`,
+          );
+          parts.forEach((part, index) => insert.run(note.id, index, part, vectors[index]!));
+        }
+        database.query(`DELETE FROM ${storage.pending} WHERE note_id = ?`).run(note.id);
+        database.query(`DELETE FROM ${storage.jobs} WHERE note_id = ?`).run(note.id);
       })
       .immediate();
     return true;
@@ -588,13 +712,12 @@ export function startSemanticIndexer(database: SqliteDatabase, env: Environment)
     console.info("[semantic] 未配置，语义搜索已关闭");
     return async () => {};
   }
-  const activeConfig = config;
+  const legacy = config;
   const shutdown = new AbortController();
   const { signal } = shutdown;
   const timers = new Set<ReturnType<typeof setTimeout>>();
   const running = new Set<Promise<void>>();
-  const inFlight = new Set<string>();
-  let available = activeConfig.concurrency;
+  let available = legacy.concurrency;
   const waiting: Array<() => void> = [];
   let providerRetry: EmbeddingHttpError | undefined;
   const embedParts: EmbedParts = async (parts) => {
@@ -603,7 +726,7 @@ export function startSemanticIndexer(database: SqliteDatabase, env: Environment)
     try {
       signal.throwIfAborted();
       if (providerRetry && providerRetry.retryAt > Date.now()) throw providerRetry;
-      return await embed(activeConfig, parts, signal);
+      return await embed(legacy, parts, signal);
     } catch (error) {
       if (error instanceof EmbeddingHttpError && error.retryAt > (providerRetry?.retryAt ?? 0))
         providerRetry = error;
@@ -614,97 +737,108 @@ export function startSemanticIndexer(database: SqliteDatabase, env: Environment)
       else available++;
     }
   };
-  let lastProgressAt = 0;
-  let reportedIdle = false;
-  const run = (delay = 1000) => {
-    const task = (async () => {
-      const schedule = (wait: number, nextDelay = 1000) => {
-        if (signal.aborted) return;
-        const timer = setTimeout(
-          () => {
-            timers.delete(timer);
-            run(nextDelay);
-          },
-          Math.min(wait, 2_147_483_647),
-        );
-        timers.add(timer);
-      };
-      try {
-        const hasWork = await indexOneSemanticNote(database, activeConfig, inFlight, embedParts);
-        if (signal.aborted) return;
-        if (hasWork) {
-          if (Date.now() - lastProgressAt >= 5000) {
-            lastProgressAt = Date.now();
-            const progress = semanticIndexProgress(database, activeConfig.hash);
-            console.info(
-              `[semantic] 索引进度：${progress.ready}/${progress.total} 篇完成，${progress.pending} 篇待处理，${progress.failed} 篇失败`,
-            );
-          }
-          reportedIdle = false;
-        } else if (!reportedIdle && inFlight.size === 0) {
-          const progress = semanticIndexProgress(database, activeConfig.hash);
-          console.info(
-            progress.pending === 0 && progress.failed === 0
-              ? `[semantic] 索引完成：${progress.ready}/${progress.total} 篇`
-              : progress.failed > 0
-                ? `[semantic] 索引完成：${progress.ready}/${progress.total} 篇，${progress.failed} 篇失败`
-                : `[semantic] 索引等待重试：${progress.ready}/${progress.total} 篇完成，${progress.pending} 篇待处理`,
+
+  const start = (activeConfig: Config, activate: boolean, workers: number) => {
+    const { storage } = activeConfig;
+    const inFlight = new Set<string>();
+    let lastProgressAt = 0;
+    let reportedIdle = false;
+    const run = (delay = 1000) => {
+      const task = (async () => {
+        const schedule = (wait: number, nextDelay = 1000) => {
+          if (signal.aborted) return;
+          const timer = setTimeout(
+            () => {
+              timers.delete(timer);
+              run(nextDelay);
+            },
+            Math.min(wait, 2_147_483_647),
           );
-          reportedIdle = true;
-        }
-        schedule(hasWork ? 0 : 5000);
-      } catch (error) {
-        if (signal.aborted) return;
-        if (error instanceof SemanticIndexError) {
-          const job = database
-            .query<{ attempts: number }, [string, number]>(
-              `SELECT j.attempts FROM semantic_index_jobs j JOIN notes n ON n.id = j.note_id
+          timers.add(timer);
+        };
+        try {
+          const hasWork = await indexOneSemanticNote(database, activeConfig, inFlight, embedParts);
+          if (signal.aborted) return;
+          if (hasWork) {
+            if (Date.now() - lastProgressAt >= 5000) {
+              lastProgressAt = Date.now();
+              const progress = semanticIndexProgress(database, activeConfig.hash, storage);
+              console.info(
+                `[semantic] 索引进度：${progress.ready}/${progress.total} 篇完成，${progress.pending} 篇待处理，${progress.failed} 篇失败`,
+              );
+            }
+            reportedIdle = false;
+          } else if (!reportedIdle && inFlight.size === 0) {
+            const progress = semanticIndexProgress(database, activeConfig.hash, storage);
+            console.info(
+              progress.pending === 0 && progress.failed === 0
+                ? `[semantic] 索引完成：${progress.ready}/${progress.total} 篇`
+                : progress.failed > 0
+                  ? `[semantic] 索引完成：${progress.ready}/${progress.total} 篇，${progress.failed} 篇失败`
+                  : `[semantic] 索引等待重试：${progress.ready}/${progress.total} 篇完成，${progress.pending} 篇待处理`,
+            );
+            reportedIdle = true;
+          }
+          if (activate && inFlight.size === 0 && activateStructuredIndex(database, activeConfig))
+            console.info("[semantic] 结构化索引已启用");
+          schedule(hasWork ? 0 : 5000);
+        } catch (error) {
+          if (signal.aborted) return;
+          if (error instanceof SemanticIndexError) {
+            const job = database
+              .query<{ attempts: number }, [string, number]>(
+                `SELECT j.attempts FROM ${storage.jobs} j JOIN notes n ON n.id = j.note_id
                WHERE j.note_id = ? AND n.semantic_revision = ?`,
-            )
-            .get(error.noteId, error.revision);
-          if (job) {
-            const now = Date.now();
-            const attempts = job.attempts + 1;
-            const failed = error.permanent || attempts >= MAX_SEMANTIC_INDEX_ATTEMPTS;
-            database
-              .query(
-                `
-              UPDATE semantic_index_jobs
+              )
+              .get(error.noteId, error.revision);
+            if (job) {
+              const now = Date.now();
+              const attempts = job.attempts + 1;
+              const failed = error.permanent || attempts >= MAX_SEMANTIC_INDEX_ATTEMPTS;
+              database
+                .query(
+                  `
+              UPDATE ${storage.jobs}
               SET attempts = ?, last_error = ?, failed_at = ?, available_at = ?
               WHERE note_id = ?
                 AND EXISTS (SELECT 1 FROM notes WHERE id = ? AND semantic_revision = ?)
             `,
-              )
-              .run(
-                attempts,
-                error.message.slice(0, 500),
-                failed ? now : null,
-                failed ? 0 : Math.max(now + 2_000, error.retryAt, now + retryDelay(attempts)),
-                error.noteId,
-                error.noteId,
-                error.revision,
+                )
+                .run(
+                  attempts,
+                  error.message.slice(0, 500),
+                  failed ? now : null,
+                  failed ? 0 : Math.max(now + 2_000, error.retryAt, now + retryDelay(attempts)),
+                  error.noteId,
+                  error.noteId,
+                  error.revision,
+                );
+              console.warn(
+                `[semantic] 笔记索引失败（${error.noteId}，第 ${attempts} 次）：${error.message}，${failed ? "已停止重试" : "将稍后重试"}`,
               );
-            console.warn(
-              `[semantic] 笔记索引失败（${error.noteId}，第 ${attempts} 次）：${error.message}，${failed ? "已停止重试" : "将稍后重试"}`,
-            );
+            }
+          } else {
+            console.error("[semantic] 索引处理失败，将稍后重试", error);
           }
-        } else {
-          console.error("[semantic] 索引处理失败，将稍后重试", error);
+          const nextDelay = Math.min(delay * 2, 60_000);
+          schedule(Math.max(nextDelay, (providerRetry?.retryAt ?? 0) - Date.now()), nextDelay);
         }
-        const nextDelay = Math.min(delay * 2, 60_000);
-        schedule(Math.max(nextDelay, (providerRetry?.retryAt ?? 0) - Date.now()), nextDelay);
-      }
-    })();
-    running.add(task);
-    void task.finally(() => running.delete(task));
+      })();
+      running.add(task);
+      void task.finally(() => running.delete(task));
+    };
+    prepareSemanticJobs(database, activeConfig.hash, storage);
+    resetFailedSemanticJobs(database, storage);
+    const initial = semanticIndexProgress(database, activeConfig.hash, storage);
+    console.info(
+      `[semantic] 索引服务已启动：${initial.ready}/${initial.total} 篇完成，${initial.pending} 篇待处理，${initial.failed} 篇失败`,
+    );
+    for (let i = 0; i < workers; i++) run();
   };
-  prepareSemanticJobs(database, activeConfig.hash);
-  resetFailedSemanticJobs(database);
-  const initial = semanticIndexProgress(database, activeConfig.hash);
-  console.info(
-    `[semantic] 索引服务已启动：${initial.ready}/${initial.total} 篇完成，${initial.pending} 篇待处理，${initial.failed} 篇失败`,
-  );
-  for (let i = 0; i < activeConfig.concurrency; i++) run();
+  const mode = env.XIANGYING_SEMANTIC_MODE?.trim();
+  start(legacy, false, legacy.concurrency);
+  if (mode === "prepare" || mode === "hybrid")
+    start(structuredSemanticConfig(legacy), mode === "hybrid", 1);
   return async () => {
     shutdown.abort();
     for (const timer of timers) clearTimeout(timer);
@@ -716,13 +850,7 @@ export async function semanticSearch(
   database: SqliteDatabase,
   env: Environment,
   userId: string,
-  input: {
-    query: string;
-    view?: string;
-    notebookId?: string;
-    limit?: number;
-    signal?: AbortSignal;
-  },
+  input: SearchInput,
 ) {
   const startedAt = performance.now();
   let config: Config | null;
@@ -732,6 +860,11 @@ export async function semanticSearch(
     return { error: { code: "SEMANTIC_NOT_CONFIGURED", message: "语义搜索配置无效" } };
   }
   if (!config) return { error: { code: "SEMANTIC_NOT_CONFIGURED", message: "语义搜索未配置" } };
+  if (env.XIANGYING_SEMANTIC_MODE?.trim() === "hybrid") {
+    const structured = structuredSemanticConfig(config);
+    if (activeStructuredHash(database) === structured.hash) config = structured;
+  }
+  const { storage } = config;
   const query = input.query.trim();
   if (!query || query.length > 80)
     return { error: { code: "INVALID_ARGUMENT", message: "查询不能为空且不能超过 80 个字符" } };
@@ -740,17 +873,19 @@ export async function semanticSearch(
   if (input.signal?.aborted)
     return { error: { code: "SEMANTIC_SEARCH_CANCELLED", message: "语义搜索已取消" } };
   const beforeRequest =
-    queuedConfiguration(database) === config.hash ? indexedVectorSize(database) : undefined;
+    queuedConfiguration(database, storage) === config.hash
+      ? indexedVectorSize(database, storage)
+      : undefined;
   let vector: Float32Array;
   try {
     [vector] = await embed(config, config.queryPrefix + query, input.signal);
   } catch {
     return { error: { code: "SEMANTIC_PROVIDER_ERROR", message: "嵌入服务不可用，请稍后重试" } };
   }
-  const queued = queuedConfiguration(database);
-  if (queued === undefined) prepareSemanticJobs(database, config.hash);
+  const queued = queuedConfiguration(database, storage);
+  if (queued === undefined) prepareSemanticJobs(database, config.hash, storage);
   if (queued === undefined || queued === config.hash) {
-    acceptVectorSize(database, config.hash, beforeRequest, vector.byteLength);
+    acceptVectorSize(database, config.hash, beforeRequest, vector.byteLength, storage);
   }
   const queryNorm = squaredNorm(vector);
   const scanStartedAt = performance.now();
@@ -761,7 +896,7 @@ export async function semanticSearch(
   const readCandidates = database.query<{ id: string; revision: number }, string[]>(
     `SELECT n.id, n.semantic_revision AS revision
     FROM notes n
-    JOIN semantic_note_index i ON i.note_id = n.id AND i.version = n.semantic_revision AND i.config_hash = ?${inbox}
+    JOIN ${storage.index} i ON i.note_id = n.id AND i.version = n.semantic_revision AND i.config_hash = ?${inbox}
     WHERE n.user_id = ? AND n.deleted_at IS NULL${scope}${view}`,
   );
   const scopeParams = [config.hash, userId, ...(input.notebookId ? [input.notebookId] : [])];
@@ -769,13 +904,11 @@ export async function semanticSearch(
   const readPage = database.query<
     { embedding: Uint8Array; ordinal: number },
     [string, number, string, number, number]
-  >(`SELECT c.embedding, c.ordinal FROM semantic_note_chunks c
-    JOIN semantic_note_index i ON i.note_id = c.note_id
+  >(`SELECT c.embedding, c.ordinal FROM ${storage.chunks} c
+    JOIN ${storage.index} i ON i.note_id = c.note_id
     WHERE c.note_id = ? AND i.version = ? AND i.config_hash = ? AND c.ordinal > ?
     ORDER BY c.ordinal LIMIT ?`);
   const pageSize = Math.max(1, Math.min(64, Math.floor(32_768 / vector.length)));
-  type ScoredChunk = { score: number; ordinal: number };
-  type ScoredNote = ScoredChunk & { revision: number; shortlist: ScoredChunk[] };
   const scores = new Map<string, ScoredNote>();
   let scanned = 0;
   let truncated = false;
@@ -826,10 +959,13 @@ export async function semanticSearch(
       scores.set(id, {
         ...best,
         revision,
-        shortlist: shortlist.filter(
-          (item) =>
-            bestScore >= config.minScore && bestScore - item.score <= SEMANTIC_EVIDENCE_SCORE_GAP,
-        ),
+        shortlist: useStructured(config)
+          ? shortlist
+          : shortlist.filter(
+              (item) =>
+                bestScore >= config.minScore &&
+                bestScore - item.score <= SEMANTIC_EVIDENCE_SCORE_GAP,
+            ),
       });
     }
     if (truncated) break;
@@ -847,6 +983,21 @@ export async function semanticSearch(
     1,
     Math.min(requestedLimit ?? SEMANTIC_SEARCH_LIMIT, SEMANTIC_SEARCH_LIMIT),
   );
+  if (useStructured(config)) {
+    const dimensionsChanged = indexedVectorSize(database, storage) !== vector.byteLength;
+    return structuredSearchResults(
+      database,
+      config,
+      env,
+      userId,
+      input,
+      query,
+      scores,
+      limit,
+      truncated,
+      dimensionsChanged,
+    );
+  }
   const ranked: (ScoredNote & { id: string })[] = [];
   let matching = 0;
   for (const [id, match] of scores) {
@@ -871,7 +1022,7 @@ export async function semanticSearch(
   >(
     `SELECT ${NOTE_LIST_SELECT}, n.content_markdown AS evidence_markdown
     FROM ${NOTE_FROM}
-    JOIN semantic_note_index i ON i.note_id = n.id AND i.version = n.semantic_revision AND i.config_hash = ?
+    JOIN ${storage.index} i ON i.note_id = n.id AND i.version = n.semantic_revision AND i.config_hash = ?
     WHERE n.id = ? AND n.user_id = ? AND n.semantic_revision = ? AND n.deleted_at IS NULL${scope}${view}${inboxScope}`,
   );
   const readMatches = database.query<
@@ -879,8 +1030,8 @@ export async function semanticSearch(
     [string, string]
   >(
     `SELECT c.ordinal, c.text,
-      (SELECT max(ordinal) FROM semantic_note_chunks WHERE note_id = c.note_id) AS last_ordinal
-      FROM semantic_note_chunks c
+      (SELECT max(ordinal) FROM ${storage.chunks} WHERE note_id = c.note_id) AS last_ordinal
+      FROM ${storage.chunks} c
       WHERE c.note_id = ? AND c.ordinal IN (SELECT value FROM json_each(?))`,
   );
   const wikiLinkText = wikiLinkTextForUser(database, userId);
@@ -934,14 +1085,14 @@ export async function semanticSearch(
       ...evidence,
     });
   }
-  const activeConfig = queuedConfiguration(database) === config.hash;
+  const activeConfig = queuedConfiguration(database, storage) === config.hash;
   const jobCounts = activeConfig
     ? (database
         .query<{ pending: number; failed: number }, [string]>(
           `
         SELECT count(CASE WHEN j.failed_at IS NULL THEN 1 END) AS pending,
           count(CASE WHEN j.failed_at IS NOT NULL THEN 1 END) AS failed
-        FROM semantic_index_jobs j JOIN notes n ON n.id = j.note_id
+        FROM ${storage.jobs} j JOIN notes n ON n.id = j.note_id
         WHERE n.user_id = ?
       `,
         )
@@ -951,7 +1102,7 @@ export async function semanticSearch(
           database
             .query<{ count: number }, [string, string]>(
               `
-        SELECT count(*) AS count FROM notes n LEFT JOIN semantic_note_index i ON i.note_id = n.id
+        SELECT count(*) AS count FROM notes n LEFT JOIN ${storage.index} i ON i.note_id = n.id
         WHERE n.user_id = ? AND n.deleted_at IS NULL
           AND (i.note_id IS NULL OR i.version != n.semantic_revision OR i.config_hash != ?)
       `,
@@ -965,11 +1116,214 @@ export async function semanticSearch(
       ranked.map((match) => match.score.toFixed(3)).join(", ") || "无"
     }，嵌入 ${Math.round(scanStartedAt - startedAt)}ms，扫描与排序 ${Math.round(readStartedAt - scanStartedAt)}ms，读取 ${Math.round(performance.now() - readStartedAt)}ms（证据 ${Math.round(evidenceMs)}ms，候选片段 ${evidenceCandidates}，未对齐 ${fallbacks.unaligned}，无可摘录内容 ${fallbacks.empty}，仅预览 ${fallbacks.preview}）`,
   );
-  const dimensionsChanged = activeConfig && indexedVectorSize(database) !== vector.byteLength;
+  const dimensionsChanged =
+    activeConfig && indexedVectorSize(database, storage) !== vector.byteLength;
   return {
     notes,
     total: matching,
     incomplete: pending > 0 || failed > 0 || dimensionsChanged || truncated,
+    pending,
+    failed,
+    truncated,
+  };
+}
+
+async function structuredSearchResults(
+  database: SqliteDatabase,
+  config: Config,
+  env: Environment,
+  userId: string,
+  input: SearchInput,
+  query: string,
+  scores: Map<string, ScoredNote>,
+  limit: number,
+  truncated: boolean,
+  dimensionsChanged: boolean,
+) {
+  const startedAt = performance.now();
+  const scope = `${input.notebookId ? " AND n.notebook_id = ?" : ""}${input.view === "favorites" ? " AND n.is_favorite = 1" : ""}${input.view === "inbox" ? " AND EXISTS (SELECT 1 FROM notebooks b WHERE b.id = n.notebook_id AND b.is_system = 1)" : ""}`;
+  const scopeParams = [userId, ...(input.notebookId ? [input.notebookId] : [])];
+  const visible = `n.user_id = ? AND n.deleted_at IS NULL${scope}`;
+  const eligible = [...scores.entries()].filter(([, note]) => note.score >= config.minScore);
+  const dense = eligible
+    .sort(
+      ([leftId, left], [rightId, right]) =>
+        right.score - left.score || leftId.localeCompare(rightId),
+    )
+    .slice(0, 48)
+    .flatMap(([id, note]) => note.shortlist.slice(0, 3).map((chunk) => ({ id, ...chunk })))
+    .sort((left, right) => right.score - left.score)
+    .slice(0, 48);
+  const terms = passageTerms(query).slice(0, 32);
+  const lexical = terms.length
+    ? database
+        .query<{ id: string; ordinal: number }, string[]>(
+          `
+      WITH hits AS MATERIALIZED (
+        SELECT c.note_id AS id, c.ordinal, bm25(semantic_structured_fts) AS score
+        FROM semantic_structured_fts
+        JOIN semantic_structured_chunks c ON c.id = semantic_structured_fts.rowid
+        JOIN semantic_structured_index i ON i.note_id = c.note_id AND i.config_hash = ?
+        JOIN notes n ON n.id = i.note_id AND n.semantic_revision = i.version
+        WHERE semantic_structured_fts MATCH ? AND ${visible}
+        ORDER BY score, c.note_id, c.ordinal LIMIT 192
+      ), ranked AS (
+        SELECT *, ROW_NUMBER() OVER (PARTITION BY id ORDER BY score, ordinal) AS position FROM hits
+      )
+      SELECT id, ordinal FROM ranked WHERE position <= 3 ORDER BY score, id, ordinal LIMIT 48
+    `,
+        )
+        .all(config.hash, terms.join(" OR "), ...scopeParams)
+    : [];
+  const candidates = fusePassages(dense, lexical);
+  const readPassage = database.query<
+    {
+      version: number;
+      text: string;
+      start_offset: number;
+      end_offset: number;
+      heading: string;
+      last_ordinal: number;
+    },
+    (string | number)[]
+  >(`
+    SELECT i.version, c.text, c.start_offset, c.end_offset, c.heading,
+      (SELECT max(c2.ordinal) FROM semantic_structured_chunks c2 WHERE c2.note_id = n.id) AS last_ordinal
+    FROM semantic_structured_chunks c
+    JOIN semantic_structured_index i ON i.note_id = c.note_id AND i.config_hash = ?
+    JOIN notes n ON n.id = i.note_id AND n.semantic_revision = i.version
+    WHERE c.note_id = ? AND c.ordinal = ? AND ${visible}
+  `);
+  const passages = candidates.flatMap((candidate) => {
+    const row = readPassage.get(config.hash, candidate.id, candidate.ordinal, ...scopeParams);
+    return row ? [{ ...candidate, ...row }] : [];
+  });
+  const reranked = await rerankPassages(
+    env,
+    query,
+    passages.map(({ text }) => text.slice(config.documentPrefix.length)),
+    input.signal,
+  );
+  if (input.signal?.aborted)
+    return { error: { code: "SEMANTIC_SEARCH_CANCELLED", message: "语义搜索已取消" } };
+  const ordered = passages.map((passage, index) => ({
+    ...passage,
+    relevance: reranked?.get(index),
+  }));
+  if (reranked)
+    ordered.sort(
+      (left, right) => (right.relevance ?? 0) - (left.relevance ?? 0) || right.fusion - left.fusion,
+    );
+  const byNote = new Map<string, typeof ordered>();
+  for (const passage of ordered) {
+    const matches = byNote.get(passage.id);
+    if (matches) matches.push(passage);
+    else byNote.set(passage.id, [passage]);
+  }
+  const read = database.query<
+    NoteRow & { tags_json: string; evidence_markdown: string },
+    (string | number)[]
+  >(`
+    SELECT ${NOTE_LIST_SELECT}, n.content_markdown AS evidence_markdown FROM ${NOTE_FROM}
+    JOIN semantic_structured_index i ON i.note_id = n.id AND i.version = n.semantic_revision AND i.config_hash = ?
+    WHERE n.id = ? AND n.semantic_revision = ? AND ${visible}
+  `);
+  const minimum = z.coerce
+    .number()
+    .min(0)
+    .max(1)
+    .safeParse(env.XIANGYING_RERANK_MIN_SCORE?.trim() || "0.5");
+  const minimumScore = minimum.success ? minimum.data : 0.5;
+  const wikiText = wikiLinkTextForUser(database, userId);
+  const notes: NoteSummary[] = [];
+  for (const [id, matches] of byNote) {
+    if (notes.length === limit) break;
+    const primary = matches[0];
+    const row = read.get(config.hash, id, primary.version, ...scopeParams);
+    if (!row) continue;
+    const vectorMatch = scores.get(id);
+    const summary = {
+      ...toNote(row, parseIndexedTags(row.tags_json)),
+      semanticScore: vectorMatch?.revision === primary.version ? vectorMatch.score : undefined,
+      semanticPosition: primary.ordinal / (primary.last_ordinal + 1),
+    };
+    const relevance = primary.relevance;
+    if (relevance === undefined || relevance < minimumScore) {
+      const heading: string[] = JSON.parse(primary.heading);
+      notes.push({
+        ...summary,
+        semanticEvidence: { version: 1, heading: heading.length ? heading : undefined },
+      });
+      continue;
+    }
+    const source = projectSemanticSource(row.evidence_markdown, wikiText, true);
+    const extract = (passage: typeof primary) =>
+      selectSemanticEvidence(
+        row.title,
+        source,
+        config,
+        [
+          {
+            ordinal: passage.ordinal,
+            text: passage.text,
+            score: passage.relevance ?? passage.fusion,
+            range: { start: passage.start_offset, end: passage.end_offset },
+          },
+        ],
+        query,
+      );
+    const { semanticEvidence, semanticSnippet } = extract(primary);
+    const related: NonNullable<NoteSummary["semanticRelatedEvidence"]> = [];
+    if (semanticSnippet && semanticEvidence.anchor) {
+      const quoted = new Set([semanticSnippet]);
+      for (const passage of matches.slice(1)) {
+        if (
+          passage.relevance === undefined ||
+          passage.relevance < Math.max(minimumScore, relevance - 0.08)
+        )
+          continue;
+        if (passage.start_offset < primary.end_offset && primary.start_offset < passage.end_offset)
+          continue;
+        const additional = extract(passage);
+        if (
+          additional.semanticSnippet &&
+          additional.semanticEvidence.anchor &&
+          !quoted.has(additional.semanticSnippet)
+        ) {
+          quoted.add(additional.semanticSnippet);
+          related.push({
+            snippet: additional.semanticSnippet,
+            evidence: additional.semanticEvidence,
+          });
+        }
+      }
+    }
+    notes.push({
+      ...summary,
+      semanticSnippet,
+      semanticEvidence,
+      semanticRelatedEvidence: related.length ? related : undefined,
+    });
+  }
+  const progress = database
+    .query<{ pending: number; failed: number }, string[]>(
+      `
+    SELECT count(CASE WHEN j.failed_at IS NULL THEN 1 END) AS pending,
+      count(CASE WHEN j.failed_at IS NOT NULL THEN 1 END) AS failed
+    FROM semantic_structured_jobs j JOIN notes n ON n.id = j.note_id WHERE ${visible}
+  `,
+    )
+    .get(...scopeParams);
+  const pending = progress?.pending ?? 0;
+  const failed = progress?.failed ?? 0;
+  console.info(
+    `[semantic] 混合召回：向量 ${dense.length} 段，全文 ${lexical.length} 段，候选 ${passages.length} 段，重排 ${reranked ? "成功" : "未使用"}，用时 ${Math.round(performance.now() - startedAt)}ms`,
+  );
+  return {
+    notes,
+    total: new Set([...eligible.map(([id]) => id), ...lexical.map(({ id }) => id)]).size,
+    reranked: Boolean(reranked),
+    incomplete: pending > 0 || failed > 0 || truncated || dimensionsChanged,
     pending,
     failed,
     truncated,

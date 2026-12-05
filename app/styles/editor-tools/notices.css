@@ -48,6 +48,38 @@
 .text-button:hover {
   color: var(--accent-dark);
 }
+.editor-semantic-citations {
+  display: grid;
+  flex: none;
+  padding: 4px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.editor-semantic-citations .text-button {
+  min-height: 28px;
+  margin: 0;
+  padding: 4px 8px;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  color: var(--quiet-ink);
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition:
+    background-color var(--motion-fast),
+    transform var(--motion-micro);
+}
+.editor-semantic-citations .text-button:is(:hover, [aria-current]) {
+  background: var(--surface-hover);
+}
+.editor-semantic-citations .text-button:active {
+  transform: scale(0.985);
+}
+@media (pointer: coarse) {
+  .editor-semantic-citations .text-button {
+    min-height: 44px;
+  }
+}
 .text-danger {
   color: var(--danger);
 }

@@ -18,7 +18,7 @@ const DEFAULT_SCHEMA_PATH = "./database/schema.sql";
 const BASELINE_SCHEMA_VERSION = 1;
 
 export const MIN_SUPPORTED_SCHEMA_VERSION = BASELINE_SCHEMA_VERSION;
-export const CURRENT_SCHEMA_VERSION = 19;
+export const CURRENT_SCHEMA_VERSION = 20;
 export const SEARCH_INDEX_REBUILD_KEY = "search-index-rebuild-required";
 export const NOTE_SEARCH_REVISION_KEY = "note-search-revision";
 
@@ -559,6 +559,72 @@ const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
         WHERE l.has_plain_link = 1
         ON CONFLICT(note_id) DO UPDATE SET
           available_at = 0, attempts = 0, last_error = NULL, failed_at = NULL;
+    `),
+  },
+  {
+    sourceVersion: 19,
+    targetVersion: 20,
+    migrate: (database) =>
+      database.exec(`
+      CREATE TABLE semantic_structured_index (
+        note_id TEXT PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE,
+        version INTEGER NOT NULL,
+        config_hash TEXT NOT NULL
+      );
+      CREATE TABLE semantic_structured_chunks (
+        id INTEGER PRIMARY KEY,
+        note_id TEXT NOT NULL REFERENCES semantic_structured_index(note_id) ON DELETE CASCADE,
+        ordinal INTEGER NOT NULL,
+        text TEXT NOT NULL,
+        embedding BLOB NOT NULL,
+        start_offset INTEGER NOT NULL,
+        end_offset INTEGER NOT NULL,
+        heading TEXT NOT NULL,
+        terms TEXT NOT NULL,
+        UNIQUE (note_id, ordinal)
+      );
+      CREATE VIRTUAL TABLE semantic_structured_fts USING fts5(
+        terms, content='semantic_structured_chunks', content_rowid='id', tokenize='ascii'
+      );
+      CREATE TRIGGER semantic_structured_chunk_insert AFTER INSERT ON semantic_structured_chunks BEGIN
+        INSERT INTO semantic_structured_fts(rowid, terms) VALUES (new.id, new.terms);
+      END;
+      CREATE TRIGGER semantic_structured_chunk_delete AFTER DELETE ON semantic_structured_chunks BEGIN
+        INSERT INTO semantic_structured_fts(semantic_structured_fts, rowid, terms)
+        VALUES ('delete', old.id, old.terms);
+      END;
+      CREATE TABLE semantic_structured_pending (
+        note_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+        config_hash TEXT NOT NULL,
+        text TEXT NOT NULL,
+        embedding BLOB NOT NULL,
+        PRIMARY KEY (note_id, config_hash, text)
+      );
+      CREATE TABLE semantic_structured_jobs (
+        note_id TEXT PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE,
+        available_at INTEGER NOT NULL DEFAULT 0,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        last_error TEXT,
+        failed_at INTEGER
+      );
+      CREATE INDEX semantic_structured_jobs_pending
+        ON semantic_structured_jobs(available_at, note_id) WHERE failed_at IS NULL;
+      CREATE TRIGGER semantic_structured_note_insert AFTER INSERT ON notes
+      WHEN new.deleted_at IS NULL BEGIN
+        INSERT INTO semantic_structured_jobs (note_id) VALUES (new.id);
+      END;
+      CREATE TRIGGER semantic_structured_note_update AFTER UPDATE OF semantic_revision ON notes
+      WHEN old.semantic_revision IS NOT new.semantic_revision AND new.deleted_at IS NULL BEGIN
+        INSERT INTO semantic_structured_jobs (note_id) VALUES (new.id)
+        ON CONFLICT(note_id) DO UPDATE SET available_at = 0, attempts = 0,
+          last_error = NULL, failed_at = NULL;
+      END;
+      CREATE TRIGGER semantic_structured_note_trash AFTER UPDATE OF deleted_at ON notes
+      WHEN new.deleted_at IS NOT NULL BEGIN
+        DELETE FROM semantic_structured_index WHERE note_id = new.id;
+        DELETE FROM semantic_structured_pending WHERE note_id = new.id;
+        DELETE FROM semantic_structured_jobs WHERE note_id = new.id;
+      END;
     `),
   },
 ];

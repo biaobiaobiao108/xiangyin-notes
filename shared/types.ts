@@ -41,8 +41,10 @@ export type SemanticEvidence = {
   anchor?: SemanticAnchor;
 };
 
+export type SemanticCitation = { snippet: string; evidence: SemanticEvidence };
+
 export type SemanticNavigation =
-  | { kind: "evidence"; evidence: SemanticEvidence; token: number }
+  | { kind: "evidence"; evidence: SemanticEvidence; token: number; citations?: SemanticCitation[] }
   | { kind: "legacy"; snippet: string; position?: number; version: number; token: number };
 
 export type NoteSummary = {
@@ -61,6 +63,7 @@ export type NoteSummary = {
   semanticSnippet?: string;
   semanticPosition?: number;
   semanticEvidence?: SemanticEvidence;
+  semanticRelatedEvidence?: SemanticCitation[];
   createdAt: number;
   updatedAt: number;
 };
@@ -70,6 +73,7 @@ export type Note = NoteSummary & {
 };
 
 export type SemanticSearchResponse = {
+  reranked?: boolean;
   notes: NoteSummary[];
   total: number;
   incomplete: boolean;

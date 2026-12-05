@@ -16,6 +16,7 @@
     "css:budget": "bun run scripts/check-css-budget.ts",
     "test": "bun test --check",
     "bench:content": "bun run scripts/benchmark-content.ts",
+    "bench:semantic": "bun run scripts/benchmark-semantic.ts",
     "bench:browser": "bun run scripts/browser-benchmark.mjs",
     "preview": "bun run scripts/preview.ts",
     "db:migrate": "bun run scripts/migrate.ts",

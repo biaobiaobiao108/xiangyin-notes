@@ -74,6 +74,15 @@ describe("card view & layout", () => {
     expect(sortedByUpdated.map((n) => n.id)).toEqual(["note-2", "note-1", "note-3"]);
   });
 
+  test("keeps server ranking when lexical and vector semantic results are mixed", () => {
+    const notes = [
+      { ...sampleNotes[2], semanticPosition: 0.2 },
+      { ...sampleNotes[0], semanticPosition: 0, semanticScore: 0.81 },
+      { ...sampleNotes[1], semanticPosition: 0.5, semanticScore: 0.95 },
+    ];
+    expect(sortNotes(notes).map(({ id }) => id)).toEqual(["note-3", "note-1", "note-2"]);
+  });
+
   test("assigns variable-height cards to masonry lanes and virtualizes by measured positions", () => {
     const config = cardLaneConfig(700, 900, false);
     expect(config.laneCount).toBe(2);

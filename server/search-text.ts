@@ -41,6 +41,7 @@ type MarkdownTextToken = {
 type MarkdownTextBlock = {
   kind: "heading" | "prose" | "list" | "table" | "code" | "diagram";
   depth?: number;
+  tableHeader?: boolean;
 };
 
 type MarkdownTextOutput = {
@@ -88,7 +89,7 @@ function appendMarkdownToken(token: MarkdownTextToken, output: MarkdownTextOutpu
   }
   if (token.type === "table") {
     const rows = [...(token.header ? [token.header] : []), ...(token.rows ?? [])];
-    for (const row of rows) {
+    for (const [index, row] of rows.entries()) {
       const render = () => {
         for (const cell of row) {
           for (const child of cell.tokens ?? []) appendMarkdownText(child, output);
@@ -96,7 +97,8 @@ function appendMarkdownToken(token: MarkdownTextToken, output: MarkdownTextOutpu
         }
         output.write("\n");
       };
-      if (output.block) output.block({ kind: "table" }, render);
+      if (output.block)
+        output.block({ kind: "table", tableHeader: index === 0 && !!token.header }, render);
       else render();
     }
     return;

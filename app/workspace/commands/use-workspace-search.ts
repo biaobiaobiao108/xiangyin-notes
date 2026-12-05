@@ -87,7 +87,18 @@ export function useWorkspaceSearch({
       let semanticNavigation: SemanticNavigation | undefined;
       if (term && searchMode === "semantic" && note) {
         if (note.semanticEvidence) {
-          semanticNavigation = { kind: "evidence", evidence: note.semanticEvidence, token };
+          semanticNavigation = {
+            kind: "evidence",
+            evidence: note.semanticEvidence,
+            token,
+            citations:
+              note.semanticSnippet && note.semanticRelatedEvidence?.length
+                ? [
+                    { snippet: note.semanticSnippet, evidence: note.semanticEvidence },
+                    ...note.semanticRelatedEvidence,
+                  ]
+                : undefined,
+          };
         } else if (note.semanticSnippet) {
           semanticNavigation = {
             kind: "legacy",

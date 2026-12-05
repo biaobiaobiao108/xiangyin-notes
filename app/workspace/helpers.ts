@@ -104,11 +104,12 @@ export function semanticSearchNotice(
 }
 
 export function sortNotes(notes: NoteSummary[]) {
-  return [...notes].sort((a, b) =>
-    a.semanticScore !== undefined && b.semanticScore !== undefined
-      ? b.semanticScore - a.semanticScore || a.id.localeCompare(b.id)
-      : compareUpdatedPosition(a, b),
-  );
+  // A semantic result list is already ranked by the server. Scores can be absent for lexical matches.
+  return notes.some(
+    (note) => note.semanticPosition !== undefined || note.semanticScore !== undefined,
+  )
+    ? [...notes]
+    : [...notes].sort(compareUpdatedPosition);
 }
 
 export type NoteUpdatedPosition = Pick<NoteSummary, "id" | "updatedAt">;

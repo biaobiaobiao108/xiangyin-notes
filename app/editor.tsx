@@ -7,6 +7,7 @@ import {
   type ImageAssetSummary,
   type Note,
   type NoteSummary,
+  type SemanticCitation,
   type SemanticNavigation,
 } from "../shared/types";
 import { dispatchKeyboardContextMenu } from "./context-menu";
@@ -488,6 +489,15 @@ export function NoteEditor({
     };
   }, [alignTypewriterRef, editor, editorScrollRef, typewriterMode]);
 
+  const [selectedCitation, setSelectedCitation] = useState<{
+    navigation: SemanticNavigation;
+    citation: SemanticCitation;
+  }>();
+  const currentCitation =
+    selectedCitation?.navigation === semanticNavigation ? selectedCitation : undefined;
+  const citations =
+    semanticNavigation?.kind === "evidence" ? semanticNavigation.citations : undefined;
+
   useEffect(() => {
     if (!editor || isLoading || !semanticNavigation) return;
     if (semanticNavigation.kind === "legacy" && semanticNavigation.version !== note.version) return;
@@ -496,7 +506,11 @@ export function NoteEditor({
     let frame: number | null = null;
     const resolveTarget = (doc: ProseMirrorNode) => {
       if (semanticNavigation.kind === "evidence")
-        return findSemanticEvidenceTarget(doc, semanticNavigation.evidence, wikiLinkTitles);
+        return findSemanticEvidenceTarget(
+          doc,
+          currentCitation?.citation.evidence ?? semanticNavigation.evidence,
+          wikiLinkTitles,
+        );
       const match = findSemanticNavigationMatch(
         doc,
         semanticNavigation.snippet,
@@ -569,6 +583,7 @@ export function NoteEditor({
     note.version,
     reloadToken,
     semanticNavigation,
+    currentCitation,
     wikiLinkTitles,
     beginExternalScroll,
   ]);
@@ -703,6 +718,26 @@ export function NoteEditor({
         onSaveNow={handleSaveNow}
         onReloadNote={onReloadNote}
       />
+      {citations && semanticNavigation && !focusMode && !autoReadingMode && (
+        <div className="editor-semantic-citations" role="group" aria-label="搜索引文">
+          {citations.map((citation) => (
+            <button
+              key={citation.snippet}
+              type="button"
+              className="text-button"
+              aria-current={
+                (currentCitation?.citation ?? citations[0]) === citation ? "location" : undefined
+              }
+              onClick={() => setSelectedCitation({ navigation: semanticNavigation, citation })}
+            >
+              {citation.evidence.heading?.at(-1) ? (
+                <strong>{citation.evidence.heading.at(-1)} </strong>
+              ) : null}
+              {citation.snippet}
+            </button>
+          ))}
+        </div>
+      )}
       {imageUploadMessage && (
         <EditorUploadNotice
           message={imageUploadMessage}

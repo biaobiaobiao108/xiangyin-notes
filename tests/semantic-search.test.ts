@@ -3,15 +3,19 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { rebuildSemanticIndex } from "../server/semantic-rebuild";
+import { passageTerms } from "../server/semantic-hybrid";
 import { openDatabase } from "../server/db";
 import { createNote } from "../server/routes/note-mutations";
 import {
+  activateStructuredIndex,
+  clearStructuredSemanticIndex,
   indexOneSemanticNote,
   SEMANTIC_INDEX_VECTOR_SIZE_KEY,
   semanticConfig,
   semanticIndexProgress,
   semanticSearch,
   startSemanticIndexer,
+  structuredSemanticConfig,
 } from "../server/semantic-search";
 import { formatWikiLink } from "../shared/wiki-links";
 import {
@@ -152,7 +156,7 @@ test("invalid configuration and embedding responses fail explicitly", async () =
       "u",
       { query: "测试" },
     );
-    expect(result.error?.code).toBe("SEMANTIC_PROVIDER_ERROR");
+    expect(result).toMatchObject({ error: { code: "SEMANTIC_PROVIDER_ERROR" } });
   } finally {
     db.close();
     await server.stop(true);
@@ -196,7 +200,7 @@ test("configured dimensions are sent for indexing and queries and changes rebuil
     expect(requests.at(-1)?.dimensions).toBeUndefined();
     wrongDimensions = true;
     const mismatch = await semanticSearch(db, env, "u", { query: "内容" });
-    expect(mismatch.error?.code).toBe("SEMANTIC_PROVIDER_ERROR");
+    expect(mismatch).toMatchObject({ error: { code: "SEMANTIC_PROVIDER_ERROR" } });
     await expect(
       indexOneSemanticNote(db, semanticConfig({ ...env, XIANGYING_EMBEDDING_DIMENSIONS: "3" })!),
     ).rejects.toThrow();
@@ -1090,6 +1094,164 @@ test("semantic evidence shortlists use the final best score instead of scan orde
     );
     expect(snippets.get(lowFirst)).toContain("低苹果");
     expect(snippets.get(highFirst)).toContain("低苹果");
+  } finally {
+    database.close();
+    await provider.stop(true);
+  }
+});
+
+test("structured search builds beside the live index and reranks actual source passages", async () => {
+  const seen: string[][] = [];
+  let failRerank = false;
+  let onRerank = () => {};
+  const provider = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      if (new URL(request.url).pathname === "/rerank") {
+        const { texts: documents } = (await request.json()) as { texts: string[] };
+        seen.push(documents);
+        onRerank();
+        if (failRerank) return new Response(null, { status: 503 });
+        return Response.json(
+          documents
+            .map((document, index) => ({
+              index,
+              score: document.includes("124 MiB")
+                ? 0.94
+                : document.includes("缓存路径")
+                  ? 0.91
+                  : 0.22,
+            }))
+            .reverse(),
+        );
+      }
+      return Response.json({ data: [{ index: 0, embedding: [1, 0] }] });
+    },
+  });
+  const database = await openDatabase(":memory:");
+  try {
+    database.exec(`INSERT INTO users (id, username, password_hash, password_salt, created_at) VALUES ('u', 'u', 'h', 's', 1), ('v', 'v', 'h', 's', 1);
+      INSERT INTO notebooks (id, user_id, name, is_system, created_at, updated_at) VALUES ('b', 'u', 'B', 1, 1, 1), ('c', 'v', 'C', 1, 1, 1);`);
+    const review = createNote(
+      database,
+      "u",
+      "b",
+      "压缩包大小上限是多少",
+      "## 测试记录\n\n压缩包大小上限是多少？请见用户手册。",
+    );
+    const guide = createNote(
+      database,
+      "u",
+      "b",
+      "用户手册",
+      "## 导出\n\n| 参数 | 取值 |\n| --- | --- |\n| 压缩包大小上限 | 124 MiB |\n\n### 预览位置\n\n- 设置压缩包缓存路径为 `./cache`。",
+    );
+    const privateGuide = createNote(
+      database,
+      "v",
+      "c",
+      "私有压缩包",
+      "压缩包大小上限 256 MiB。不得出现在其他用户的排序请求中。",
+    );
+    const privateLink = createNote(
+      database,
+      "v",
+      "c",
+      "引用方",
+      formatWikiLink(privateGuide, "旧标题"),
+    );
+    const env = {
+      XIANGYING_EMBEDDING_URL: String(provider.url),
+      XIANGYING_EMBEDDING_MODEL: "fixture",
+      XIANGYING_SEMANTIC_MODE: "hybrid",
+      XIANGYING_RERANK_URL: new URL("/rerank", provider.url).href,
+    };
+    const legacy = semanticConfig(env)!;
+    const structured = structuredSemanticConfig(legacy);
+    const embed = async (input: string | string[]) =>
+      [input]
+        .flat()
+        .map((text) => Float32Array.from(text.startsWith("用户手册\n") ? [0, 1] : [1, 0]));
+    while (await indexOneSemanticNote(database, legacy, new Set(), embed)) {}
+    const query = "压缩包大小上限是多少";
+    const before = await semanticSearch(database, env, "u", { query });
+    expect(before.notes?.map(({ id }) => id)).toEqual([review]);
+    expect(await indexOneSemanticNote(database, structured, new Set(), embed)).toBe(true);
+    expect(activateStructuredIndex(database, structured)).toBe(false);
+    while (await indexOneSemanticNote(database, structured, new Set(), embed)) {}
+    expect(activateStructuredIndex(database, structured)).toBe(true);
+    const result = await semanticSearch(database, env, "u", { query });
+    expect(result.notes?.[0]).toMatchObject({
+      id: guide,
+      semanticScore: 0,
+      semanticSnippet: "压缩包大小上限 124 MiB",
+      semanticEvidence: {
+        heading: ["导出"],
+        anchor: { kind: "text", quote: "压缩包大小上限 124 MiB" },
+      },
+    });
+    expect(
+      seen[0].some((document) => document.includes("参数 取值") && document.includes("124 MiB")),
+    ).toBe(true);
+    expect(seen[0].some((document) => document.includes("私有压缩包"))).toBe(false);
+    expect(result.notes?.find(({ id }) => id === review)?.semanticSnippet).toBeUndefined();
+    expect(result.notes?.[0]?.semanticRelatedEvidence).toMatchObject([
+      {
+        snippet: "设置压缩包缓存路径为 ./cache。",
+        evidence: { heading: ["导出", "预览位置"], anchor: { kind: "text" } },
+      },
+    ]);
+    expect(
+      (
+        await semanticSearch(database, { ...env, XIANGYING_SEMANTIC_MODE: "legacy" }, "u", {
+          query,
+        })
+      ).notes?.map(({ id }) => id),
+    ).toEqual([review]);
+
+    failRerank = true;
+    const fallback = await semanticSearch(database, env, "u", { query });
+    expect(fallback).toMatchObject({ reranked: false });
+    expect(fallback.notes?.find(({ id }) => id === guide)).toMatchObject({
+      semanticEvidence: { version: 1, heading: ["导出"] },
+    });
+    expect(fallback.notes?.every((note) => !note.semanticSnippet)).toBe(true);
+    failRerank = false;
+    database.query("UPDATE notes SET title = ? WHERE id = ?").run("更新后的内部手册", privateGuide);
+    expect(
+      database.query("SELECT 1 FROM semantic_structured_jobs WHERE note_id = ?").get(privateLink),
+    ).not.toBeNull();
+    expect(
+      database.query("SELECT 1 FROM semantic_index_jobs WHERE note_id = ?").get(privateLink),
+    ).not.toBeNull();
+    while (await indexOneSemanticNote(database, structured, new Set(), embed)) {}
+    expect(
+      database
+        .query("SELECT text FROM semantic_structured_chunks WHERE note_id = ?")
+        .get(privateLink),
+    ).toMatchObject({
+      text: expect.stringContaining("更新后的内部手册"),
+    });
+    onRerank = () => {
+      database.query("UPDATE notes SET deleted_at = 1 WHERE id = ?").run(guide);
+    };
+    expect(
+      (await semanticSearch(database, env, "u", { query })).notes?.some(({ id }) => id === guide),
+    ).toBe(false);
+    expect(
+      database.query("SELECT 1 FROM semantic_structured_chunks WHERE note_id = ?").get(guide),
+    ).toBeNull();
+    const lookup = database.query(
+      "SELECT 1 FROM semantic_structured_fts WHERE semantic_structured_fts MATCH ?",
+    );
+    const term = passageTerms("测试记录").join(" OR ");
+    expect(lookup.get(term)).not.toBeNull();
+    clearStructuredSemanticIndex(database);
+    expect(lookup.get(term)).toBeNull();
+    expect(
+      (await semanticSearch(database, env, "u", { query })).notes?.map(({ id }) => id),
+    ).toEqual([review]);
   } finally {
     database.close();
     await provider.stop(true);

@@ -141,3 +141,76 @@ export function* semanticChunks(title: string, source: string, config: ChunkOpti
       : paragraphRanges(text, budget);
   for (const range of ranges) yield { ...range, text: prefix + text.slice(range.start, range.end) };
 }
+
+export function* structuredSemanticChunks(
+  title: string,
+  source: ReturnType<typeof projectSemanticSource>,
+  config: ChunkOptions,
+) {
+  const prefix = chunkPrefix(title, config);
+  const budget = config.chunkSize - textCharacters(prefix).length;
+  const headings: { depth: number; name: string }[] = [];
+  let tableHeader = "";
+  let group: ChunkRange | undefined;
+  let emitted = false;
+
+  function* emit(range: ChunkRange, header = "") {
+    const heading = headings.map(({ name }) => name);
+    const context = [heading.join(" / "), header].filter(Boolean).join("\n");
+    const contextLimit = Math.floor(budget / 3) - 1;
+    const contextPrefix =
+      context && contextLimit > 0 ? fittedTitle(context, contextLimit) + "\n" : "";
+    const value = source.text.slice(range.start, range.end).trimEnd();
+    if (!value) return;
+    emitted = true;
+    for (const part of splitLine(
+      value,
+      range.start,
+      budget - textCharacters(contextPrefix).length,
+      characterOffsets(value),
+    )) {
+      yield {
+        ...part,
+        heading,
+        text: prefix + contextPrefix + source.text.slice(part.start, part.end),
+      };
+    }
+  }
+
+  for (const span of source.spans) {
+    if (
+      group &&
+      (span.kind !== "prose" ||
+        textCharacters(source.text.slice(group.start, span.end)).length >
+          Math.ceil((budget * 2) / 3))
+    ) {
+      yield* emit(group);
+      group = undefined;
+    }
+    if (span.kind === "heading") {
+      const depth = span.depth ?? 1;
+      while (headings.length && headings.at(-1)!.depth >= depth) headings.pop();
+      const name = source.text.slice(span.start, span.end).trim();
+      if (name) headings.push({ depth, name });
+    }
+    if (span.kind !== "table") tableHeader = "";
+    if (span.kind === "table" && span.tableHeader) {
+      tableHeader = source.text.slice(span.start, span.end).trim();
+      continue;
+    }
+    if (span.kind === "prose") {
+      if (group) group.end = span.end;
+      else group = { start: span.start, end: span.end };
+    } else if (span.kind !== "heading") {
+      yield* emit(span, span.kind === "table" ? tableHeader : "");
+    }
+  }
+  if (group) yield* emit(group);
+  if (!emitted) {
+    for (const part of semanticChunks(title, source.text, {
+      ...config,
+      chunkStrategy: "paragraph",
+    }))
+      yield { ...part, heading: [] };
+  }
+}
