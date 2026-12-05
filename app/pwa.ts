@@ -38,22 +38,6 @@ function emit(partial: Partial<PwaState>) {
   for (const listener of listeners) listener(state);
 }
 
-async function removeLegacyServiceWorker() {
-  const serviceWorkers = navigator.serviceWorker;
-  const scriptUrl = new URL("/sw.js", location.origin).href;
-  const registration = await serviceWorkers?.getRegistration("/");
-  const worker = registration?.active ?? registration?.waiting ?? registration?.installing;
-  if (registration && worker?.scriptURL === scriptUrl) {
-    await registration.unregister();
-  }
-  // A controlled page keeps using the old worker until it navigates away.
-  if (typeof caches === "undefined" || serviceWorkers?.controller?.scriptURL === scriptUrl) return;
-  const keys = await caches.keys();
-  await Promise.all(
-    keys.filter((key) => key.startsWith("xiangying-notes-shell-")).map((key) => caches.delete(key)),
-  );
-}
-
 export function initializePwa() {
   if (typeof window === "undefined") return;
   emit({ standalone: isStandalone(), showIosInstallHint: isIos() && !isStandalone() });
@@ -66,9 +50,6 @@ export function initializePwa() {
   window.addEventListener("appinstalled", () => {
     deferredPrompt = null;
     emit({ canInstall: false, standalone: true });
-  });
-  void removeLegacyServiceWorker().catch((error: unknown) => {
-    console.warn("无法清理旧版象映笔记的离线缓存", error);
   });
 }
 
