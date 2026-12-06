@@ -1265,6 +1265,12 @@ describe("remote MCP endpoint", () => {
       ).body!,
     );
     expect(managed).toMatchObject({ updatedCount: 1, partial: false });
+    const bodyThroughManage = await callTool(
+      "manage_notes",
+      { notes: [{ noteId: created.note.id }], contentMarkdown: "不应更新" },
+      99,
+    );
+    expect(resultOf(bodyThroughManage.body!).isError).toBe(true);
     const replaced = toolData(
       (
         await callTool(

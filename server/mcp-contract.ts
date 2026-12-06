@@ -11,6 +11,7 @@ export type McpContract = {
   text: string;
   fields: McpContractField[];
   operations: string[];
+  excludedTerms?: string[];
   source: string;
   test: string;
 };
@@ -51,7 +52,7 @@ export const MCP_CONTRACTS: McpContract[] = [
   {
     tool: "manage_notes",
     title: "manage_notes 的版本字段",
-    text: "manage_notes 批量整理笔记时 expectedVersion 可选；省略时服务端读取当前版本，仍使用乐观锁。",
+    text: "manage_notes 批量整理笔记时 expectedVersion 可选；支持移动、收藏、标签和回收站状态，不修改正文。省略时服务端读取当前版本，仍使用乐观锁。",
     fields: [
       {
         name: "expectedVersion",
@@ -61,6 +62,7 @@ export const MCP_CONTRACTS: McpContract[] = [
       },
     ],
     operations: ["批量", "逐条", "1~50"],
+    excludedTerms: ["正文", "全文", "内容", "标题", "章节", "contentmarkdown", "markdown"],
     source: "server/mcp-note-batch-tools.ts",
     test: "tests/mcp.test.ts",
   },
@@ -98,31 +100,82 @@ export const MCP_CONTRACTS: McpContract[] = [
   },
 ];
 
+const FIELD_QUESTION = /字段|参数|属性|配置项|\b(?:field|param|property)\b/iu;
+const OPERATION_TERMS = [...new Set(MCP_CONTRACTS.flatMap(({ operations }) => operations))];
+const APP_NEGATION =
+  /(?:不是|不用|不要|并非|排除|而不是|而非)\s*(?:象映(?:笔记)?|xiangying(?:-notes)?)/iu;
+const APP_IDENTIFIER = /象映(?:笔记)?|xiangying(?:-notes)?/iu;
+const ONLY_SUBJECT = /只用\s*([^\s，,。；;！？!?]+)/u;
+const CONTRACT_VOCABULARY = new Set([
+  "mcp",
+  "notes",
+  "xiangying",
+  "xiangying-notes",
+  ...MCP_CONTRACTS.flatMap((contract) => [
+    contract.tool,
+    ...contract.fields.map(({ name }) => name),
+    ...contract.operations,
+  ])
+    .map((term) => term.toLowerCase())
+    .filter((term) => /^[a-z][a-z0-9_.+-]*$/u.test(term)),
+]);
+
+function hasFieldName(contract: McpContract, query: string) {
+  return contract.fields.some(({ name }) =>
+    new RegExp(`(?<![a-z0-9_])${name.toLowerCase()}(?![a-z0-9_])`, "u").test(query),
+  );
+}
+
 function matchesFieldTopic(contract: McpContract, query: string, topic: string | undefined) {
-  if (!topic)
-    return contract.fields.some(({ name }) =>
-      new RegExp(`(?<![a-z0-9_])${name.toLowerCase()}(?![a-z0-9_])`, "u").test(query),
-    );
+  if (!topic) return hasFieldName(contract, query);
   const text = [contract.title, contract.text, ...contract.fields.map((field) => field.name)]
     .join(" ")
     .toLowerCase();
   return text.includes(topic);
 }
 
-function matchesOperation(contract: McpContract, query: string) {
-  return contract.operations.some((operation) => query.includes(operation));
+function mentionsTool(query: string, tool: string) {
+  const pattern = new RegExp(`(?<![a-z0-9_])${tool.toLowerCase()}(?![a-z0-9_])`, "gu");
+  for (const match of query.matchAll(pattern)) {
+    const before = query.slice(Math.max(0, (match.index ?? 0) - 12), match.index);
+    if (!/(?:不是|不用|不要|并非|排除|而不是|而非)\s*$/u.test(before)) return true;
+  }
+  return false;
+}
+
+function belongsToApp(query: string) {
+  if (APP_NEGATION.test(query)) return false;
+  const only = ONLY_SUBJECT.exec(query)?.[1];
+  if (only && !APP_IDENTIFIER.test(only) && !CONTRACT_VOCABULARY.has(only.toLowerCase()))
+    return false;
+  if (APP_IDENTIFIER.test(query)) return true;
+  return (query.match(/\b[A-Za-z][A-Za-z0-9_.+-]{1,}\b/gu) ?? []).every((term) =>
+    CONTRACT_VOCABULARY.has(term.toLowerCase()),
+  );
+}
+
+function supportsOperation(contract: McpContract, query: string) {
+  if (contract.excludedTerms?.some((term) => query.includes(term))) return false;
+  const asked = OPERATION_TERMS.filter((term) => query.includes(term));
+  return asked.length === 0 || contract.operations.some((operation) => query.includes(operation));
 }
 
 export function findMcpContracts(query: string, topic?: string) {
   const normalized = query.normalize("NFKC").toLowerCase();
-  const toolMatches = MCP_CONTRACTS.filter(({ tool }) =>
-    new RegExp(`(?<![a-z0-9_])${tool.toLowerCase()}(?![a-z0-9_])`, "u").test(normalized),
-  );
+  if (!belongsToApp(normalized)) return [];
+  const toolMatches = MCP_CONTRACTS.filter(({ tool }) => mentionsTool(normalized, tool));
   if (toolMatches.length)
-    return toolMatches.filter((contract) => matchesFieldTopic(contract, normalized, topic));
+    return toolMatches.filter(
+      (contract) =>
+        matchesFieldTopic(contract, normalized, topic) && supportsOperation(contract, normalized),
+    );
+  const asksForField = topic !== undefined || FIELD_QUESTION.test(normalized);
+  if (!asksForField) return [];
   const matched = MCP_CONTRACTS.filter(
     (contract) =>
-      matchesFieldTopic(contract, normalized, topic) && matchesOperation(contract, normalized),
+      (matchesFieldTopic(contract, normalized, topic) ||
+        (!topic && FIELD_QUESTION.test(normalized))) &&
+      supportsOperation(contract, normalized),
   );
   // Without an explicit tool name, competing contracts are ambiguous; keep searching note evidence.
   return matched.length === 1 ? matched : [];

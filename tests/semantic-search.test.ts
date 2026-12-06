@@ -1706,23 +1706,25 @@ test("field queries only cite a passage that contains the requested field", asyn
             index,
             score: text.includes("password")
               ? 0.999
-              : text.includes("allowDuplicateTitle")
-                ? 0.9995
-                : text.includes("审计记录")
-                  ? 0.997
-                  : text.includes("更新笔记需要") && text.includes("expectedVersion")
-                    ? 0.998
-                    : text.includes("凭据由服务端")
-                      ? 0.996
-                      : text.includes("save_note")
-                        ? 0.995
-                        : text.includes("semanticHeading")
-                          ? 0.993
-                          : text.includes("合理成本")
-                            ? 0.99
-                            : text.includes("expectedVersion")
-                              ? 0.98
-                              : 0.05,
+              : text.includes("批量更新正文")
+                ? 0.9998
+                : text.includes("allowDuplicateTitle")
+                  ? 0.9995
+                  : text.includes("审计记录")
+                    ? 0.997
+                    : text.includes("更新笔记需要") && text.includes("expectedVersion")
+                      ? 0.998
+                      : text.includes("凭据由服务端")
+                        ? 0.996
+                        : text.includes("save_note")
+                          ? 0.995
+                          : text.includes("semanticHeading")
+                            ? 0.993
+                            : text.includes("合理成本")
+                              ? 0.99
+                              : text.includes("expectedVersion")
+                                ? 0.98
+                                : 0.05,
           })),
         );
       }
@@ -1852,6 +1854,21 @@ test("field queries only cite a passage that contains the requested field", asyn
         "`save_note` 的 `allowDuplicateTitle` 控制 mode=create 时是否允许同笔记本同名笔记。",
       ].join("\n"),
     );
+    createNote(
+      database,
+      "u",
+      "b",
+      "MCP 批量正文",
+      [
+        "# MCP 批量正文",
+        "",
+        "## 版本",
+        "",
+        "| 操作 | 字段 |",
+        "| --- | --- |",
+        "| 批量更新正文 | 版本字段 `expectedVersion` |",
+      ].join("\n"),
+    );
     const env = {
       XIANGYING_EMBEDDING_URL: String(provider.url),
       XIANGYING_EMBEDDING_MODEL: "fixture",
@@ -1923,6 +1940,31 @@ test("field queries only cite a passage that contains the requested field", asyn
     expect(inferredContract.notes?.every((entry) => entry.semanticSnippet === undefined)).toBe(
       true,
     );
+
+    const batchTags = await semanticSearch(database, env, "u", {
+      query: "象映 MCP 批量加标签需要什么版本字段",
+    });
+    expect(batchTags.semanticAnswer).toMatchObject({ tool: "manage_notes" });
+    expect(batchTags.notes?.every((entry) => entry.semanticSnippet === undefined)).toBe(true);
+
+    const unsupportedBody = await semanticSearch(database, env, "u", {
+      query: "象映 MCP 如何批量更新笔记正文，需要什么版本字段",
+    });
+    expect(unsupportedBody.semanticAnswer).toBeUndefined();
+    expect(unsupportedBody.semanticAnswers).toBeUndefined();
+    expect(unsupportedBody.notes?.some((entry) => entry.semanticSnippet !== undefined)).toBe(true);
+
+    const otherProduct = await semanticSearch(database, env, "u", {
+      query: "只用 Obsidian，批量加标签需要什么版本字段",
+    });
+    expect(otherProduct.semanticAnswer).toBeUndefined();
+    expect(otherProduct.semanticAnswers).toBeUndefined();
+
+    const upsertFields = await semanticSearch(database, env, "u", {
+      query: "已有笔记做 upsert，除了正文还要填什么字段",
+    });
+    expect(upsertFields.semanticAnswer).toMatchObject({ tool: "save_note" });
+    expect(upsertFields.notes?.every((entry) => entry.semanticSnippet === undefined)).toBe(true);
 
     const otherField = await semanticSearch(database, env, "u", {
       query: "save_note 的 allowDuplicateTitle 是干什么的",
