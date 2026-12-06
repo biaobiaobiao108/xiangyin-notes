@@ -6,6 +6,7 @@ export const DRAFT_RECOVERY_KEY_PREFIX = "xiangying_note_draft_recovery:";
 export const MAX_DRAFT_RECOVERY_BYTES = 8 * 1024 * 1024;
 const RECOVERY_UPDATED_AT_FIELD = "__xiangyingRecoveryUpdatedAt";
 export const MISSING_DRAFT_PREVIEW_LIMIT = 180;
+let lastRecoveryUpdatedAt = 0;
 
 // A duplicated tab can inherit sessionStorage. Use a distinct ID for each
 // loaded document and discover earlier copies when reopening a note.
@@ -60,9 +61,15 @@ export function serializeDraftRecovery(draft: NoteDraft) {
 
 export function serializeStoredDraftRecovery(draft: NoteDraft) {
   try {
+    // Date.now() alone can repeat within a millisecond and let an older copy
+    // win recovery selection. Keep writes from this tab strictly ordered.
+    lastRecoveryUpdatedAt = Math.max(
+      Date.now() * 1000 + Math.floor(Math.random() * 1000),
+      lastRecoveryUpdatedAt + 1,
+    );
     const serialized = JSON.stringify({
       ...draft,
-      [RECOVERY_UPDATED_AT_FIELD]: Date.now() * 1000 + Math.floor(Math.random() * 1000),
+      [RECOVERY_UPDATED_AT_FIELD]: lastRecoveryUpdatedAt,
     });
     if (new TextEncoder().encode(serialized).byteLength > MAX_DRAFT_RECOVERY_BYTES) return null;
     return serialized;
