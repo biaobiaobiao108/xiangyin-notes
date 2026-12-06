@@ -76,3 +76,34 @@ test("a duplicate tab cannot discard an open draft when it submits different tex
   reloaded.complete({ id: "reloaded", markdown: "重新加载后的内容" });
   expect(localStorage.length).toBe(0);
 });
+
+test("falls back to a closed draft after this tab's submitted draft is cleared", () => {
+  const localStorage = draftStorage();
+  const tabA = { localStorage, sessionStorage: draftStorage() };
+  const tabB = { localStorage, sessionStorage: draftStorage() };
+  const draftA = beginMemoCreationDraft("owner", tabA);
+  const draftB = beginMemoCreationDraft("owner", tabB);
+  draftB.write("乙");
+  draftB.setClosed(true);
+  draftA.write("甲");
+  draftA.complete({ id: "甲", markdown: "甲" });
+
+  expect(beginMemoCreationDraft("owner", tabA).initial.markdown).toBe("乙");
+});
+
+test("does not take over another tab's open draft when this tab's pointer is stale", () => {
+  const localStorage = draftStorage();
+  const tabA = { localStorage, sessionStorage: draftStorage() };
+  const tabB = { localStorage, sessionStorage: draftStorage() };
+  const draftA = beginMemoCreationDraft("owner", tabA);
+  const draftB = beginMemoCreationDraft("owner", tabB);
+  draftB.write("乙");
+  draftA.write("甲");
+  draftA.complete({ id: "甲", markdown: "甲" });
+
+  expect(beginMemoCreationDraft("owner", tabA).initial.markdown).toBe("");
+  expect(
+    beginMemoCreationDraft("owner", { localStorage, sessionStorage: draftStorage() }).initial
+      .markdown,
+  ).toBe("乙");
+});

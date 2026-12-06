@@ -67,14 +67,21 @@ export function beginMemoCreationDraft(
 
   let recovered: StoredDraft | undefined;
   try {
-    if (previousKey?.startsWith(prefix)) recovered = read(previousKey);
-    else {
-      recovered = read(legacyKey);
+    const ownPointer = Boolean(previousKey?.startsWith(prefix));
+    if (ownPointer) recovered = read(previousKey!);
+    if (!recovered) {
+      const fallbackToClosedOnly = ownPointer;
+      recovered = fallbackToClosedOnly ? undefined : read(legacyKey);
       for (let index = 0; index < storage.localStorage.length; index += 1) {
         const candidate = storage.localStorage.key(index);
         if (!candidate?.startsWith(prefix)) continue;
         const draft = read(candidate);
-        if (draft && (!recovered || draft.updatedAt > recovered.updatedAt)) recovered = draft;
+        if (!draft) continue;
+        // A tab whose own record was just cleared must not take over another
+        // tab's still-open draft. A brand-new tab keeps the existing recovery
+        // behavior for drafts left by a crashed tab.
+        if (fallbackToClosedOnly && !draft.closed) continue;
+        if (!recovered || draft.updatedAt > recovered.updatedAt) recovered = draft;
       }
     }
   } catch {
