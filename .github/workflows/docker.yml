@@ -49,6 +49,19 @@ jobs:
             exit 1
           fi
 
+      - name: Verify changelog matches release tag
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if ! grep -Fq "## ${version} — " CHANGELOG.md; then
+            echo "CHANGELOG.md is missing the ${version} release section" >&2
+            exit 1
+          fi
+          if grep -q '^## 未发布' CHANGELOG.md; then
+            echo "CHANGELOG.md still has unreleased changes; archive them before tagging" >&2
+            exit 1
+          fi
+
       - name: Set up QEMU
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
         with:
