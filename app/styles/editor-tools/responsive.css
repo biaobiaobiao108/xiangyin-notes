@@ -5,6 +5,21 @@
   .app-shell.sidebar-collapsed {
     grid-template-columns: 68px minmax(280px, 330px) minmax(0, 1fr);
   }
+  .app-shell.is-kanban-open {
+    grid-template-columns: 232px minmax(0, 1fr);
+  }
+  .app-shell.sidebar-collapsed.is-kanban-open {
+    grid-template-columns: 68px minmax(0, 1fr);
+  }
+  .app-shell.layout-cards {
+    grid-template-columns: 232px minmax(0, 1fr);
+  }
+  .app-shell.layout-cards.sidebar-collapsed {
+    grid-template-columns: 68px minmax(0, 1fr);
+  }
+  .app-shell.layout-cards.is-focus-mode {
+    grid-template-columns: 0px minmax(0, 1fr);
+  }
   .app-shell.is-focus-mode {
     grid-template-columns: 0px minmax(0px, 0px) minmax(0, 1fr);
   }
