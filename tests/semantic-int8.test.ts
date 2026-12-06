@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -82,6 +82,53 @@ test("int8 search reads quantized structured vectors and caches the query", asyn
     });
     expect(degraded.notes?.[0]?.id).toBe(note);
     expect(degraded.notes?.[0]?.semanticSnippet).toBeUndefined();
+  } finally {
+    database.close();
+    await provider.stop(true);
+    clearSemanticCaches();
+  }
+});
+
+test("structured semantic search batches uncached vector reads", async () => {
+  clearSemanticCaches();
+  const provider = Bun.serve({
+    port: 0,
+    async fetch() {
+      return Response.json({ data: [{ index: 0, embedding: [1, 0] }] });
+    },
+  });
+  const database = await openDatabase(":memory:");
+  try {
+    database.exec(`INSERT INTO users (id, username, password_hash, password_salt, created_at) VALUES ('u', 'u', 'h', 's', 1);
+      INSERT INTO notebooks (id, user_id, name, created_at, updated_at) VALUES ('b', 'u', 'B', 1, 1);`);
+    for (let index = 0; index < 65; index += 1)
+      createNote(database, "u", "b", `苹果 ${index}`, `苹果 香蕉 ${index}`);
+    const env = {
+      XIANGYING_EMBEDDING_URL: String(provider.url),
+      XIANGYING_EMBEDDING_MODEL: "m",
+      XIANGYING_EMBEDDING_ENCODING: "int8",
+      XIANGYING_SEMANTIC_MODE: "hybrid",
+    };
+    const legacy = semanticConfig(env)!;
+    const structured = structuredSemanticConfig(legacy);
+    while (await indexOneSemanticNote(database, legacy)) {}
+    while (await indexOneSemanticNote(database, structured)) {}
+    expect(activateStructuredIndex(database, structured)).toBe(true);
+    clearSemanticCaches();
+
+    const read = database.query.bind(database);
+    let vectorBatchReads = 0;
+    const query = spyOn(database, "query").mockImplementation((sql) => {
+      if (sql.includes("SELECT c.note_id, i.version AS revision")) vectorBatchReads += 1;
+      return read(sql);
+    });
+    try {
+      const result = await semanticSearch(database, env, "u", { query: "苹果" });
+      expect(result.notes).toHaveLength(10);
+      expect(vectorBatchReads).toBe(2);
+    } finally {
+      query.mockRestore();
+    }
   } finally {
     database.close();
     await provider.stop(true);

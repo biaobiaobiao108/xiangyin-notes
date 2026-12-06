@@ -50,6 +50,8 @@ export const SEMANTIC_INDEX_VECTOR_SIZE_CANDIDATE_KEY = "semantic-index-vector-s
 const SEMANTIC_INDEX_FORMAT_VERSION = "text-v2-grapheme-v1";
 const MAX_SEMANTIC_INDEX_ATTEMPTS = 8;
 const DEFAULT_MAX_SCAN_CHUNKS = 250_000;
+const SEMANTIC_VECTOR_BATCH_NOTES = 64;
+const SEMANTIC_VECTOR_BATCH_BYTES = 512 * 1024;
 export const STRUCTURED_ACTIVE_KEY = "semantic-structured-active";
 
 const LEGACY_STORAGE = {
@@ -437,52 +439,35 @@ function float32InvNorm(values: Float32Array) {
   return 1 / Math.sqrt(norm);
 }
 
-function readNoteVectors(
-  database: SqliteDatabase,
-  config: Config,
-  noteId: string,
-  revision: number,
+type VectorCandidate = { id: string; revision: number };
+
+function noteVectorCacheKey(config: Config, noteId: string, revision: number, dimensions: number) {
+  return `${config.hash}:${config.encoding}:${noteId}:${revision}:${dimensions}`;
+}
+
+function decodeLegacyVectorRows(
+  rows: Array<{ ordinal: number; embedding: Uint8Array }>,
   dimensions: number,
-): CachedVectorRow[] {
-  const key = `${config.hash}:${config.encoding}:${noteId}:${revision}:${dimensions}`;
-  const cached = cachedVectorRows(key, config.vectorCacheBytes);
-  if (cached) return cached;
-  const { storage } = config;
-  if (!useStructured(config)) {
-    const rows = database
-      .query<{ ordinal: number; embedding: Uint8Array }, [string, number, string]>(
-        `SELECT c.ordinal, c.embedding FROM ${storage.chunks} c
-         JOIN ${storage.index} i ON i.note_id = c.note_id
-         WHERE c.note_id = ? AND i.version = ? AND i.config_hash = ?
-         ORDER BY c.ordinal`,
-      )
-      .all(noteId, revision, config.hash);
-    const result: CachedVectorRow[] = [];
-    for (const { ordinal, embedding } of rows) {
-      if (embedding.byteLength !== dimensions * Float32Array.BYTES_PER_ELEMENT) continue;
-      const values = new Float32Array(toFloat32(embedding));
-      result.push({ ordinal, values, invNorm: float32InvNorm(values) });
-    }
-    storeVectorRows(key, result, config.vectorCacheBytes);
-    return result;
+) {
+  const result: CachedVectorRow[] = [];
+  for (const { ordinal, embedding } of rows) {
+    if (embedding.byteLength !== dimensions * Float32Array.BYTES_PER_ELEMENT) continue;
+    const values = new Float32Array(toFloat32(embedding));
+    result.push({ ordinal, values, invNorm: float32InvNorm(values) });
   }
-  const rows = database
-    .query<
-      {
-        ordinal: number;
-        embedding: Uint8Array;
-        embedding_q8: Uint8Array | null;
-        embedding_inv_norm: number | null;
-      },
-      [string, number, string]
-    >(
-      `SELECT c.ordinal, c.embedding, c.embedding_q8, c.embedding_inv_norm
-       FROM ${storage.chunks} c
-       JOIN ${storage.index} i ON i.note_id = c.note_id
-       WHERE c.note_id = ? AND i.version = ? AND i.config_hash = ?
-       ORDER BY c.ordinal`,
-    )
-    .all(noteId, revision, config.hash);
+  return result;
+}
+
+function decodeStructuredVectorRows(
+  rows: Array<{
+    ordinal: number;
+    embedding: Uint8Array;
+    embedding_q8: Uint8Array | null;
+    embedding_inv_norm: number | null;
+  }>,
+  config: Config,
+  dimensions: number,
+) {
   const result: CachedVectorRow[] = [];
   for (const row of rows) {
     if (
@@ -503,8 +488,219 @@ function readNoteVectors(
     const values = new Float32Array(toFloat32(row.embedding));
     result.push({ ordinal: row.ordinal, values, invNorm: float32InvNorm(values) });
   }
+  return result;
+}
+
+function readNoteVectors(
+  database: SqliteDatabase,
+  config: Config,
+  noteId: string,
+  revision: number,
+  dimensions: number,
+): CachedVectorRow[] {
+  const key = noteVectorCacheKey(config, noteId, revision, dimensions);
+  const cached = cachedVectorRows(key, config.vectorCacheBytes);
+  if (cached) return cached;
+  const { storage } = config;
+  if (!useStructured(config)) {
+    const rows = database
+      .query<{ ordinal: number; embedding: Uint8Array }, [string, number, string]>(
+        `SELECT c.ordinal, c.embedding FROM ${storage.chunks} c
+         JOIN ${storage.index} i ON i.note_id = c.note_id
+         WHERE c.note_id = ? AND i.version = ? AND i.config_hash = ?
+         ORDER BY c.ordinal`,
+      )
+      .all(noteId, revision, config.hash);
+    const result = decodeLegacyVectorRows(rows, dimensions);
+    storeVectorRows(key, result, config.vectorCacheBytes);
+    return result;
+  }
+  const rows = database
+    .query<
+      {
+        ordinal: number;
+        embedding: Uint8Array;
+        embedding_q8: Uint8Array | null;
+        embedding_inv_norm: number | null;
+      },
+      [string, number, string]
+    >(
+      `SELECT c.ordinal, c.embedding, c.embedding_q8, c.embedding_inv_norm
+       FROM ${storage.chunks} c
+       JOIN ${storage.index} i ON i.note_id = c.note_id
+       WHERE c.note_id = ? AND i.version = ? AND i.config_hash = ?
+       ORDER BY c.ordinal`,
+    )
+    .all(noteId, revision, config.hash);
+  const result = decodeStructuredVectorRows(rows, config, dimensions);
   storeVectorRows(key, result, config.vectorCacheBytes);
   return result;
+}
+
+function candidateVectorSizes(
+  database: SqliteDatabase,
+  config: Config,
+  candidates: readonly VectorCandidate[],
+  dimensions: number,
+) {
+  const sizes = new Map<string, { bytes: number; chunks: number }>();
+  if (!candidates.length) return sizes;
+  const placeholders = candidates.map(() => "?").join(", ");
+  const ids = candidates.map((candidate) => candidate.id);
+  const { storage } = config;
+  const rows = useStructured(config)
+    ? (database
+        .query(
+          `SELECT c.note_id, count(*) AS chunks, coalesce(sum(CASE
+             WHEN ? = 'int8' AND c.embedding_q8 IS NOT NULL
+               AND length(c.embedding_q8) = ? AND c.embedding_inv_norm IS NOT NULL
+             THEN length(c.embedding_q8) ELSE length(c.embedding) END), 0) AS bytes
+           FROM ${storage.chunks} c
+           JOIN ${storage.index} i ON i.note_id = c.note_id
+           WHERE c.note_id IN (${placeholders}) AND i.config_hash = ?
+           GROUP BY c.note_id`,
+        )
+        .all(config.encoding, dimensions, ...ids, config.hash) as Array<{
+        note_id: string;
+        bytes: number;
+        chunks: number;
+      }>)
+    : (database
+        .query(
+          `SELECT c.note_id, count(*) AS chunks, coalesce(sum(length(c.embedding)), 0) AS bytes
+           FROM ${storage.chunks} c
+           JOIN ${storage.index} i ON i.note_id = c.note_id
+           WHERE c.note_id IN (${placeholders}) AND i.config_hash = ?
+           GROUP BY c.note_id`,
+        )
+        .all(...ids, config.hash) as Array<{ note_id: string; bytes: number; chunks: number }>);
+  for (const row of rows)
+    sizes.set(row.note_id, { bytes: Number(row.bytes), chunks: Number(row.chunks) });
+  return sizes;
+}
+
+function readCandidateVectorBatch(
+  database: SqliteDatabase,
+  config: Config,
+  candidates: readonly VectorCandidate[],
+  dimensions: number,
+  remainingChunks: number,
+) {
+  const loaded = new Map<string, CachedVectorRow[]>();
+  const completeNotes = new Set<string>();
+  if (!candidates.length) return { candidates: [], loaded, completeNotes, scanLimited: false };
+  const uncached = candidates.filter(
+    (candidate) =>
+      !cachedVectorRows(
+        noteVectorCacheKey(config, candidate.id, candidate.revision, dimensions),
+        config.vectorCacheBytes,
+      ),
+  );
+  const sizes = candidateVectorSizes(database, config, uncached, dimensions);
+  const selected: VectorCandidate[] = [];
+  let plannedBytes = 0;
+  let plannedChunks = 0;
+  let consumed = 0;
+  for (const candidate of candidates) {
+    const cached = cachedVectorRows(
+      noteVectorCacheKey(config, candidate.id, candidate.revision, dimensions),
+      config.vectorCacheBytes,
+    );
+    if (cached) {
+      consumed += 1;
+      continue;
+    }
+    const size = sizes.get(candidate.id) ?? { bytes: 0, chunks: 0 };
+    // Oversized notes still run alone. The query limit may return only the
+    // chunks allowed by the remaining scan budget, so partial notes stay uncached.
+    if (
+      selected.length &&
+      (plannedBytes + size.bytes > SEMANTIC_VECTOR_BATCH_BYTES ||
+        plannedChunks + size.chunks > remainingChunks)
+    )
+      break;
+    selected.push(candidate);
+    plannedBytes += size.bytes;
+    plannedChunks += size.chunks;
+    consumed += 1;
+  }
+  if (!selected.length)
+    return { candidates: candidates.slice(0, consumed), loaded, completeNotes, scanLimited: false };
+  const scanLimited = plannedChunks > remainingChunks;
+
+  for (const candidate of selected) loaded.set(candidate.id, []);
+  const selectedIds = selected.map((candidate) => candidate.id);
+  const placeholders = selectedIds.map(() => "?").join(", ");
+  const revisionByNote = new Map(selected.map((candidate) => [candidate.id, candidate.revision]));
+  const { storage } = config;
+  if (useStructured(config)) {
+    const rows = database
+      .query(
+        `SELECT c.note_id, i.version AS revision, c.ordinal, c.embedding,
+           c.embedding_q8, c.embedding_inv_norm
+         FROM ${storage.chunks} c
+         JOIN ${storage.index} i ON i.note_id = c.note_id
+         WHERE c.note_id IN (${placeholders}) AND i.config_hash = ?
+         ORDER BY c.note_id, c.ordinal
+         LIMIT ?`,
+      )
+      .all(...selectedIds, config.hash, Math.max(1, remainingChunks)) as Array<{
+      note_id: string;
+      revision: number;
+      ordinal: number;
+      embedding: Uint8Array;
+      embedding_q8: Uint8Array | null;
+      embedding_inv_norm: number | null;
+    }>;
+    const grouped = new Map<
+      string,
+      Array<{
+        ordinal: number;
+        embedding: Uint8Array;
+        embedding_q8: Uint8Array | null;
+        embedding_inv_norm: number | null;
+      }>
+    >();
+    for (const row of rows) {
+      if (row.revision !== revisionByNote.get(row.note_id)) continue;
+      const group = grouped.get(row.note_id);
+      if (group) group.push(row);
+      else grouped.set(row.note_id, [row]);
+    }
+    for (const [noteId, noteRows] of grouped) {
+      loaded.set(noteId, decodeStructuredVectorRows(noteRows, config, dimensions));
+      if (noteRows.length === sizes.get(noteId)?.chunks) completeNotes.add(noteId);
+    }
+    return { candidates: candidates.slice(0, consumed), loaded, completeNotes, scanLimited };
+  }
+
+  const rows = database
+    .query(
+      `SELECT c.note_id, i.version AS revision, c.ordinal, c.embedding
+       FROM ${storage.chunks} c
+       JOIN ${storage.index} i ON i.note_id = c.note_id
+       WHERE c.note_id IN (${placeholders}) AND i.config_hash = ?
+       ORDER BY c.note_id, c.ordinal
+       LIMIT ?`,
+    )
+    .all(...selectedIds, config.hash, Math.max(1, remainingChunks)) as Array<{
+    note_id: string;
+    revision: number;
+    ordinal: number;
+    embedding: Uint8Array;
+  }>;
+  const grouped = new Map<string, Array<{ ordinal: number; embedding: Uint8Array }>>();
+  for (const row of rows) {
+    if (row.revision !== revisionByNote.get(row.note_id)) continue;
+    const group = grouped.get(row.note_id);
+    if (group) group.push(row);
+    else grouped.set(row.note_id, [row]);
+  }
+  for (const [noteId, noteRows] of grouped) {
+    loaded.set(noteId, decodeLegacyVectorRows(noteRows, dimensions));
+    if (noteRows.length === sizes.get(noteId)?.chunks) completeNotes.add(noteId);
+  }
+  return { candidates: candidates.slice(0, consumed), loaded, completeNotes, scanLimited };
 }
 
 export function semanticIndexProgress(
@@ -1234,26 +1430,17 @@ export async function semanticSearch(
   let truncated = false;
   let yielded = false;
   let sliceStartedAt = performance.now();
-  for (const { id, revision } of candidates) {
-    let best: ScoredChunk | undefined;
-    const shortlist: ScoredChunk[] = [];
-    const rows = readNoteVectors(database, config, id, revision, vector.length);
-    for (const row of rows) {
-      if (scanned >= config.maxScanChunks) {
-        truncated = true;
-        break;
-      }
-      scanned++;
-      const score = vectorScore(vector, row, queryInvNorm);
-      if (!Number.isFinite(score))
-        return { error: { code: "SEMANTIC_INDEX_INVALID", message: "语义索引数据无效" } };
-      if (!best || score > best.score) best = { score, ordinal: row.ordinal };
-      // The final best score is unknown until the note is fully scanned.
-      const index = shortlist.findIndex((item) => item.score < score);
-      if (index === -1) shortlist.push({ score, ordinal: row.ordinal });
-      else shortlist.splice(index, 0, { score, ordinal: row.ordinal });
-      if (shortlist.length > SEMANTIC_EVIDENCE_CANDIDATES) shortlist.pop();
-    }
+  let candidateIndex = 0;
+  candidateLoop: while (candidateIndex < candidates.length) {
+    const batch = readCandidateVectorBatch(
+      database,
+      config,
+      candidates.slice(candidateIndex, candidateIndex + SEMANTIC_VECTOR_BATCH_NOTES),
+      vector.length,
+      config.maxScanChunks - scanned,
+    );
+    if (!batch.candidates.length) break;
+    candidateIndex += batch.candidates.length;
     if (performance.now() - sliceStartedAt >= 8) {
       await new Promise<void>((resolve) => setImmediate(resolve));
       if (input.signal?.aborted)
@@ -1261,21 +1448,55 @@ export async function semanticSearch(
       yielded = true;
       sliceStartedAt = performance.now();
     }
-    if (best) {
-      const bestScore = best.score;
-      scores.set(id, {
-        ...best,
-        revision,
-        shortlist: useStructured(config)
-          ? shortlist
-          : shortlist.filter(
-              (item) =>
-                bestScore >= config.minScore &&
-                bestScore - item.score <= SEMANTIC_EVIDENCE_SCORE_GAP,
-            ),
-      });
+    for (const { id, revision } of batch.candidates) {
+      let best: ScoredChunk | undefined;
+      const shortlist: ScoredChunk[] = [];
+      const loadedRows = batch.loaded.get(id);
+      if (loadedRows && batch.completeNotes.has(id)) {
+        const cacheKey = noteVectorCacheKey(config, id, revision, vector.length);
+        storeVectorRows(cacheKey, loadedRows, config.vectorCacheBytes);
+      }
+      const rows = loadedRows ?? readNoteVectors(database, config, id, revision, vector.length);
+      for (const row of rows) {
+        if (scanned >= config.maxScanChunks) {
+          truncated = true;
+          break;
+        }
+        scanned++;
+        const score = vectorScore(vector, row, queryInvNorm);
+        if (!Number.isFinite(score))
+          return { error: { code: "SEMANTIC_INDEX_INVALID", message: "语义索引数据无效" } };
+        if (!best || score > best.score) best = { score, ordinal: row.ordinal };
+        // The final best score is unknown until the note is fully scanned.
+        const index = shortlist.findIndex((item) => item.score < score);
+        if (index === -1) shortlist.push({ score, ordinal: row.ordinal });
+        else shortlist.splice(index, 0, { score, ordinal: row.ordinal });
+        if (shortlist.length > SEMANTIC_EVIDENCE_CANDIDATES) shortlist.pop();
+      }
+      if (batch.scanLimited && !batch.completeNotes.has(id)) truncated = true;
+      if (performance.now() - sliceStartedAt >= 8) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        if (input.signal?.aborted)
+          return { error: { code: "SEMANTIC_SEARCH_CANCELLED", message: "语义搜索已取消" } };
+        yielded = true;
+        sliceStartedAt = performance.now();
+      }
+      if (best) {
+        const bestScore = best.score;
+        scores.set(id, {
+          ...best,
+          revision,
+          shortlist: useStructured(config)
+            ? shortlist
+            : shortlist.filter(
+                (item) =>
+                  bestScore >= config.minScore &&
+                  bestScore - item.score <= SEMANTIC_EVIDENCE_SCORE_GAP,
+              ),
+        });
+      }
+      if (truncated) break candidateLoop;
     }
-    if (truncated) break;
   }
   if (yielded) {
     // A write may invalidate an already scored note while the scan is suspended.
