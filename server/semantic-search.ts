@@ -25,11 +25,7 @@ import {
   selectSemanticEvidence,
   selectHeadingEvidence,
 } from "./semantic-evidence";
-import {
-  evidenceConflicts,
-  selectContrastEvidence,
-  selectRareTermEvidence,
-} from "./semantic-evidence-policy";
+import { selectContrastEvidence, selectRareTermEvidence } from "./semantic-evidence-policy";
 import { fusePassages, passageTerms, removeQueryEcho, rerankPassages } from "./semantic-hybrid";
 import {
   cachedQueryVector,
@@ -2277,62 +2273,6 @@ async function structuredSearchResults(
           snippet: entry.evidence.semanticSnippet,
           evidence: entry.evidence.semanticEvidence,
         });
-      }
-      const chosenDirect = chosenEvidence.direct === true;
-      for (const passage of actionMatchers.length > 1 ? [] : matches.slice(1)) {
-        if (passage.ordinal === chosenPassage.ordinal) continue;
-        // Similar sibling rows often describe competing choices within one section.
-        if (passage.heading === chosenPassage.heading) continue;
-        if (
-          passage.relevance === undefined ||
-          passage.relevance < Math.max(minimumScore, relevance - 0.08)
-        )
-          continue;
-        if (
-          passage.start_offset < chosenPassage.end_offset &&
-          chosenPassage.start_offset < passage.end_offset
-        )
-          continue;
-        const additional = extract(passage);
-        const conflicts =
-          !windowQuery &&
-          evidenceConflicts(
-            {
-              heading: chosenPassage.heading,
-              ordinal: chosenPassage.ordinal,
-              score: 0,
-              snippet: semanticSnippet,
-            },
-            {
-              heading: passage.heading,
-              ordinal: passage.ordinal,
-              score: 0,
-              snippet: additional.semanticSnippet,
-            },
-            query,
-          );
-        const relatedAllowed =
-          windowQuery ||
-          (fieldQuery
-            ? additional.semanticSnippet !== undefined &&
-              fieldCitationMatches(query, additional.semanticSnippet, additional.kind)
-            : !citationOperationQuery ||
-              (additional.semanticSnippet !== undefined &&
-                operationCitationMatches(query, additional.semanticSnippet, additional.kind)));
-        if (
-          !conflicts &&
-          relatedAllowed &&
-          (!windowQuery || !chosenDirect || additional.direct) &&
-          additional.semanticSnippet &&
-          additional.semanticEvidence.anchor &&
-          !quoted.has(additional.semanticSnippet)
-        ) {
-          quoted.add(additional.semanticSnippet);
-          related.push({
-            snippet: additional.semanticSnippet,
-            evidence: additional.semanticEvidence,
-          });
-        }
       }
     }
     notes.push({

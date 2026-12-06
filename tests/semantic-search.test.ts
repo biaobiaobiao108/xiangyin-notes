@@ -1226,12 +1226,7 @@ test("structured search builds beside the live index and reranks actual source p
     expect(seen[0].some((document) => document.includes("请见用户手册。"))).toBe(true);
     expect(seen[0].every((document) => !document.includes(query))).toBe(true);
     expect(result.notes?.find(({ id }) => id === review)?.semanticSnippet).toBeUndefined();
-    expect(result.notes?.[0]?.semanticRelatedEvidence).toMatchObject([
-      {
-        snippet: "设置压缩包缓存路径为 ./cache。",
-        evidence: { heading: ["导出", "预览位置"], anchor: { kind: "text" } },
-      },
-    ]);
+    expect(result.notes?.[0]?.semanticRelatedEvidence).toBeUndefined();
     expect(
       (
         await semanticSearch(database, { ...env, XIANGYING_SEMANTIC_MODE: "legacy" }, "u", {
@@ -1761,6 +1756,7 @@ test("structured evidence policy resolves a contradictory table pair", async () 
     expect(positive.notes?.[0]?.semanticEvidence?.anchor).toMatchObject({
       quote: "退出并同步工作目录 q",
     });
+    expect(positive.notes?.[0]?.semanticRelatedEvidence).toBeUndefined();
     const paraphrase = await semanticSearch(database, env, "u", {
       query: "终端文件管理器关闭以后，命令行还是原来的目录，怎么让它跟过去？",
     });

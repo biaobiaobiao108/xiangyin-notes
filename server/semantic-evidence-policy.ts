@@ -104,11 +104,6 @@ export function selectContrastEvidence<T extends PolicyEvidence>(
   return best?.chosen;
 }
 
-/** Reject the opposite side of a contrast pair from supplementary citations. */
-export function evidenceConflicts(left: PolicyEvidence, right: PolicyEvidence, query: string) {
-  return contrastChoice(left, right, query, queryTerms(query)) !== undefined;
-}
-
 /** A distinctive ASCII token can disambiguate a generic query without domain rules. */
 export function selectRareTermEvidence<T extends PolicyEvidence>(
   items: readonly T[],
