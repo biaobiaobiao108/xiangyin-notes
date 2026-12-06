@@ -177,6 +177,60 @@ describe("Memo API", () => {
     ).toHaveLength(1);
   });
 
+  test("rejects conversion of note-incompatible memo content without deleting the memo", async () => {
+    const cookie = await login();
+    const convert = (memoId: string, version: number) =>
+      request(
+        `/api/memos/${memoId}/convert`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ version }),
+        },
+        cookie,
+      );
+
+    const imageMarkdown = "相对图片 ![图](./images/local.png)";
+    const imageMemo = (await createMemo(cookie, imageMarkdown)).body!.memo;
+    const imageResult = await convert(imageMemo.id, imageMemo.version);
+    expect(imageResult.response.status).toBe(400);
+    expect(imageResult.body?.error.code).toBe("INVALID_ASSET");
+    expect(imageResult.body?.error.message).toContain("图片");
+
+    const linkMarkdown = "[链接](javascript:alert(1))";
+    const linkMemo = (await createMemo(cookie, linkMarkdown)).body!.memo;
+    const linkResult = await convert(linkMemo.id, linkMemo.version);
+    expect(linkResult.response.status).toBe(400);
+    expect(linkResult.body?.error.code).toBe("INVALID_ASSET");
+    expect(linkResult.body?.error.message).toContain("链接");
+
+    const memos = (await request("/api/memos", {}, cookie)).body?.memos;
+    expect(memos).toHaveLength(2);
+    expect(memos).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: imageMemo.id, contentMarkdown: imageMarkdown, version: 1 }),
+        expect.objectContaining({ id: linkMemo.id, contentMarkdown: linkMarkdown, version: 1 }),
+      ]),
+    );
+    expect(
+      (await request(`/api/notes?view=all&query=${encodeURIComponent("相对图片")}`, {}, cookie))
+        .body?.notes,
+    ).toHaveLength(0);
+
+    const patched = await request(
+      `/api/memos/${imageMemo.id}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ version: 1, contentMarkdown: "改成可转换的正文" }),
+      },
+      cookie,
+    );
+    expect(patched.response.status).toBe(200);
+    const converted = await convert(imageMemo.id, 2);
+    expect(converted.response.status).toBe(201);
+    expect(converted.body?.note?.contentMarkdown).toBe("改成可转换的正文");
+  });
+
   test("rejects attachment references on create, edit and import", async () => {
     const cookie = await login();
     const contentMarkdown = `![图片](/api/assets/${crypto.randomUUID()})`;

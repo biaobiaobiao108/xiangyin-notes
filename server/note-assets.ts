@@ -156,31 +156,45 @@ export function validNoteLinkDestination(destination: string) {
   }
 }
 
-export function validNoteAssetReferences(
+export type NoteContentIssue = "unsupported-image" | "unsupported-link" | "missing-asset";
+
+export function noteContentIssue(
   database: SqliteDatabase,
   userId: string,
   noteId: string | null,
   contentMarkdown: string,
-) {
+): NoteContentIssue | null {
   const references = extractNoteAssetReferences(contentMarkdown);
-  if (references.imageSources.some((source) => !validNoteImageSource(source))) return false;
+  if (references.imageSources.some((source) => !validNoteImageSource(source)))
+    return "unsupported-image";
   if (references.linkDestinations.some((destination) => !validNoteLinkDestination(destination)))
-    return false;
+    return "unsupported-link";
   const ids = references.assetIds;
-  if (!ids.length) return true;
+  if (!ids.length) return null;
   const assets = database
     .query(
       `SELECT id, note_id FROM image_assets WHERE user_id = ? AND id IN (${ids.map(() => "?").join(",")})`,
     )
     .all(userId, ...ids) as Array<Pick<ImageAssetRow, "id" | "note_id">>;
   const assetsById = new Map(assets.map((asset) => [asset.id.toLowerCase(), asset]));
-  return (
-    assets.length === ids.length &&
-    ids.every((id) => {
+  if (
+    assets.length !== ids.length ||
+    !ids.every((id) => {
       const asset = assetsById.get(id);
       return Boolean(asset) && (asset?.note_id === null || asset?.note_id === noteId);
     })
-  );
+  )
+    return "missing-asset";
+  return null;
+}
+
+export function validNoteAssetReferences(
+  database: SqliteDatabase,
+  userId: string,
+  noteId: string | null,
+  contentMarkdown: string,
+) {
+  return noteContentIssue(database, userId, noteId, contentMarkdown) === null;
 }
 
 export function syncNoteAssetReferences(

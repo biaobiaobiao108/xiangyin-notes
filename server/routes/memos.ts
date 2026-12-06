@@ -2,6 +2,7 @@ import { SQLiteError } from "bun:sqlite";
 import {
   first,
   getNote,
+  InvalidNoteAssetsError,
   json,
   jsonError,
   NOTE_BODY_MAX_BYTES,
@@ -11,6 +12,7 @@ import {
   toFullNote,
   type UserRow,
 } from "../core";
+import { noteContentIssue, type NoteContentIssue } from "../note-assets";
 import { createNote } from "./note-mutations";
 import { publishWorkspaceChange } from "../realtime";
 import { searchableTextFromMarkdown } from "../search-text";
@@ -33,6 +35,22 @@ export {
   MEMO_IMPORT_RATE_LIMIT_WINDOW_SECONDS,
 } from "./memo-import";
 export { validateMemoCreatedAtPayload } from "./memo-shared";
+
+function memoConversionContentError(issue: NoteContentIssue) {
+  if (issue === "unsupported-image")
+    return jsonError(
+      400,
+      "INVALID_ASSET",
+      "随记中的图片地址不能用于笔记，请改用 HTTPS 图片或删除该图片后重试",
+    );
+  if (issue === "unsupported-link")
+    return jsonError(
+      400,
+      "INVALID_ASSET",
+      "随记中的链接协议不能用于笔记，请改用 http、https、mailto 或 tel 链接后重试",
+    );
+  return jsonError(400, "INVALID_ASSET", "随记引用的附件不存在或不属于当前账号，无法转换为笔记");
+}
 
 function parseMemoId(value: unknown) {
   return value === undefined
@@ -248,6 +266,8 @@ export function handleMemosRoute(
           user.id,
         );
         if (!inbox) return { kind: "no_inbox" as const };
+        const contentIssue = noteContentIssue(database, user.id, null, current.content_markdown);
+        if (contentIssue) return { kind: "invalid_content" as const, issue: contentIssue };
         const noteId = createNote(database, user.id, inbox.id, "", current.content_markdown);
         const deleted = database
           .query("DELETE FROM memos WHERE id = ? AND user_id = ? AND version = ?")
@@ -260,7 +280,14 @@ export function handleMemosRoute(
           .run(user.id, memoId, current.version, noteId);
         return { kind: "converted" as const, noteId };
       });
-      const result = convert.immediate();
+      let result: ReturnType<typeof convert.immediate>;
+      try {
+        result = convert.immediate();
+      } catch (error) {
+        if (error instanceof InvalidNoteAssetsError)
+          return jsonError(400, "INVALID_ASSET", "随记中的图片或附件不能用于笔记，请修改后重试");
+        throw error;
+      }
       if (result.kind === "missing") return jsonError(404, "MEMO_NOT_FOUND", "随记不存在");
       if (result.kind === "conflict")
         return json(
@@ -274,6 +301,7 @@ export function handleMemosRoute(
           409,
         );
       if (result.kind === "no_inbox") return jsonError(400, "NO_NOTEBOOK", "没有可用的收件箱");
+      if (result.kind === "invalid_content") return memoConversionContentError(result.issue);
       const note = getNote(database, user.id, result.noteId);
       if (!note) throw new Error("memo-conversion-note-missing");
       if (result.kind === "replayed") return json({ note: toFullNote(note) });
