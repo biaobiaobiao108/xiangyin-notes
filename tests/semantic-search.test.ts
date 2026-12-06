@@ -2068,6 +2068,27 @@ test("structured operation evidence accepts code and prose answers", async () =>
       "注释示例",
       "## 验证导出压缩包\n\n```sh\n# 如何验证导出压缩包：以下仅用于演示\nrm -rf archive.zip\n```",
     );
+    const lineComment = createNote(
+      database,
+      "u",
+      "b",
+      "行尾注释",
+      '## 验证导出压缩包\n\n```sh\necho "done" # 如何验证导出压缩包\n```',
+    );
+    const javascriptComment = createNote(
+      database,
+      "u",
+      "b",
+      "JavaScript 注释",
+      '## 验证导出压缩包\n\n```js\nconsole.log("hello"); // 如何验证导出压缩包\n```',
+    );
+    const multilineComment = createNote(
+      database,
+      "u",
+      "b",
+      "多行注释",
+      '## 验证导出压缩包\n\n```sh\necho "done"\n# 如何验证导出压缩包\nunzip -t archive.zip\n```',
+    );
     const wrongCommand = createNote(
       database,
       "u",
@@ -2105,6 +2126,15 @@ test("structured operation evidence accepts code and prose answers", async () =>
       "unzip -t archive.zip",
     );
     expect(exported.notes?.find((entry) => entry.id === comment)?.semanticSnippet).toBeUndefined();
+    expect(
+      exported.notes?.find((entry) => entry.id === lineComment)?.semanticSnippet,
+    ).toBeUndefined();
+    expect(
+      exported.notes?.find((entry) => entry.id === javascriptComment)?.semanticSnippet,
+    ).toBeUndefined();
+    expect(
+      exported.notes?.find((entry) => entry.id === multilineComment)?.semanticSnippet,
+    ).toBeUndefined();
     expect(
       exported.notes?.find((entry) => entry.id === wrongCommand)?.semanticSnippet,
     ).toBeUndefined();

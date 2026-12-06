@@ -345,9 +345,9 @@ describe("semantic evidence", () => {
 
   test("code blocks require code or an adjacent concrete instruction", () => {
     const config = { ...paragraph, chunkSize: 512 };
-    const check = (introduction: string, code: string) => {
+    const check = (introduction: string, code: string, language = "sh") => {
       const source = projectSemanticSource(
-        `## 验证导出压缩包\n\n${introduction}\n\n\`\`\`sh\n${code}\n\`\`\``,
+        `## 验证导出压缩包\n\n${introduction}\n\n\`\`\`${language}\n${code}\n\`\`\``,
         wikiText,
         true,
       );
@@ -376,6 +376,28 @@ describe("semantic evidence", () => {
     const concreteIntroduction = check("运行以下命令验证导出压缩包：", "unzip -t archive.zip");
     expect(concreteIntroduction.direct).toBe(true);
     expect(concreteIntroduction.semanticSnippet).toBe("unzip -t archive.zip");
+
+    const shellLineComment = check("", 'echo "done" # 如何验证导出压缩包');
+    expect(shellLineComment.direct).not.toBe(true);
+
+    const javascriptLineComment = check("", 'console.log("hello"); // 如何验证导出压缩包', "js");
+    expect(javascriptLineComment.direct).not.toBe(true);
+
+    const javascriptBlockComment = check(
+      "",
+      'console.log("hello"); /* 如何验证导出压缩包 */',
+      "js",
+    );
+    expect(javascriptBlockComment.direct).not.toBe(true);
+
+    const shellBetweenCommands = check(
+      "",
+      'echo "done"\n# 如何验证导出压缩包\nunzip -t archive.zip',
+    );
+    expect(shellBetweenCommands.direct).not.toBe(true);
+
+    const realCommandWithComment = check("", "unzip -t 导出压缩包.zip # 如何验证导出压缩包");
+    expect(realCommandWithComment.direct).toBe(true);
   });
 
   test("assesses all shortlisted chunks even without a recognized question pattern", () => {

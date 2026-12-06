@@ -42,6 +42,7 @@ type MarkdownTextBlock = {
   kind: "heading" | "prose" | "list" | "table" | "code" | "diagram";
   depth?: number;
   tableHeader?: boolean;
+  language?: string;
 };
 
 type MarkdownTextOutput = {
@@ -60,7 +61,10 @@ function appendMarkdownText(token: MarkdownTextToken, output: MarkdownTextOutput
       block = { kind: "heading", depth: token.depth };
       break;
     case "code":
-      block = { kind: isMermaidLanguage(token.lang) ? "diagram" : "code" };
+      block = {
+        kind: isMermaidLanguage(token.lang) ? "diagram" : "code",
+        language: token.lang,
+      };
       break;
     case "list_item":
       block = { kind: "list" };

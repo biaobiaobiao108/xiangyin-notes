@@ -1829,23 +1829,32 @@ function operationCitationMatches(
   kind: string | undefined,
   heading: string[],
   direct = false,
+  codeText?: string,
 ) {
-  const body = text.normalize("NFKC").toLowerCase();
+  const evidence = kind === "code" ? (codeText ?? text) : text;
+  const body = evidence.normalize("NFKC").toLowerCase();
   const { positive, excluded } = queryClauseTerms(query);
   if (excluded.some((term) => term.length >= 2 && !positive.includes(term) && body.includes(term)))
     return false;
-  if (kind === "prose" && /[:：]\s*$/u.test(text)) return false;
+  if (kind === "prose" && /[:：]\s*$/u.test(evidence)) return false;
   if (kind === "code" || kind === "prose")
-    return direct || procedureEvidenceAnswers(query, text, { kind, heading });
-  if (!structuralValueBound(text, kind)) return false;
+    return direct || procedureEvidenceAnswers(query, evidence, { kind, heading });
+  if (!structuralValueBound(evidence, kind)) return false;
   const hits = positive.filter((term) => body.includes(term));
   return hits.length >= Math.min(2, positive.length);
 }
 
-function fieldCitationMatches(query: string, text: string, kind: string | undefined) {
-  if (!fieldTopicMatches(query, text) || fieldQueryEcho(query, text)) return false;
-  if (kind === "table") return structuralParts(text).length >= 2 && TABLE_FIELD_TOKEN.test(text);
-  return hasFieldValue(text) && (kind === "heading" || hasBoundFieldValue(text));
+function fieldCitationMatches(
+  query: string,
+  text: string,
+  kind: string | undefined,
+  codeText?: string,
+) {
+  const evidence = kind === "code" ? (codeText ?? text) : text;
+  if (!fieldTopicMatches(query, evidence) || fieldQueryEcho(query, evidence)) return false;
+  if (kind === "table")
+    return structuralParts(evidence).length >= 2 && TABLE_FIELD_TOKEN.test(evidence);
+  return hasFieldValue(evidence) && (kind === "heading" || hasBoundFieldValue(evidence));
 }
 
 async function structuredSearchResults(
@@ -2083,7 +2092,10 @@ async function structuredSearchResults(
           .filter(({ passage, evidence }) => {
             const snippet = evidence.semanticSnippet;
             if (fieldQuery)
-              return snippet !== undefined && fieldCitationMatches(query, snippet, evidence.kind);
+              return (
+                snippet !== undefined &&
+                fieldCitationMatches(query, snippet, evidence.kind, evidence.codeText)
+              );
             if (citationOperationQuery)
               return (
                 snippet !== undefined &&
@@ -2093,6 +2105,7 @@ async function structuredSearchResults(
                   evidence.kind,
                   JSON.parse(passage.heading),
                   evidence.direct,
+                  evidence.codeText,
                 )
               );
             return false;
@@ -2308,6 +2321,7 @@ async function structuredSearchResults(
           chosenEvidence.kind,
           JSON.parse(chosenPassage.heading),
           chosenEvidence.direct,
+          chosenEvidence.codeText,
         ))
     ) {
       const heading: string[] = JSON.parse(chosenPassage.heading);
@@ -2320,7 +2334,8 @@ async function structuredSearchResults(
     if (fieldQuery) {
       const snippet = chosenEvidence.semanticSnippet;
       const directAnswer =
-        snippet !== undefined && fieldCitationMatches(query, snippet, chosenEvidence.kind);
+        snippet !== undefined &&
+        fieldCitationMatches(query, snippet, chosenEvidence.kind, chosenEvidence.codeText);
       if (!directAnswer) {
         const headingPath: string[] = JSON.parse(chosenPassage.heading);
         const headingEvidence = selectHeadingEvidence(

@@ -1,5 +1,6 @@
 import { normalizeSemanticText, semanticDiagramFingerprint } from "../shared/semantic-text";
 import type { SemanticAnchor, SemanticEvidence } from "../shared/types";
+import { stripCodeComments } from "./code-comments";
 import { semanticChunks, textCharacters, type projectSemanticSource } from "./semantic-chunks";
 import { removeQueryEcho } from "./semantic-hybrid";
 
@@ -22,6 +23,7 @@ type Passage = {
   rank: number;
   answersQuery: boolean;
   clippedStart?: boolean;
+  codeText?: string;
 };
 
 const WINDOW = /窗口|窗格|分屏/u;
@@ -329,7 +331,12 @@ const PROSE_ONLY_CODE = /^[\p{Script=Han}\s，。！？；：、（）【】《�
 const INSTRUCTION =
   /^(?:先|接着|然后|请)?\s*(?:运行|执行|打开|选择|点击|输入|设置|安装|复制|粘贴|启用|关闭|按下|使用|将|run\b|execute\b|open\b|choose\b|select\b|click\b|type\b|set\b|install\b|copy\b|press\b|enable\b|enter\b)\s*\S/iu;
 const ENGLISH_DEFINITION = /^what (?:is|are)\s+(?:(?:a|an|the)\s+)?(.+?)\s*[?]*$/iu;
-type AnswerContext = { kind: Span["kind"]; heading?: string[]; introduction?: string };
+type AnswerContext = {
+  kind: Span["kind"];
+  heading?: string[];
+  introduction?: string;
+  language?: string;
+};
 type AnswerIntent = {
   kind: "definition" | "window" | "procedure" | "measurement";
   matches(text: string, context: AnswerContext): boolean;
@@ -389,12 +396,14 @@ function answerIntent(query: string): AnswerIntent | undefined {
   };
   return {
     kind: measurement ? "measurement" : "procedure",
-    matches: (text, { kind, heading, introduction }) => {
-      if (REFERENCE_ONLY.test(text) || /[?？]/u.test(text)) return false;
-      if (measurement) return measurement.value.test(text) && onTopic(text, heading?.at(-1));
+    matches: (text, { kind, heading, introduction, language }) => {
+      const evidenceText = kind === "code" ? stripCodeComments(text, language) : text;
+      if (!evidenceText.trim()) return false;
+      if (REFERENCE_ONLY.test(evidenceText) || /[?？]/u.test(evidenceText)) return false;
+      if (measurement)
+        return measurement.value.test(evidenceText) && onTopic(evidenceText, heading?.at(-1));
       if (kind === "code") {
-        if (/^(?:#|\/\/|\/\*|--\s|<!--)/u.test(text)) return false;
-        if (PROSE_ONLY_CODE.test(text)) return false;
+        if (PROSE_ONLY_CODE.test(evidenceText)) return false;
         const headingText = heading?.at(-1);
         const codeIntroduction =
           introduction !== undefined &&
@@ -404,11 +413,11 @@ function answerIntent(query: string): AnswerIntent | undefined {
             ? introduction
             : undefined;
         return (
-          onTopic(text, headingText) ||
+          onTopic(evidenceText, headingText) ||
           (codeIntroduction !== undefined && onTopic(codeIntroduction, headingText))
         );
       }
-      return onTopic(text) && INSTRUCTION.test(text);
+      return onTopic(evidenceText) && INSTRUCTION.test(evidenceText);
     },
   };
 }
@@ -423,7 +432,7 @@ export function isDefinitionQuery(query: string) {
 export function procedureEvidenceAnswers(
   query: string,
   text: string,
-  context: { kind: Span["kind"]; heading?: string[] },
+  context: { kind: Span["kind"]; heading?: string[]; language?: string },
 ) {
   const intent = answerIntent(normalizeSemanticText(query).normalize("NFKC").toLowerCase());
   if (intent?.kind !== "procedure") return false;
@@ -621,6 +630,7 @@ function makePassage(
     kind: span.kind,
     heading,
     introduction: /[:：]$/u.test(introduction) ? introduction : undefined,
+    language: span.language,
   };
   const shortCode =
     context.introduction && span.end - span.start <= MAX_SNIPPET_GRAPHEMES - 2
@@ -649,22 +659,24 @@ function makePassage(
     const overlap = Math.min(range.end, hit.end) - Math.max(range.start, hit.start);
     if (overlap <= 0) continue;
     const text = normalizeSemanticText(source.text.slice(range.start, range.end));
-    const evidenceText = query.withoutEcho ? query.withoutEcho(text) : text;
-    if (!evidenceText) continue;
+    const codeText = span.kind === "code" ? stripCodeComments(text, span.language) : undefined;
+    const matchingText = codeText ?? text;
+    const evidenceText = query.withoutEcho ? query.withoutEcho(matchingText) : matchingText;
+    if (!evidenceText.trim()) continue;
     if (query.metaSensitive && META_EVIDENCE.test(evidenceText)) continue;
     const rank = query.relevance(span.kind === "heading" ? "" : evidenceText, heading);
     const answersQuery =
       span.kind !== "heading" &&
       span.kind !== "diagram" &&
       !introducesCode(source, span) &&
-      query.intent?.matches(text, context) === true &&
+      query.intent?.matches(matchingText, context) === true &&
       query.intent.matches(
-        prefix(text, MAX_SNIPPET_LENGTH - 2, MAX_SNIPPET_GRAPHEMES - 2),
+        prefix(matchingText, MAX_SNIPPET_LENGTH - 2, MAX_SNIPPET_GRAPHEMES - 2),
         context,
       );
     if (span.kind === "code" && !query.code && rank < 12 && !answersQuery) continue;
     const readableOverlap = Math.min(overlap, MAX_SNIPPET_GRAPHEMES);
-    const passage = { span, range, heading, rank, answersQuery, clippedStart };
+    const passage = { span, range, heading, rank, answersQuery, clippedStart, codeText };
     if (!best || (comparePassages(passage, best) || readableOverlap - bestOverlap) > 0) {
       best = passage;
       bestOverlap = readableOverlap;
@@ -843,6 +855,7 @@ export function selectSemanticEvidence(
   kind?: Span["kind"];
   ordinal?: number;
   direct?: boolean;
+  codeText?: string;
   fallback?: "unaligned" | "empty" | "preview";
 } {
   const matches = new Map(candidates.map((candidate) => [candidate.ordinal, candidate]));
@@ -907,6 +920,7 @@ export function selectSemanticEvidence(
         kind: selected.passage.span.kind,
         ordinal: selected.ordinal,
         direct: false,
+        codeText: selected.passage.codeText,
       };
     const nearby = nearbyAnswer(source, selected.passage, queryInfo);
     if (nearby)
@@ -915,6 +929,7 @@ export function selectSemanticEvidence(
         kind: nearby.span.kind,
         ordinal: selected.ordinal,
         direct: nearby.answersQuery,
+        codeText: nearby.codeText,
       };
   }
   const preview = compactNotePreview(source, hits.get(0), selected.passage, headings, queryInfo);
@@ -926,12 +941,14 @@ export function selectSemanticEvidence(
       kind: selected.passage.span.kind,
       ordinal: selected.ordinal,
       direct: false,
+      codeText: selected.passage.codeText,
     };
   return {
     ...presentation(source, selected.passage),
     kind: selected.passage.span.kind,
     ordinal: selected.ordinal,
     direct: selected.passage.answersQuery,
+    codeText: selected.passage.codeText,
   };
 }
 
