@@ -1043,11 +1043,16 @@ test("nearby semantic chunks improve the citation without changing the result sc
     expect(result.notes?.[0]).toMatchObject({
       id,
       semanticScore: 1,
+      semanticEvidenceType: "related",
       semanticEvidence: {
         version: 1,
         anchor: { kind: "text" },
       },
     });
+    expect(result.notes?.[0]).not.toHaveProperty("direct");
+    expect(result.notes?.[0]).not.toHaveProperty("kind");
+    expect(result.notes?.[0]).not.toHaveProperty("codeText");
+    expect(result.notes?.[0]).not.toHaveProperty("codeLanguage");
     expect(result.notes?.[0]?.semanticSnippet).toContain("骑手自费另买一份炸鸡送给顾客。");
     expect(requests).toBe(1);
 
@@ -1446,11 +1451,13 @@ test("structured window intent picks the matching action instead of the top-rank
         "Helix 指南",
         "14.1 分屏（Window）",
       ]);
+      expect(result.notes?.[0]?.semanticEvidenceType).toBe("direct");
     }
     const all = await semanticSearch(database, env, "u", {
       query: "Helix 怎么关闭所有分屏",
     });
     expect(all.notes?.every((entry) => entry.semanticSnippet === undefined)).toBe(true);
+    expect(all.notes?.[0]?.semanticEvidenceType).toBe("heading");
     expect(all.notes?.[0]?.semanticEvidence?.heading).toEqual([
       "Helix 指南",
       "14.1 分屏（Window）",

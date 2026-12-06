@@ -36,7 +36,7 @@ export function registerMcpNoteTools(
     {
       title: "语义搜索笔记",
       description:
-        "用自然语言搜索笔记。按相关性排序，返回 semanticScore（向量相似度）、semanticSnippet（原文摘要）、可选 semanticEvidence（主要原文锚点）和 semanticRelatedEvidence（其他引文及锚点），以及 incomplete、pending、failed、truncated、degraded、degradedReason、rerankStatus、lexicalStatus。混合搜索的 total 为向量达标与全文召回的去重笔记数；旧索引为向量达标笔记数。最多返回 10 条，无分页，不含回收站和随记。查询会发送至远程嵌入服务和已配置的重排服务，并按用户限流。",
+        "用自然语言搜索笔记。按相关性排序，返回 semanticScore（向量相似度）、semanticSnippet（原文摘要）、semanticEvidenceType（direct 直接答案、related 相关原文、heading 仅章节定位）、可选 semanticEvidence（主要原文锚点）和 semanticRelatedEvidence（其他引文及锚点），以及 incomplete、pending、failed、truncated、degraded、degradedReason、rerankStatus、lexicalStatus。混合搜索的 total 为向量达标与全文召回的去重笔记数；旧索引为向量达标笔记数。最多返回 10 条，无分页，不含回收站和随记。查询会发送至远程嵌入服务和已配置的重排服务，并按用户限流。",
       inputSchema: z
         .object({
           query: z

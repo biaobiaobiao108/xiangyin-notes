@@ -1,5 +1,5 @@
 import { normalizeSemanticText, semanticDiagramFingerprint } from "../shared/semantic-text";
-import type { SemanticAnchor, SemanticEvidence } from "../shared/types";
+import type { SemanticAnchor, SemanticEvidence, SemanticEvidenceType } from "../shared/types";
 import { maskCodeComments } from "./code-comments";
 import { semanticChunks, textCharacters, type projectSemanticSource } from "./semantic-chunks";
 import { removeQueryEcho } from "./semantic-hybrid";
@@ -19,6 +19,7 @@ type Candidate = { ordinal: number; score: number; text: string; range?: TextRan
 type Projection = ReturnType<typeof projectSemanticSource>;
 type Span = Projection["spans"][number];
 type TextRange = { start: number; end: number };
+type CodeMaskCache = Map<Span, string>;
 type Passage = {
   span: Span;
   range: TextRange;
@@ -395,8 +396,16 @@ function introducesCode(source: Projection, span: Span) {
   return next?.kind === "code";
 }
 
-function codeMatchText(source: Projection, span: Span, range: TextRange) {
+function codeMaskText(source: Projection, span: Span, cache?: CodeMaskCache) {
+  const cached = cache?.get(span);
+  if (cached !== undefined) return cached;
   const masked = maskCodeComments(source.text.slice(span.start, span.end), span.language);
+  cache?.set(span, masked);
+  return masked;
+}
+
+function codeMatchText(source: Projection, span: Span, range: TextRange, cache?: CodeMaskCache) {
+  const masked = codeMaskText(source, span, cache);
   return normalizeSemanticText(masked.slice(range.start - span.start, range.end - span.start));
 }
 
@@ -406,6 +415,7 @@ function makePassage(
   heading: string[] | undefined,
   hit: TextRange,
   query: ReturnType<typeof queryEvidence>,
+  codeMasks?: CodeMaskCache,
 ) {
   if (span.kind === "diagram" && !query.diagramSource) {
     if (!query.diagram) return;
@@ -437,11 +447,11 @@ function makePassage(
   const shortCode =
     context.introduction &&
     span.end - span.start <= MAX_SNIPPET_GRAPHEMES - 2 &&
-    (rawCode === undefined || maskCodeComments(rawCode, span.language) === rawCode)
+    (rawCode === undefined || codeMaskText(source, span, codeMasks) === rawCode)
       ? trimRange(source.text, span)
       : undefined;
   const ranges =
-    shortCode && query.intent?.matches(codeMatchText(source, span, shortCode), context)
+    shortCode && query.intent?.matches(codeMatchText(source, span, shortCode, codeMasks), context)
       ? [shortCode]
       : displayRanges(source.text, span, hit);
   let best: Passage | undefined;
@@ -459,7 +469,8 @@ function makePassage(
     const overlap = Math.min(range.end, hit.end) - Math.max(range.start, hit.start);
     if (overlap <= 0) continue;
     const text = normalizeSemanticText(source.text.slice(range.start, range.end));
-    const codeText = span.kind === "code" ? codeMatchText(source, span, range) : undefined;
+    const codeText =
+      span.kind === "code" ? codeMatchText(source, span, range, codeMasks) : undefined;
     const matchingText = codeText ?? text;
     const evidenceText = query.withoutEcho ? query.withoutEcho(matchingText) : matchingText;
     if (!evidenceText.trim()) continue;
@@ -497,6 +508,7 @@ function nearbyAnswer(
   source: Projection,
   selected: Passage,
   query: ReturnType<typeof queryEvidence>,
+  codeMasks?: CodeMaskCache,
 ) {
   if (
     !query.intent ||
@@ -521,7 +533,7 @@ function nearbyAnswer(
     const span = usePrevious ? previous : next;
     if (usePrevious) before--;
     else after++;
-    const passage = makePassage(source, span, selected.heading, span, query);
+    const passage = makePassage(source, span, selected.heading, span, query, codeMasks);
     if (passage?.answersQuery) return passage;
   }
 }
@@ -651,6 +663,18 @@ function compactNotePreview(
     : fragment;
 }
 
+export function semanticEvidenceTypeFor(evidence: {
+  semanticSnippet?: string;
+  semanticEvidence?: SemanticEvidence;
+  direct?: boolean;
+}): SemanticEvidenceType | undefined {
+  if (evidence.semanticSnippet?.trim()) {
+    return evidence.direct === true && evidence.semanticEvidence?.anchor ? "direct" : "related";
+  }
+  if (evidence.semanticEvidence?.heading?.length) return "heading";
+  return undefined;
+}
+
 export function selectSemanticEvidence(
   title: string,
   source: Projection,
@@ -700,6 +724,7 @@ export function selectSemanticEvidence(
     return { semanticEvidence: { version: 1 }, fallback: "unaligned" };
 
   const queryInfo = queryEvidence(query, structured);
+  const codeMasks: CodeMaskCache = new Map();
   const headings = headingPaths(source, hits.values());
   let selected: { passage: Passage; ordinal: number } | undefined;
   for (const candidate of candidates) {
@@ -709,7 +734,7 @@ export function selectSemanticEvidence(
     for (let i = firstIntersectingSpan(source.spans, hit.start); i < source.spans.length; i++) {
       const span = source.spans[i];
       if (span.start >= hit.end) break;
-      const passage = makePassage(source, span, headings.get(span), hit, queryInfo);
+      const passage = makePassage(source, span, headings.get(span), hit, queryInfo, codeMasks);
       if (
         passage &&
         (!best ||
@@ -732,7 +757,7 @@ export function selectSemanticEvidence(
         codeText: selected.passage.codeText,
         codeLanguage: selected.passage.codeLanguage,
       };
-    const nearby = nearbyAnswer(source, selected.passage, queryInfo);
+    const nearby = nearbyAnswer(source, selected.passage, queryInfo, codeMasks);
     if (nearby)
       return {
         ...presentation(source, nearby),

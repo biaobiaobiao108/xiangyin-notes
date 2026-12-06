@@ -1882,6 +1882,9 @@ describe("remote MCP endpoint", () => {
       expect(result.notes[0].semanticScore).toBeNumber();
       expect(result.notes[0].semanticPosition).toBeNumber();
       expect(result.notes[0].semanticSnippet).toBeString();
+      expect(result.notes[0].semanticEvidenceType).toBe("related");
+      expect(result.notes[0]).not.toHaveProperty("direct");
+      expect(result.notes[0]).not.toHaveProperty("kind");
       expect(result.notes[0].semanticEvidence).toMatchObject({
         version: 1,
         anchor: { kind: "text" },

@@ -43,6 +43,8 @@ export type SemanticEvidence = {
   anchor?: SemanticAnchor;
 };
 
+export type SemanticEvidenceType = "direct" | "related" | "heading";
+
 export type SemanticCitation = { snippet: string; evidence: SemanticEvidence };
 
 export type SemanticNavigation =
@@ -65,6 +67,7 @@ export type NoteSummary = {
   semanticSnippet?: string;
   semanticPosition?: number;
   semanticEvidence?: SemanticEvidence;
+  semanticEvidenceType?: SemanticEvidenceType;
   semanticRelatedEvidence?: SemanticCitation[];
   createdAt: number;
   updatedAt: number;

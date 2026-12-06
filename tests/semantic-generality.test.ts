@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { projectSemanticSource, semanticChunks } from "../server/semantic-chunks";
-import { selectSemanticEvidence } from "../server/semantic-evidence";
+import { selectSemanticEvidence, semanticEvidenceTypeFor } from "../server/semantic-evidence";
 
 const config = {
   chunkSize: 512,
@@ -79,6 +79,7 @@ test.each(cases)(
     const result = select(markdown, query);
     expect(result.direct).toBe(true);
     expect(result.semanticSnippet).toBe(expected);
+    expect(semanticEvidenceTypeFor(result)).toBe("direct");
   },
 );
 
@@ -88,6 +89,7 @@ test.each(cases)(
     const result = selectStructured(markdown, query);
     expect(result.direct).toBe(true);
     expect(result.semanticSnippet).toBe(expected);
+    expect(semanticEvidenceTypeFor(result)).toBe("direct");
   },
 );
 
@@ -97,4 +99,18 @@ test("does not treat a test description as an answer", () => {
     "如何验证导出压缩包",
   );
   expect(result.direct).not.toBe(true);
+});
+
+test("classifies a non-answering excerpt as related evidence", () => {
+  const result = select("## 番茄\n\n番茄很常见。", "如何保存番茄");
+  expect(result.direct).not.toBe(true);
+  expect(result.semanticSnippet).toContain("番茄很常见");
+  expect(semanticEvidenceTypeFor(result)).toBe("related");
+});
+
+test("classifies heading-only and missing evidence", () => {
+  expect(semanticEvidenceTypeFor({ semanticEvidence: { version: 1, heading: ["导出"] } })).toBe(
+    "heading",
+  );
+  expect(semanticEvidenceTypeFor({ semanticEvidence: { version: 1 } })).toBeUndefined();
 });

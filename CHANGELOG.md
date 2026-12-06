@@ -17,6 +17,9 @@
 - 通用章节名识别 Quick Start Guide、Getting Started Guide、Configuration Guide、Advanced Guide 等带通用后缀的变体，仍保留 Rex、Helix 等真实软件名。
 - 整库导出 HEAD 只对确定超过 ZIP32 条目上限的最小条目数返回 413；附件、随记和数据库记录大小仅作估算，GET 继续做最终检查。
 - 浏览器整库导出通过隐藏 iframe 下载；GET 返回 413、429 或其他错误时在应用内提示，不再把 API 错误页暴露给用户。
+- 语义搜索结果新增 `semanticEvidenceType`，区分直接答案、相关原文和仅章节定位；旧索引不再泄露内部 `direct`、`kind`、`codeText`、`codeLanguage` 字段。
+- 代码注释掩码在单次证据提取内复用，避免同一代码块被多个候选范围重复扫描。
+- 补充分数相同、主题相同的操作与数值干扰测试，验证证据约束本身能够区分答案。
 
 ## 2.0.24 — 2026-12-06
 

@@ -95,6 +95,7 @@ test("structured search answers cross-domain questions through the production pa
       const result = await semanticSearch(database, env, "u", { query: current.query });
       const note = result.notes?.find((entry) => entry.id === notes[index]);
       expect(note?.semanticSnippet).toBe(current.expected);
+      expect(note?.semanticEvidenceType).toBe("direct");
       expect(note?.semanticEvidence?.anchor).toMatchObject({
         kind: "text",
         quote: current.expected,
@@ -106,6 +107,84 @@ test("structured search answers cross-domain questions through the production pa
     expect(
       negative.notes?.find((entry) => entry.id === distractor)?.semanticSnippet,
     ).toBeUndefined();
+  } finally {
+    database.close();
+    await provider.stop(true);
+  }
+});
+
+test("equal rerank scores still require matching values and operations", async () => {
+  const provider = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      if (new URL(request.url).pathname === "/rerank") {
+        const { texts } = (await request.json()) as { texts: string[] };
+        return Response.json(texts.map((_, index) => ({ index, score: 0.8 })));
+      }
+      const body = (await request.json()) as { input: string | string[] };
+      const texts = Array.isArray(body.input) ? body.input : [body.input];
+      return Response.json({
+        data: texts.map((_, index) => ({ index, embedding: [1, 0] })),
+      });
+    },
+  });
+  const database = await openDatabase(":memory:");
+  try {
+    database.exec(`INSERT INTO users (id, username, password_hash, password_salt, created_at) VALUES ('u', 'u', 'h', 's', 1);
+      INSERT INTO notebooks (id, user_id, name, created_at, updated_at) VALUES ('b', 'u', 'B', 1, 1);`);
+    const note = createNote(
+      database,
+      "u",
+      "b",
+      "导出与压缩包",
+      [
+        "## 导出限制",
+        "",
+        "普通导出上限 124 MiB。",
+        "",
+        "管理员导出上限 512 MiB。",
+        "",
+        "## 压缩包操作",
+        "",
+        "运行 `bun run export` 导出压缩包。",
+        "",
+        "运行 `unzip -t archive.zip` 验证压缩包。",
+      ].join("\n"),
+    );
+    const env = {
+      XIANGYING_EMBEDDING_URL: String(provider.url),
+      XIANGYING_EMBEDDING_MODEL: "fixture",
+      XIANGYING_SEMANTIC_MODE: "hybrid",
+      XIANGYING_RERANK_URL: new URL("/rerank", provider.url).href,
+      XIANGYING_RERANK_MIN_SCORE: "0.5",
+    };
+    const config = structuredSemanticConfig(semanticConfig(env)!);
+    const embed = async (input: string | string[]) =>
+      (Array.isArray(input) ? input : [input]).map(() => Float32Array.of(1, 0));
+    while (await indexOneSemanticNote(database, config, new Set(), embed)) {}
+    expect(activateStructuredIndex(database, config)).toBe(true);
+
+    const normal = await semanticSearch(database, env, "u", {
+      query: "普通导出上限是多少",
+    });
+    const normalSnippet = normal.notes?.find((entry) => entry.id === note)?.semanticSnippet;
+    expect(normalSnippet).toContain("124 MiB");
+    expect(normalSnippet).not.toContain("512 MiB");
+
+    const admin = await semanticSearch(database, env, "u", {
+      query: "管理员导出上限是多少",
+    });
+    const adminSnippet = admin.notes?.find((entry) => entry.id === note)?.semanticSnippet;
+    expect(adminSnippet).toContain("512 MiB");
+    expect(adminSnippet).not.toContain("124 MiB");
+
+    const verify = await semanticSearch(database, env, "u", {
+      query: "如何验证压缩包",
+    });
+    const verifySnippet = verify.notes?.find((entry) => entry.id === note)?.semanticSnippet;
+    expect(verifySnippet).toContain("unzip -t archive.zip");
+    expect(verifySnippet).not.toContain("bun run export");
   } finally {
     database.close();
     await provider.stop(true);

@@ -23,6 +23,7 @@ import {
   queryTerms,
   SEMANTIC_EVIDENCE_CANDIDATES,
   SEMANTIC_EVIDENCE_SCORE_GAP,
+  semanticEvidenceTypeFor,
   selectSemanticEvidence,
   selectHeadingEvidence,
 } from "./semantic-evidence";
@@ -1387,7 +1388,9 @@ export async function semanticSearch(
       ...toNote(row, parseIndexedTags(row.tags_json)),
       semanticScore: match.score,
       semanticPosition: (ordinal ?? match.ordinal) / (best.last_ordinal + 1),
-      ...evidence,
+      semanticSnippet: evidence.semanticSnippet,
+      semanticEvidence: evidence.semanticEvidence,
+      semanticEvidenceType: semanticEvidenceTypeFor(evidence),
     });
   }
   const activeConfig = queuedConfiguration(database, storage) === config.hash;
@@ -1827,6 +1830,7 @@ async function structuredSearchResults(
       notes.push({
         ...summary,
         semanticEvidence: { version: 1, heading: heading.length ? heading : undefined },
+        semanticEvidenceType: heading.length ? "heading" : undefined,
       });
       continue;
     }
@@ -2117,6 +2121,7 @@ async function structuredSearchResults(
       notes.push({
         ...summary,
         semanticEvidence: { version: 1, heading: heading.length ? heading : undefined },
+        semanticEvidenceType: heading.length ? "heading" : undefined,
       });
       continue;
     }
@@ -2130,6 +2135,7 @@ async function structuredSearchResults(
       notes.push({
         ...summary,
         semanticEvidence: { version: 1, heading: heading.length ? heading : undefined },
+        semanticEvidenceType: heading.length ? "heading" : undefined,
       });
       continue;
     }
@@ -2151,6 +2157,7 @@ async function structuredSearchResults(
       notes.push({
         ...summary,
         semanticEvidence: { version: 1, heading: heading.length ? heading : undefined },
+        semanticEvidenceType: heading.length ? "heading" : undefined,
       });
       continue;
     }
@@ -2180,6 +2187,7 @@ async function structuredSearchResults(
           notes.push({
             ...summary,
             semanticEvidence: { version: 1, heading: headingPath.length ? headingPath : undefined },
+            semanticEvidenceType: headingPath.length ? "heading" : undefined,
           });
           continue;
         }
@@ -2204,6 +2212,7 @@ async function structuredSearchResults(
       semanticPosition: chosenPassage.ordinal / (primary.last_ordinal + 1),
       semanticSnippet,
       semanticEvidence,
+      semanticEvidenceType: semanticEvidenceTypeFor(chosenEvidence),
       semanticRelatedEvidence: related.length ? related : undefined,
     });
   }
