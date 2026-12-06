@@ -18,6 +18,7 @@ import {
   isDefinitionQuery,
   isExplicitWindowQuery,
   isOperationQuery,
+  procedureEvidenceAnswers,
   queryWindowActionMatchers,
   queryTerms,
   SEMANTIC_EVIDENCE_CANDIDATES,
@@ -223,6 +224,7 @@ export function structuredSemanticConfig(config: Config): Config {
           config.documentPrefix,
           config.dimensions,
           "structure-v1",
+          ...(config.mergeShortChunks ? ["merge-short-v1"] : []),
         ]),
       )
       .digest("hex"),
@@ -1602,6 +1604,24 @@ const SUBJECT_STOP = new Set([
   "pc",
 ]);
 
+const GENERIC_HEADING = new Set([
+  "overview",
+  "introduction",
+  "intro",
+  "setup",
+  "installation",
+  "install",
+  "usage",
+  "example",
+  "examples",
+  "troubleshooting",
+  "faq",
+  "guide",
+  "reference",
+  "notes",
+  "changelog",
+]);
+
 function subjectTokens(text: string) {
   const tokens = text.normalize("NFKC").match(/\b[A-Za-z][A-Za-z0-9.+-]{2,}\b/g) ?? [];
   return [
@@ -1614,7 +1634,11 @@ function subjectTokens(text: string) {
 function headingSubjects(heading: string) {
   try {
     const path = JSON.parse(heading);
-    return new Set(subjectTokens(Array.isArray(path) ? path.join(" ") : String(path)));
+    return new Set(
+      subjectTokens(Array.isArray(path) ? path.join(" ") : String(path)).filter(
+        (subject) => !GENERIC_HEADING.has(subject),
+      ),
+    );
   } catch {
     return new Set<string>();
   }
@@ -1624,8 +1648,10 @@ function evidenceMatchesTargets(title: string, heading: string, targets: Set<str
   if (!targets.size) return true;
   const owners = headingSubjects(heading);
   if (owners.size) return [...owners].some((owner) => targets.has(owner));
-  const primary = subjectTokens(title)[0];
-  return primary !== undefined && targets.has(primary);
+  const [primary, ...rest] = subjectTokens(title).filter(
+    (subject) => !GENERIC_HEADING.has(subject),
+  );
+  return rest.length === 0 && primary !== undefined && targets.has(primary);
 }
 
 const FIELD_QUERY =
@@ -1758,15 +1784,22 @@ function structuralParts(text: string) {
     : text.trim().split(/\s+/u).filter(Boolean);
 }
 
-function operationCitationMatches(query: string, text: string, kind: string | undefined) {
-  if (!structuralValueBound(text, kind)) return false;
+function operationCitationMatches(
+  query: string,
+  text: string,
+  kind: string | undefined,
+  heading: string[],
+  direct = false,
+) {
   const body = text.normalize("NFKC").toLowerCase();
   const { positive, excluded } = queryClauseTerms(query);
+  if (excluded.some((term) => term.length >= 2 && !positive.includes(term) && body.includes(term)))
+    return false;
+  if (kind === "code" || kind === "prose")
+    return direct || procedureEvidenceAnswers(query, text, { kind, heading });
+  if (!structuralValueBound(text, kind)) return false;
   const hits = positive.filter((term) => body.includes(term));
-  if (hits.length < Math.min(2, positive.length)) return false;
-  return !excluded.some(
-    (term) => term.length >= 2 && !positive.includes(term) && body.includes(term),
-  );
+  return hits.length >= Math.min(2, positive.length);
 }
 
 function fieldCitationMatches(query: string, text: string, kind: string | undefined) {
@@ -2007,13 +2040,20 @@ async function structuredSearchResults(
           evidence: extract(passage),
         }));
         const accepted = policyItems
-          .filter(({ evidence }) => {
+          .filter(({ passage, evidence }) => {
             const snippet = evidence.semanticSnippet;
             if (fieldQuery)
               return snippet !== undefined && fieldCitationMatches(query, snippet, evidence.kind);
             if (citationOperationQuery)
               return (
-                snippet !== undefined && operationCitationMatches(query, snippet, evidence.kind)
+                snippet !== undefined &&
+                operationCitationMatches(
+                  query,
+                  snippet,
+                  evidence.kind,
+                  JSON.parse(passage.heading),
+                  evidence.direct,
+                )
               );
             return false;
           })
@@ -2222,7 +2262,13 @@ async function structuredSearchResults(
       !windowQuery &&
       citationOperationQuery &&
       (!chosenEvidence.semanticSnippet ||
-        !operationCitationMatches(query, chosenEvidence.semanticSnippet, chosenEvidence.kind))
+        !operationCitationMatches(
+          query,
+          chosenEvidence.semanticSnippet,
+          chosenEvidence.kind,
+          JSON.parse(chosenPassage.heading),
+          chosenEvidence.direct,
+        ))
     ) {
       const heading: string[] = JSON.parse(chosenPassage.heading);
       notes.push({

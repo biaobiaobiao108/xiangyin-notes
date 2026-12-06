@@ -11,6 +11,30 @@ export type PolicyEvidence = {
 };
 
 const NEGATIVE = /(?:不|未|没|别|勿|无需|不必|不要|不能|不会|不再)/u;
+const RARE_TERM_STOP = new Set([
+  "how",
+  "what",
+  "which",
+  "where",
+  "when",
+  "why",
+  "who",
+  "use",
+  "using",
+  "the",
+  "and",
+  "for",
+  "with",
+  "from",
+  "this",
+  "that",
+  "these",
+  "those",
+  "can",
+  "could",
+  "should",
+  "would",
+]);
 
 function comparable(text: string) {
   return normalizeSemanticText(text)
@@ -113,10 +137,15 @@ export function selectRareTermEvidence<T extends PolicyEvidence>(
     ...new Set(
       (query.match(/\b[A-Za-z][A-Za-z0-9.+-]{2,}\b/gu) ?? []).map((token) => token.toLowerCase()),
     ),
-  ];
+  ].filter((token) => !RARE_TERM_STOP.has(token));
+  const patterns = tokens.map((token) => {
+    const escaped = token.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+    return new RegExp(`(?:^|[^A-Za-z0-9])${escaped}(?:$|[^A-Za-z0-9])`, "u");
+  });
+  if (!patterns.length) return undefined;
   const matched = items.filter((item) => {
     const text = (item.snippet ?? "").toLowerCase();
-    return tokens.some((token) => text.includes(token));
+    return patterns.some((pattern) => pattern.test(text));
   });
   if (matched.length !== 1) return undefined;
   return matched[0];

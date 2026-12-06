@@ -41,6 +41,24 @@ describe("workspace UI store", () => {
     expect(store.getState().viewLayout).toBe("three-column");
   });
 
+  test("falls back to three-column for invalid or unreadable layout storage", () => {
+    storage.set("xiangying_view_layout", "grid");
+    expect(createWorkspaceUIStore().getState().viewLayout).toBe("three-column");
+
+    storage.delete("xiangying_view_layout");
+    expect(createWorkspaceUIStore().getState().viewLayout).toBe("three-column");
+
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: {
+        getItem: () => {
+          throw new Error("storage blocked");
+        },
+      },
+    });
+    expect(createWorkspaceUIStore().getState().viewLayout).toBe("three-column");
+  });
+
   test("keeps task, kanban and memo destinations mutually exclusive", () => {
     const store = createWorkspaceUIStore();
 

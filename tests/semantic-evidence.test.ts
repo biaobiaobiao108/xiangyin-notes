@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { projectSemanticSource, semanticChunks, textCharacters } from "../server/semantic-chunks";
-import { selectSemanticEvidence } from "../server/semantic-evidence";
+import { queryWindowActionMatchers, selectSemanticEvidence } from "../server/semantic-evidence";
 
 const wikiText = () => "资料 别名";
 
@@ -177,6 +177,24 @@ describe("semantic evidence", () => {
       heading: ["进阶操作：分屏与宏", "14.1 分屏（Window）"],
       anchor: { kind: "text", quote: expected },
     });
+  });
+
+  test("all-direction queries reject single-direction evidence", () => {
+    const allDirections = queryWindowActionMatchers("所有方向移动窗口")?.[0];
+    expect(allDirections).toBeDefined();
+    expect(allDirections?.("Ctrl+w → h 向左移动窗口")).toBe(false);
+    expect(allDirections?.("Ctrl+w → l 向右移动窗口")).toBe(false);
+    expect(allDirections?.("Ctrl+w → H/J/K/L 将当前窗口向左/下/上/右移动")).toBe(true);
+
+    const switchAll = queryWindowActionMatchers("四个方向切换窗格")?.[0];
+    expect(switchAll).toBeDefined();
+    expect(switchAll?.("Ctrl+w → l 切换到右侧窗格")).toBe(false);
+    expect(switchAll?.("Ctrl+w → h/j/k/l 聚焦左/下/上/右窗格")).toBe(true);
+
+    const left = queryWindowActionMatchers("向左移动窗口")?.[0];
+    expect(left).toBeDefined();
+    expect(left?.("Ctrl+w → h 向左移动窗口")).toBe(true);
+    expect(left?.("Ctrl+w → l 向右移动窗口")).toBe(false);
   });
 
   test("an explicit close target beats a shortcut that only mentions that target", () => {

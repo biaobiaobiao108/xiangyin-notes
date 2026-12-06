@@ -47,6 +47,8 @@ type WindowAction =
   | { kind: "close"; scope: "unspecified" | "current" | "others" | "all" }
   | { kind: "focus" | "move"; directions: string[]; adjacent: boolean; allDirections: boolean };
 
+const ALL_DIRECTIONS = ["左", "右", "上", "下"] as const;
+
 function windowAction(text: string, windowContext = false) {
   const hasWindow = WINDOW.test(text);
   if (!hasWindow && !windowContext) return;
@@ -114,9 +116,14 @@ function windowActionAnswers(target: WindowAction, candidate: WindowAction | und
     (target.kind === "focus" || target.kind === "move") &&
     (candidate.kind === "focus" || candidate.kind === "move")
   ) {
+    if (target.allDirections)
+      return (
+        candidate.allDirections ||
+        ALL_DIRECTIONS.every((direction) => candidate.directions.includes(direction))
+      );
+    if (candidate.allDirections) return true;
     if (candidate.directions.length > 0)
       return target.directions.every((direction) => candidate.directions.includes(direction));
-    if (candidate.allDirections) return true;
     return target.directions.length === 0 && !target.adjacent;
   }
   return false;
@@ -395,6 +402,16 @@ export function isDefinitionQuery(query: string) {
     answerIntent(normalizeSemanticText(query).normalize("NFKC").toLowerCase())?.kind ===
     "definition"
   );
+}
+
+export function procedureEvidenceAnswers(
+  query: string,
+  text: string,
+  context: { kind: Span["kind"]; heading?: string[] },
+) {
+  const intent = answerIntent(normalizeSemanticText(query).normalize("NFKC").toLowerCase());
+  if (intent?.kind !== "procedure") return false;
+  return intent.matches(text, context);
 }
 
 function queryEvidence(query: string, structured = false) {

@@ -100,13 +100,19 @@ function checkMcpRateLimit(
   });
 }
 
-function validateOrigin(request: Request, environment: Record<string, string | undefined>) {
+function validateOrigin(
+  request: Request,
+  environment: Record<string, string | undefined>,
+  clientAddress?: string,
+) {
   const originHeader = request.headers.get("Origin");
   if (!originHeader) return null;
   try {
     if (originHeader === "null") return jsonError(403, "INVALID_ORIGIN", "MCP 请求来源无效");
     const origin = new URL(originHeader);
-    if (origin.origin !== getPublicOrigin(new URL(request.url), environment)) {
+    if (
+      origin.origin !== getPublicOrigin(new URL(request.url), environment, request, clientAddress)
+    ) {
       return jsonError(403, "INVALID_ORIGIN", "MCP 请求来源无效");
     }
   } catch {
@@ -363,7 +369,7 @@ export async function handleMcpRequest(request: Request, options: ServerOptions)
     return jsonError(401, "INVALID_MCP_TOKEN", "MCP URL 令牌无效或缺失");
   }
 
-  const originError = validateOrigin(request, environment);
+  const originError = validateOrigin(request, environment, options.clientAddress);
   if (originError) return originError;
 
   const rateLimitKey = `${clientIp}:${(await digestHex(suppliedToken)).slice(0, 32)}`;

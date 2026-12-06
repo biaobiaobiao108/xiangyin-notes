@@ -13,6 +13,9 @@ import {
 import { referencedAssetIds } from "../note-assets";
 import { assetFilePath, assetRootFromEnv, retainExportAssets } from "./assets";
 
+export const LIBRARY_EXPORT_MAX_ACTIVE_PER_USER = 2;
+const activeLibraryExports = new Map<string, number>();
+
 type LibraryNote = {
   id: string;
   notebook_id: string;
@@ -137,11 +140,23 @@ export async function handleLibraryExport(ctx: RouteContext, user: UserRow): Pro
   const database = stageContent
     ? new Database(originalDatabase.filename, { readonly: true })
     : originalDatabase;
+  const activeExports = activeLibraryExports.get(user.id) ?? 0;
+  if (activeExports >= LIBRARY_EXPORT_MAX_ACTIVE_PER_USER) {
+    if (stageContent) database.close();
+    return jsonError(429, "EXPORT_IN_PROGRESS", "已有整库导出正在进行，请稍后重试", {
+      "Cache-Control": "no-store",
+      "Retry-After": "5",
+    });
+  }
+  activeLibraryExports.set(user.id, activeExports + 1);
   let snapshotClosed = false;
   let releaseAssets: (() => void) | undefined;
   const closeSnapshot = () => {
     if (snapshotClosed) return;
     snapshotClosed = true;
+    const count = activeLibraryExports.get(user.id) ?? 0;
+    if (count <= 1) activeLibraryExports.delete(user.id);
+    else activeLibraryExports.set(user.id, count - 1);
     releaseAssets?.();
     if (stageContent) database.close();
   };
@@ -336,6 +351,15 @@ export async function handleLibraryExport(ctx: RouteContext, user: UserRow): Pro
       );
     if (entriesCount >= 0xffff || exportSize >= 0xffffffff)
       return jsonError(413, "EXPORT_TOO_LARGE", "整库内容超过 ZIP 导出大小限制，请使用数据库备份");
+    // HEAD runs the same snapshot and size checks so the client can surface 413/429 before download.
+    if (ctx.method === "HEAD")
+      return new Response(null, {
+        headers: {
+          "Cache-Control": "no-store",
+          "X-Xiangyin-Missing-Assets": String(missingAssets.length),
+          "X-Xiangyin-Export-Size": String(exportSize),
+        },
+      });
     async function* entries(): AsyncGenerator<ZipStreamEntry> {
       yield textEntry("说明.txt", readme + missingAssetNotice);
       yield textEntry("metadata.json", metadata);
@@ -396,6 +420,7 @@ export async function handleLibraryExport(ctx: RouteContext, user: UserRow): Pro
         "Cache-Control": "no-store",
         "Content-Type": "application/zip",
         "Content-Disposition": `attachment; filename="xiangyin-library-${new Date().toISOString().slice(0, 10)}.zip"`,
+        "X-Xiangyin-Missing-Assets": String(missingAssets.length),
       },
     });
     handedOff = true;

@@ -162,8 +162,8 @@ describe("Bun Server API", () => {
       body: JSON.stringify({ username: "owner", password: environment.XIANGYING_PASSWORD }),
     });
     const check = await request("/api/export/library", { method: "HEAD" }, login.cookie);
-    expect(check.response.status).toBe(405);
-    expect(check.response.headers.get("Allow")).toBe("GET");
+    expect(check.response.status).toBe(200);
+    expect(check.response.headers.get("X-Xiangyin-Missing-Assets")).toBe("0");
     const download = await handleRequest(
       new Request("http://xiangying.test/api/export/library", {
         headers: { Cookie: login.cookie! },

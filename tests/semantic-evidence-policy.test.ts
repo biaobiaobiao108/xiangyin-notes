@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { selectContrastEvidence } from "../server/semantic-evidence-policy";
+import { selectContrastEvidence, selectRareTermEvidence } from "../server/semantic-evidence-policy";
 
 const heading = JSON.stringify(["Yazi 指南", "2. 启动、退出与导航"]);
 const positive = {
@@ -48,6 +48,27 @@ test("does not use a contrast pair for an unrelated query or another section", (
     selectContrastEvidence(
       [positive, { ...negative, heading: JSON.stringify(["其他", "小节"]) }],
       "退出时让终端留在最后浏览的目录",
+    ),
+  ).toBeUndefined();
+});
+
+test("rare-term fallback matches whole tokens and ignores question words", () => {
+  const show = { heading, ordinal: 1, score: 0.2, snippet: "show the window" };
+  expect(selectRareTermEvidence([show], "how")).toBeUndefined();
+  expect(selectRareTermEvidence([show], "what")).toBeUndefined();
+  expect(selectRareTermEvidence([show], "show")).toBe(show);
+
+  const yazi = { heading, ordinal: 2, score: 0.2, snippet: "Yazi --version" };
+  expect(selectRareTermEvidence([yazi], "Yazi")).toBe(yazi);
+  expect(selectRareTermEvidence([{ ...yazi, snippet: "capistrano" }], "api")).toBeUndefined();
+
+  expect(
+    selectRareTermEvidence(
+      [
+        { heading, ordinal: 3, score: 0.2, snippet: "yazi --version" },
+        { heading, ordinal: 4, score: 0.2, snippet: "yazi --help" },
+      ],
+      "yazi",
     ),
   ).toBeUndefined();
 });

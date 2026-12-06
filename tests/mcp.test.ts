@@ -1795,6 +1795,35 @@ describe("remote MCP endpoint", () => {
     validOriginRequest.headers.set("Origin", "https://notes.example.com");
     const validOrigin = await callMcp(validOriginRequest, environment);
     expect(validOrigin.response.status).toBe(200);
+
+    const proxyEnvironment = {
+      ...credentials,
+      XIANGYING_MCP_TOKEN: token,
+      TRUST_PROXY: "true",
+      TRUSTED_PROXY_ADDRESSES: "10.0.0.2",
+    };
+    const business = await modernMcpRequest("tools/list", 3).text();
+    const proxiedRequest = (clientAddress: string) => {
+      const headers = new Headers({
+        Accept: "application/json, text/event-stream",
+        "Content-Type": "application/json",
+        "MCP-Protocol-Version": "2026-07-28",
+        "Mcp-Method": "tools/list",
+        Origin: "https://notes.example.com",
+        "X-Forwarded-Proto": "https",
+        "X-Forwarded-Host": "notes.example.com",
+      });
+      return handleRequest(
+        new Request(`http://127.0.0.1:3000${MCP_PATH}/${encodeURIComponent(token)}`, {
+          method: "POST",
+          headers,
+          body: business,
+        }),
+        { database, environment: proxyEnvironment, assetRoot, clientAddress },
+      );
+    };
+    expect((await proxiedRequest("10.0.0.2")).status).toBe(200);
+    expect((await proxiedRequest("203.0.113.8")).status).toBe(403);
   });
 
   test("semantic MCP search reports an unconfigured embedding service", async () => {

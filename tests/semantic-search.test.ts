@@ -2019,3 +2019,184 @@ test("field queries only cite a passage that contains the requested field", asyn
     await provider.stop(true);
   }
 });
+
+test("structured operation evidence accepts code and prose answers", async () => {
+  const provider = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      if (new URL(request.url).pathname === "/rerank") {
+        const { texts } = (await request.json()) as { texts: string[] };
+        return Response.json(texts.map((_, index) => ({ index, score: 0.99 })));
+      }
+      const body = (await request.json()) as { input: string | string[] };
+      const texts = Array.isArray(body.input) ? body.input : [body.input];
+      return Response.json({
+        data: texts.map((_, index) => ({ index, embedding: [1, 0] })),
+      });
+    },
+  });
+  const database = await openDatabase(":memory:");
+  try {
+    database.exec(`INSERT INTO users (id, username, password_hash, password_salt, created_at) VALUES ('u', 'u', 'h', 's', 1);
+      INSERT INTO notebooks (id, user_id, name, created_at, updated_at) VALUES ('b', 'u', 'B', 1, 1);`);
+    const code = createNote(
+      database,
+      "u",
+      "b",
+      "导出校验",
+      "## 验证导出压缩包\n\n如何验证导出压缩包？\n\n```sh\nunzip -t archive.zip\n```",
+    );
+    const prose = createNote(
+      database,
+      "u",
+      "b",
+      "安装 Bun",
+      "## 安装\n\n运行 `curl -fsSL https://bun.sh/install | bash` 安装 Bun。",
+    );
+    const table = createNote(
+      database,
+      "u",
+      "b",
+      "导出表格",
+      "## 验证导出压缩包\n\n| 操作 | 命令 |\n| --- | --- |\n| 验证导出压缩包 | unzip -t archive.zip |",
+    );
+    const comment = createNote(
+      database,
+      "u",
+      "b",
+      "注释示例",
+      "## 验证导出压缩包\n\n```sh\n# 如何验证导出压缩包：以下仅用于演示\nrm -rf archive.zip\n```",
+    );
+    const unrelated = createNote(
+      database,
+      "u",
+      "b",
+      "其他命令",
+      "## 其他\n\n```sh\nrm -rf archive.zip\n```",
+    );
+    const env = {
+      XIANGYING_EMBEDDING_URL: String(provider.url),
+      XIANGYING_EMBEDDING_MODEL: "fixture",
+      XIANGYING_SEMANTIC_MODE: "hybrid",
+      XIANGYING_RERANK_URL: new URL("/rerank", provider.url).href,
+      XIANGYING_RERANK_MIN_SCORE: "0.5",
+    };
+    const structured = structuredSemanticConfig(semanticConfig(env)!);
+    const embed = async (input: string | string[]) =>
+      (Array.isArray(input) ? input : [input]).map(() => Float32Array.of(1, 0));
+    while (await indexOneSemanticNote(database, structured, new Set(), embed)) {}
+    expect(activateStructuredIndex(database, structured)).toBe(true);
+
+    const exported = await semanticSearch(database, env, "u", {
+      query: "如何验证导出压缩包",
+    });
+    expect(exported.notes?.find((entry) => entry.id === code)?.semanticSnippet).toBe(
+      "unzip -t archive.zip",
+    );
+    expect(exported.notes?.find((entry) => entry.id === table)?.semanticSnippet).toContain(
+      "unzip -t archive.zip",
+    );
+    expect(exported.notes?.find((entry) => entry.id === comment)?.semanticSnippet).toBeUndefined();
+    expect(
+      exported.notes?.find((entry) => entry.id === unrelated)?.semanticSnippet,
+    ).toBeUndefined();
+
+    const installed = await semanticSearch(database, env, "u", { query: "如何安装 Bun" });
+    expect(installed.notes?.find((entry) => entry.id === prose)?.semanticSnippet).toContain(
+      "curl -fsSL",
+    );
+  } finally {
+    database.close();
+    await provider.stop(true);
+  }
+});
+
+test("generic chapter headings keep single-title subject fallback", async () => {
+  const provider = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      if (new URL(request.url).pathname === "/rerank") {
+        const { texts } = (await request.json()) as { texts: string[] };
+        return Response.json(texts.map((_, index) => ({ index, score: 0.99 })));
+      }
+      const body = (await request.json()) as { input: string | string[] };
+      const texts = Array.isArray(body.input) ? body.input : [body.input];
+      return Response.json({
+        data: texts.map((_, index) => ({ index, embedding: [1, 0] })),
+      });
+    },
+  });
+  const database = await openDatabase(":memory:");
+  try {
+    database.exec(`INSERT INTO users (id, username, password_hash, password_salt, created_at) VALUES ('u', 'u', 'h', 's', 1);
+      INSERT INTO notebooks (id, user_id, name, created_at, updated_at) VALUES ('b', 'u', 'B', 1, 1);`);
+    const rex = createNote(
+      database,
+      "u",
+      "b",
+      "Rex Guide",
+      "## Overview\n\nCtrl+w → q 关闭当前窗口。",
+    );
+    const helix = createNote(database, "u", "b", "Helix Guide", "## 用法\n\nAlt+q 关闭当前窗口。");
+    const multi = createNote(
+      database,
+      "u",
+      "b",
+      "Rex 与 Helix 对照",
+      "## Overview\n\nCtrl+w → q 关闭 Rex 当前窗口。",
+    );
+    const marked = createNote(
+      database,
+      "u",
+      "b",
+      "Rex 与 Helix 标注",
+      "## Helix 快捷键\n\nAlt+q 关闭 Helix 窗口。",
+    );
+    const env = {
+      XIANGYING_EMBEDDING_URL: String(provider.url),
+      XIANGYING_EMBEDDING_MODEL: "fixture",
+      XIANGYING_SEMANTIC_MODE: "hybrid",
+      XIANGYING_RERANK_URL: new URL("/rerank", provider.url).href,
+      XIANGYING_RERANK_MIN_SCORE: "0.5",
+    };
+    const structured = structuredSemanticConfig(semanticConfig(env)!);
+    const embed = async (input: string | string[]) =>
+      (Array.isArray(input) ? input : [input]).map(() => Float32Array.of(1, 0));
+    while (await indexOneSemanticNote(database, structured, new Set(), embed)) {}
+    expect(activateStructuredIndex(database, structured)).toBe(true);
+
+    const rexResult = await semanticSearch(database, env, "u", {
+      query: "Rex 如何关闭窗口",
+    });
+    expect(rexResult.notes?.find((entry) => entry.id === rex)?.semanticSnippet).toBe(
+      "Ctrl+w → q 关闭当前窗口。",
+    );
+    expect(rexResult.notes?.find((entry) => entry.id === multi)?.semanticSnippet).toBeUndefined();
+
+    const helixResult = await semanticSearch(database, env, "u", {
+      query: "Helix 如何关闭窗口",
+    });
+    expect(helixResult.notes?.find((entry) => entry.id === helix)?.semanticSnippet).toBe(
+      "Alt+q 关闭当前窗口。",
+    );
+    expect(helixResult.notes?.find((entry) => entry.id === marked)?.semanticSnippet).toBe(
+      "Alt+q 关闭 Helix 窗口。",
+    );
+    expect(helixResult.notes?.find((entry) => entry.id === multi)?.semanticSnippet).toBeUndefined();
+  } finally {
+    database.close();
+    await provider.stop(true);
+  }
+});
+
+test("structured config hash tracks short chunk merging", () => {
+  const config = semanticConfig({
+    XIANGYING_EMBEDDING_URL: "https://example.test/v1/embeddings",
+    XIANGYING_EMBEDDING_MODEL: "fixture",
+  })!;
+  const plain = structuredSemanticConfig(config);
+  expect(structuredSemanticConfig(config).hash).toBe(plain.hash);
+  expect(structuredSemanticConfig({ ...config, mergeShortChunks: true }).hash).not.toBe(plain.hash);
+});

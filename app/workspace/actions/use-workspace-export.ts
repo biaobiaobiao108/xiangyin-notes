@@ -1,4 +1,4 @@
-import { useCallback, useState, type RefObject } from "react";
+import { useCallback, useRef, useState, type RefObject } from "react";
 import type { Note } from "../../../shared/types";
 import type { ImageExportSnapshot } from "../../image-export/render";
 
@@ -22,6 +22,7 @@ export function useWorkspaceExport({
   notifyError,
 }: WorkspaceExportOptions) {
   const [imageExportSnapshot, setImageExportSnapshot] = useState<ImageExportSnapshot | null>(null);
+  const libraryExportInFlight = useRef(false);
 
   const handleExportNote = useCallback(async () => {
     const note = selectedRef.current;
@@ -53,6 +54,8 @@ export function useWorkspaceExport({
   ]);
 
   const handleExportLibrary = useCallback(async () => {
+    if (libraryExportInFlight.current) return;
+    libraryExportInFlight.current = true;
     try {
       flushEditorDraftRef.current();
       await flushPendingSaves("now");
@@ -63,13 +66,29 @@ export function useWorkspaceExport({
       const params = new URLSearchParams({
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       });
+      const exportUrl = `/api/export/library?${params}`;
+      const response = await fetch(exportUrl, { method: "HEAD" });
+      if (response.status === 413) {
+        notifyError("整库内容超过 ZIP 导出大小限制，请使用数据库备份");
+        return;
+      }
+      if (response.status === 429) {
+        notifyWarning("已有整库导出正在进行，请稍后重试");
+        return;
+      }
+      if (!response.ok) throw new Error(`Export check failed: ${response.status}`);
+      const missingAssets = Number(response.headers.get("X-Xiangyin-Missing-Assets"));
+      if (missingAssets > 0)
+        notifyWarning(`整库导出中有 ${missingAssets} 个附件缺失或无法读取，详情见压缩包说明。`);
       const a = document.createElement("a");
-      a.href = `/api/export/library?${params}`;
+      a.href = exportUrl;
       document.body.appendChild(a);
       a.click();
       a.remove();
     } catch {
       notifyError("整库导出失败，请检查网络、附件和服务端日志后重试");
+    } finally {
+      libraryExportInFlight.current = false;
     }
   }, [flushEditorDraftRef, flushPendingSaves, hasUnsavedWork, notifyError, notifyWarning]);
 

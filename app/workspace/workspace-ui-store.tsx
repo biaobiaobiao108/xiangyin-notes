@@ -67,7 +67,8 @@ function writeStoredFlag(key: string, value: boolean) {
 
 function readStoredViewLayout(): ViewLayout {
   try {
-    return (localStorage.getItem("xiangying_view_layout") as ViewLayout) || "three-column";
+    const value = localStorage.getItem("xiangying_view_layout");
+    return value === "cards" || value === "three-column" ? value : "three-column";
   } catch {
     return "three-column";
   }

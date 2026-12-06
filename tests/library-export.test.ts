@@ -92,6 +92,8 @@ test("export retains attachments until all active streams finish or cancel", asy
     if (!response || !cancelled?.body) throw new Error("missing export stream");
     const reader = cancelled.body.getReader();
     expect((await reader.read()).done).toBe(false);
+    const busy = await handleExportRoute({ ...ctx, method: "HEAD" }, user);
+    expect(busy?.status).toBe(429);
     await removeAssetFiles(root, [storagePath]);
     expect(await Bun.file(join(root, storagePath)).exists()).toBe(true);
     const entries = readZipEntries(new Uint8Array(await response.arrayBuffer()));
@@ -101,6 +103,9 @@ test("export retains attachments until all active streams finish or cancel", asy
     await reader.cancel();
     await retryPendingAssetDeletions(root);
     expect(await Bun.file(join(root, storagePath)).exists()).toBe(false);
+    const head = await handleExportRoute({ ...ctx, method: "HEAD" }, user);
+    expect(head?.status).toBe(200);
+    expect(head?.headers.get("X-Xiangyin-Missing-Assets")).toBe("1");
   } finally {
     database.close();
     await rm(root, { recursive: true, force: true });
@@ -134,14 +139,14 @@ test("exports only saved references and reports both missing attachment files an
         "INSERT INTO image_assets (id,user_id,storage_path,original_name,mime_type,byte_size,width,height,created_at) VALUES (?,?,?,'unpublished.png','image/png',11,1,1,1)",
       )
       .run(unpublishedId, user.id, unpublishedPath);
-    const exportLibrary = () => {
+    const exportLibrary = (method: "GET" | "HEAD" = "GET") => {
       const url = new URL("http://localhost/api/export/library");
-      const request = new Request(url);
+      const request = new Request(url, { method });
       return handleExportRoute(
         {
           request,
           url,
-          method: "GET",
+          method,
           segments: ["export", "library"],
           options: { database, assetRoot: root },
         },
@@ -163,6 +168,9 @@ test("exports only saved references and reports both missing attachment files an
       .query("UPDATE notes SET content_markdown = ? WHERE id = ?")
       .run(`${availableMarkdown}\n\n${missingMarkdown}`, noteId);
     const assertPartialExport = async (reason: string) => {
+      const head = (await exportLibrary("HEAD"))!;
+      expect(head.status).toBe(200);
+      expect(head.headers.get("X-Xiangyin-Missing-Assets")).toBe("1");
       const response = (await exportLibrary())!;
       expect(response.status).toBe(200);
       const archive = readZipEntries(new Uint8Array(await response.arrayBuffer()));
@@ -192,6 +200,7 @@ test("exports only saved references and reports both missing attachment files an
     await fitting.body?.cancel();
 
     await truncate(path, fittingSize + 256);
+    expect((await exportLibrary("HEAD"))?.status).toBe(413);
     const oversized = (await exportLibrary())!;
     expect(oversized.status).toBe(413);
     expect(await oversized.json()).toMatchObject({ error: { code: "EXPORT_TOO_LARGE" } });
