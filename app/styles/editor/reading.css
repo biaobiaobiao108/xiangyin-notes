@@ -55,7 +55,7 @@
 }
 .editor-floating-row {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: flex-end;
   gap: 8px;
   max-width: calc(100vw - 32px);
