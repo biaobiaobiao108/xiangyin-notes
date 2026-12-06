@@ -1626,7 +1626,35 @@ function evidenceMatchesTargets(title: string, heading: string, targets: Set<str
   return primary !== undefined && targets.has(primary);
 }
 
-const FIELD_QUERY = /(?:什么|哪个|哪些)\s*(?:版本)?字段|字段(?:名|是什么)|需要什么字段/u;
+const FIELD_QUERY =
+  /(?:什么|哪个|哪些)[^，。！？!?；;\n]{0,12}字段(?=$|[？?。，,；;\s]|是|为|需要|必须|要|名|用|存|表示|包含|控制|决定|影响)|字段(?:名|是什么)/u;
+const FIELD_TOPIC_QUERY = /(?:什么|哪个|哪些)\s*([^，。！？!?；;\n]{0,12}?)\s*字段/u;
+const FIELD_TOPIC_ALIASES: Record<string, string[]> = {
+  版本: ["version"],
+  密码: ["password", "passwd"],
+  标题: ["title"],
+  名称: ["name"],
+  路径: ["path"],
+  状态: ["status"],
+  数量: ["count"],
+  大小: ["size"],
+  类型: ["type"],
+  标识: ["id"],
+  编号: ["id"],
+  时间: ["time", "timestamp"],
+  内容: ["content", "markdown"],
+  上限: ["limit"],
+  偏移: ["offset"],
+  地址: ["url", "address"],
+  链接: ["url", "link"],
+  令牌: ["token"],
+  密钥: ["key", "secret"],
+  邮箱: ["email"],
+  用户名: ["username"],
+  排序: ["sort", "order"],
+  描述: ["description"],
+  备注: ["note", "comment"],
+};
 const FIELD_KEYWORD = /字段|参数|属性|变量|配置项|version|field|param|property/iu;
 const FIELD_IDENTIFIER =
   /\b[a-z][A-Za-z0-9]*[A-Z][A-Za-z0-9]*\b|\b[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+\b|\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b|--[a-z][\w-]*/u;
@@ -1635,9 +1663,9 @@ const SNAKE_FIELD =
 const FIELD_NAME =
   /(?:Version|Id|Ids|ID|IDs|At|Name|Names|Path|Paths|Markdown|Title|Titles|Limit|Offset|Status|Count|Size|Type|Key|Value)$/u;
 const FIELD_BOUND_AFTER =
-  /^\s*(?:这个|该|此)?(?:字段|参数|属性|变量|配置项|field|param|property)\b/iu;
+  /^\s*(?:这个|该|此)?(?:字段|参数|属性|变量|配置项|field|param|property)(?![A-Za-z0-9_])/iu;
 const FIELD_BOUND_AFTER_IS =
-  /^\s*(?:是|为|表示|代表|用于)[^，。；;！？!?\n]{0,6}(?:字段|参数|属性|变量|配置项|field|param|property)\b/iu;
+  /^\s*(?:是|为|表示|代表|用于)[^，。；;！？!?\n]{0,6}(?:字段|参数|属性|变量|配置项|field|param|property)(?![A-Za-z0-9_])/iu;
 const FIELD_BOUND_BEFORE =
   /(?:字段|参数|属性|变量|配置项|field|param|property)\s*(?:名|名称)?\s*[:：=]?\s*(?:为|是|叫|名为)?\s*$/iu;
 
@@ -1682,6 +1710,25 @@ function hasFieldValue(text: string) {
   );
 }
 
+function fieldTopic(query: string) {
+  const match = FIELD_TOPIC_QUERY.exec(query.normalize("NFKC"));
+  if (!match) return;
+  const topic = match[1]
+    .trim()
+    .replace(/^(?:一个|个|种|类|项|的)\s*/u, "")
+    .replace(/的$/u, "")
+    .replace(/号$/u, "");
+  return topic ? topic.toLowerCase() : undefined;
+}
+
+function fieldTopicMatches(query: string, text: string) {
+  const topic = fieldTopic(query);
+  if (!topic) return true;
+  const body = text.normalize("NFKC").toLowerCase();
+  if (body.includes(topic)) return true;
+  return (FIELD_TOPIC_ALIASES[topic] ?? []).some((alias) => body.includes(alias));
+}
+
 function fieldQueryEcho(query: string, text: string) {
   const compact = (value: string) =>
     value
@@ -1699,11 +1746,13 @@ function fieldQueryEcho(query: string, text: string) {
     );
     if (withoutSubjects.length >= 4) forms.add(withoutSubjects);
   }
-  return [...forms].some(
-    (form) =>
-      form.length > 0 &&
-      (body.startsWith(form) || (body.includes(form) && body.length <= form.length + 20)),
-  );
+  return [...forms].some((form) => form.length > 0 && body.includes(form));
+}
+
+function fieldEvidenceMatches(query: string, text: string, requireBinding: boolean) {
+  if (!hasFieldValue(text) || !fieldTopicMatches(query, text) || fieldQueryEcho(query, text))
+    return false;
+  return !requireBinding || hasBoundFieldValue(text) || relatedEvidenceMatches(query, text);
 }
 
 async function structuredSearchResults(
@@ -2017,11 +2066,7 @@ async function structuredSearchResults(
     }
     if (fieldQuery) {
       const snippet = chosenEvidence.semanticSnippet;
-      const directAnswer =
-        snippet !== undefined &&
-        hasFieldValue(snippet) &&
-        (hasBoundFieldValue(snippet) || relatedEvidenceMatches(query, snippet)) &&
-        !fieldQueryEcho(query, snippet);
+      const directAnswer = snippet !== undefined && fieldEvidenceMatches(query, snippet, true);
       if (!directAnswer) {
         const headingPath: string[] = JSON.parse(chosenPassage.heading);
         const headingEvidence = selectHeadingEvidence(
@@ -2036,8 +2081,7 @@ async function structuredSearchResults(
         if (
           headingEvidence &&
           headingSnippet &&
-          hasFieldValue(headingSnippet) &&
-          !fieldQueryEcho(query, headingSnippet)
+          fieldEvidenceMatches(query, headingSnippet, false)
         ) {
           chosenEvidence = headingEvidence;
         } else {
@@ -2080,9 +2124,12 @@ async function structuredSearchResults(
         const additional = extract(passage);
         const relatedAllowed =
           windowQuery ||
-          !operationQuery ||
-          (additional.semanticSnippet !== undefined &&
-            relatedEvidenceMatches(query, additional.semanticSnippet));
+          (fieldQuery
+            ? additional.semanticSnippet !== undefined &&
+              fieldEvidenceMatches(query, additional.semanticSnippet, true)
+            : !operationQuery ||
+              (additional.semanticSnippet !== undefined &&
+                relatedEvidenceMatches(query, additional.semanticSnippet)));
         if (
           relatedAllowed &&
           (!windowQuery || !chosenDirect || additional.direct) &&

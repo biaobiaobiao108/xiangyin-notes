@@ -1704,17 +1704,23 @@ test("field queries only cite a passage that contains the requested field", asyn
         return Response.json(
           texts.map((text, index) => ({
             index,
-            score: text.includes("审计记录")
-              ? 0.997
-              : text.includes("save_note")
-                ? 0.995
-                : text.includes("semanticHeading")
-                  ? 0.993
-                  : text.includes("合理成本")
-                    ? 0.99
-                    : text.includes("expectedVersion")
-                      ? 0.98
-                      : 0.05,
+            score: text.includes("password")
+              ? 0.999
+              : text.includes("审计记录")
+                ? 0.997
+                : text.includes("更新笔记需要") && text.includes("expectedVersion")
+                  ? 0.998
+                  : text.includes("凭据由服务端")
+                    ? 0.996
+                    : text.includes("save_note")
+                      ? 0.995
+                      : text.includes("semanticHeading")
+                        ? 0.993
+                        : text.includes("合理成本")
+                          ? 0.99
+                          : text.includes("expectedVersion")
+                            ? 0.98
+                            : 0.05,
           })),
         );
       }
@@ -1737,7 +1743,17 @@ test("field queries only cite a passage that contains the requested field", asyn
       "u",
       "b",
       "MCP 参考",
-      ["# MCP 参考", "", "## 更新说明", "", "更新笔记需要 `expectedVersion` 字段。"].join("\n"),
+      [
+        "# MCP 参考",
+        "",
+        "## 更新说明",
+        "",
+        "更新笔记需要 `expectedVersion` 字段。",
+        "",
+        "## 保存",
+        "",
+        "调用 `save_note` 保存笔记。",
+      ].join("\n"),
     );
     const tool = createNote(
       database,
@@ -1782,8 +1798,22 @@ test("field queries only cite a passage that contains the requested field", asyn
         "",
         "## 字段复测",
         "",
-        "更新笔记需要什么版本字段：`expectedVersion` 的检查结果已记录，覆盖测试通过。",
+        "这轮审计再次核对更新笔记需要什么版本字段这个问法，`expectedVersion` 是更新时使用的版本标识，结果已经归档并同步到发布记录。",
       ].join("\n"),
+    );
+    const password = createNote(
+      database,
+      "u",
+      "b",
+      "MCP 密码字段",
+      ["# MCP 密码字段", "", "## 认证", "", "更新已有笔记需要 `password` 字段。"].join("\n"),
+    );
+    const credentials = createNote(
+      database,
+      "u",
+      "b",
+      "凭据说明",
+      ["# 凭据说明", "", "## 配置", "", "凭据由服务端环境变量管理，具体值不在文档中。"].join("\n"),
     );
     const env = {
       XIANGYING_EMBEDDING_URL: String(provider.url),
@@ -1808,12 +1838,29 @@ test("field queries only cite a passage that contains the requested field", asyn
     expect(result.notes?.find((entry) => entry.id === field)?.semanticSnippet).toContain(
       "expectedVersion",
     );
+    expect(
+      (result.notes?.find((entry) => entry.id === field)?.semanticRelatedEvidence ?? []).some(
+        (entry) => entry.snippet.includes("save_note"),
+      ),
+    ).toBe(false);
     const headingResult = result.notes?.find((entry) => entry.id === headingAnswer);
     expect(headingResult?.semanticSnippet).toBe("3. save_note upsert 需要 expectedVersion");
     expect(headingResult?.semanticEvidence?.anchor).toMatchObject({
       kind: "text",
       quote: "3. save_note upsert 需要 expectedVersion",
     });
+
+    const passwordResult = await semanticSearch(database, env, "u", {
+      query: "覆盖已有笔记需要什么密码字段",
+    });
+    for (const id of [prose, field, tool, heading, headingAnswer, audit, credentials]) {
+      expect(
+        passwordResult.notes?.find((entry) => entry.id === id)?.semanticSnippet,
+      ).toBeUndefined();
+    }
+    expect(passwordResult.notes?.find((entry) => entry.id === password)?.semanticSnippet).toContain(
+      "password",
+    );
   } finally {
     database.close();
     await provider.stop(true);
