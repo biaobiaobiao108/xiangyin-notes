@@ -229,6 +229,27 @@ test("short-term relevance applies tag filters inside its ranked candidate set",
   }
 });
 
+test("title-only edits update title matches without losing body short terms", async () => {
+  const f = await fixture();
+  try {
+    const note = f.create("旧标题", "正文包含猫");
+    const stored = f.database.query("SELECT version FROM notes WHERE id = ?").get(note) as {
+      version: number;
+    };
+    const saved = await f.update(note, { version: stored.version, title: "新标题" });
+    expect(saved.status).toBe(200);
+
+    const search = async (query: string) =>
+      (await f.list(`query=${encodeURIComponent(query)}`)).json();
+    expect((await search("旧")).notes).toEqual([]);
+    expect((await search("新")).notes.map((item: { id: string }) => item.id)).toEqual([note]);
+    expect((await search("猫")).notes.map((item: { id: string }) => item.id)).toEqual([note]);
+  } finally {
+    await waitForOrphanAssetCleanup(f.database);
+    f.database.close();
+  }
+});
+
 test("short ASCII searches match mixed-case title terms", async () => {
   const f = await fixture();
   try {

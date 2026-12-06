@@ -18,7 +18,7 @@ const DEFAULT_SCHEMA_PATH = "./database/schema.sql";
 const BASELINE_SCHEMA_VERSION = 1;
 
 export const MIN_SUPPORTED_SCHEMA_VERSION = BASELINE_SCHEMA_VERSION;
-export const CURRENT_SCHEMA_VERSION = 21;
+export const CURRENT_SCHEMA_VERSION = 22;
 export const SEARCH_INDEX_REBUILD_KEY = "search-index-rebuild-required";
 export const NOTE_SEARCH_REVISION_KEY = "note-search-revision";
 
@@ -635,6 +635,13 @@ const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
       ALTER TABLE semantic_structured_chunks ADD COLUMN embedding_q8 BLOB;
       ALTER TABLE semantic_structured_chunks ADD COLUMN embedding_inv_norm REAL;
     `),
+  },
+  {
+    sourceVersion: 21,
+    targetVersion: 22,
+    // Content and title short terms are queried separately so a title-only edit
+    // does not need to tokenize the whole note body.
+    migrate: (database) => rebuildNoteShortSearchIndex(database),
   },
 ];
 

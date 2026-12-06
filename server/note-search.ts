@@ -54,14 +54,13 @@ export function buildShortSearchTokens(title: string, contentMarkdown: string) {
   return { tokens: [...terms].join(" "), truncated };
 }
 
-export function syncNoteShortSearchTerms(
+export function syncNoteContentShortSearchTerms(
   database: SqliteDatabase,
   userId: string,
   noteId: string,
-  title: string,
-  contentMarkdown: string,
+  searchText: string,
 ) {
-  const { tokens, truncated } = buildShortSearchTokens(title, contentMarkdown);
+  const { tokens, truncated } = buildShortSearchTokens("", searchText);
   database
     .query(
       "INSERT OR REPLACE INTO notes_short_fts(rowid, terms) SELECT rowid, ? FROM notes WHERE id = ? AND user_id = ?",
@@ -117,7 +116,7 @@ export function syncNoteSearchIndexes(
   database
     .query("UPDATE notes SET search_text = ? WHERE id = ? AND user_id = ?")
     .run(searchText, noteId, userId);
-  syncNoteShortSearchTerms(database, userId, noteId, title, searchText);
+  syncNoteContentShortSearchTerms(database, userId, noteId, searchText);
   syncNoteTitleShortSearchTerms(database, userId, noteId, title);
 }
 
@@ -136,7 +135,7 @@ export function rebuildNoteShortSearchIndex(database: SqliteDatabase) {
     content_markdown: string;
   }>;
   for (const note of notes) {
-    syncNoteShortSearchTerms(database, note.user_id, note.id, note.title, note.content_markdown);
+    syncNoteContentShortSearchTerms(database, note.user_id, note.id, note.content_markdown);
     syncNoteTitleShortSearchTerms(database, note.user_id, note.id, note.title);
   }
 }

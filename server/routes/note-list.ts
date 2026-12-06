@@ -143,11 +143,13 @@ export function buildOptimizedNoteListPlan(input: {
     shortCtes.push(`short_matches_${index} AS MATERIALIZED (
       SELECT rowid FROM notes_short_fts WHERE notes_short_fts MATCH ?
       UNION
+      SELECT rowid FROM notes_title_short_fts WHERE notes_title_short_fts MATCH ?
+      UNION
       SELECT overflow_note.rowid FROM notes_short_overflow overflow
       JOIN notes overflow_note ON overflow_note.id = overflow.note_id
       WHERE overflow.user_id = ? AND search_contains(COALESCE(overflow_note.search_text, overflow_note.content_markdown), ?)
     )`);
-    shortParams.push(shortSearchToken(term), userId, term);
+    shortParams.push(shortSearchToken(term), shortSearchToken(term), userId, term);
   });
   const shortMatches = (indexes: number[]) =>
     indexes

@@ -14,6 +14,7 @@ import {
   openDatabase,
   type SchemaMigration,
 } from "../server/db";
+import { buildShortSearchTokens, shortSearchToken } from "../server/note-search";
 
 test("rejects populated databases below the supported schema version", async () => {
   const database = await createExpectedSchemaDatabase(7);
@@ -284,6 +285,52 @@ test("v19 invalidates unaliased link sources and preserves aliases", async () =>
         )
         .get(aliased)?.semantic_revision,
     ).toBe(1);
+  } finally {
+    database.close();
+  }
+});
+
+test("v22 rebuilds note short terms without duplicating title tokens into the body index", async () => {
+  const database = await createExpectedSchemaDatabase(21);
+  try {
+    database.exec(`
+      INSERT INTO users (id, username, password_hash, password_salt, created_at)
+        VALUES ('owner', 'owner', 'hash', 'salt', 1);
+      INSERT INTO notebooks (id, user_id, name, created_at, updated_at)
+        VALUES ('inbox', 'owner', '收件箱', 1, 1);
+      INSERT INTO notes (
+        id, user_id, notebook_id, title, title_normalized, content_markdown,
+        search_text, created_at, updated_at
+      ) VALUES ('note', 'owner', 'inbox', '标题猫', '标题猫', '正文狗', '正文狗', 1, 1);
+    `);
+    database
+      .query(
+        "INSERT INTO notes_short_fts(rowid, terms) SELECT rowid, ? FROM notes WHERE id = 'note'",
+      )
+      .run(buildShortSearchTokens("标题猫", "正文狗").tokens);
+    database
+      .query(
+        "INSERT INTO notes_title_short_fts(rowid, terms) SELECT rowid, ? FROM notes WHERE id = 'note'",
+      )
+      .run(buildShortSearchTokens("标题猫", "").tokens);
+
+    await initializeDatabase(database);
+
+    expect(database.query("PRAGMA user_version").get()).toEqual({
+      user_version: CURRENT_SCHEMA_VERSION,
+    });
+    const bodyMatches = (term: string) =>
+      database
+        .query("SELECT rowid FROM notes_short_fts WHERE notes_short_fts MATCH ?")
+        .all(shortSearchToken(term));
+    const titleMatches = (term: string) =>
+      database
+        .query("SELECT rowid FROM notes_title_short_fts WHERE notes_title_short_fts MATCH ?")
+        .all(shortSearchToken(term));
+    expect(bodyMatches("猫")).toEqual([]);
+    expect(bodyMatches("狗")).toHaveLength(1);
+    expect(titleMatches("猫")).toHaveLength(1);
+    expect(titleMatches("狗")).toEqual([]);
   } finally {
     database.close();
   }

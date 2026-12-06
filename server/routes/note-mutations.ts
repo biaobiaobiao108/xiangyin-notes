@@ -16,7 +16,7 @@ import { normalizeNoteId } from "../../shared/note-id";
 import { extractMarkdownTasks } from "../../shared/tasks";
 import {
   searchableNoteTextFromMarkdown,
-  syncNoteShortSearchTerms,
+  syncNoteContentShortSearchTerms,
   syncNoteTitleShortSearchTerms,
 } from "../note-search";
 import { normalizeSearchTitle } from "../search-text";
@@ -154,7 +154,7 @@ export function createNote(
     )
       throw new Error("invalid-note-assets");
     syncNoteTags(database, userId, id, contentMarkdown);
-    syncNoteShortSearchTerms(database, userId, id, title, searchText);
+    syncNoteContentShortSearchTerms(database, userId, id, searchText);
     syncNoteTitleShortSearchTerms(database, userId, id, title);
     syncNoteLinks(database, userId, id, contentMarkdown);
     syncNoteTasks(database, userId, id, notebookId, createdAt, contentMarkdown, tokens);
@@ -220,8 +220,7 @@ export function updateNoteInTransaction(
     .get(...values, current.id, userId, current.version) as { id: string } | null;
   if (!updated) return false;
   if (titleChanged) syncNoteTitleShortSearchTerms(database, userId, current.id, title);
-  if (titleChanged || contentChanged)
-    syncNoteShortSearchTerms(database, userId, current.id, title, searchText!);
+  if (contentChanged) syncNoteContentShortSearchTerms(database, userId, current.id, searchText!);
   if (
     contentChanged &&
     !syncNoteAssetReferences(
