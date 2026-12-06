@@ -1,7 +1,10 @@
 import {
   memo,
+  startTransition,
   useCallback,
+  useLayoutEffect,
   useMemo,
+  useOptimistic,
   useRef,
   useState,
   type DragEvent as ReactDragEvent,
@@ -12,14 +15,11 @@ import { KanbanColumnView, type KanbanColumnData } from "./kanban-column";
 import { AddExistingNoteModal, COLUMNS, MoveKanbanCardSheet } from "./kanban-dialogs";
 import {
   KANBAN_DRAG_MIME_TYPE,
+  applyKanbanDrop,
   parseKanbanDragPayload,
   type KanbanDragPayload,
 } from "./kanban-drag";
-import {
-  NOTE_DRAG_MIME_TYPE,
-  parseNoteIdsFromDrag,
-  setNoteDragImage,
-} from "../../ui/note-drag-drop";
+import { NOTE_DRAG_MIME_TYPE, parseNoteIdsFromDrag } from "../../ui/note-drag-drop";
 
 export type { KanbanColumnData } from "./kanban-column";
 export { getDialogTabTarget } from "./kanban-dialogs";
@@ -30,7 +30,11 @@ export type KanbanPanelProps = {
   onOpenNote: (noteId: string) => void;
   onCreateNoteInColumn: (status: KanbanStatus) => void;
   onAddExistingNote: (noteId: string, status: KanbanStatus) => void;
-  onMoveCard: (noteId: string, targetStatus: KanbanStatus, placement: KanbanPlacement) => void;
+  onMoveCard: (
+    noteId: string,
+    targetStatus: KanbanStatus,
+    placement: KanbanPlacement,
+  ) => Promise<void>;
   onTrashCard: (noteId: string) => void;
   onLoadMoreColumn: (status: KanbanStatus) => void;
   onToggleFavorite?: (note: NoteSummary) => void;
@@ -55,19 +59,45 @@ export const KanbanPanel = memo(function KanbanPanel({
 }: KanbanPanelProps) {
   const panelRef = useRef<HTMLElement>(null);
   const [activeMobileColumn, setActiveMobileColumn] = useState<KanbanStatus>("inbox");
+  const [displayColumns, applyDrop] = useOptimistic(columns, applyKanbanDrop);
   const [draggingCard, setDraggingCard] = useState<KanbanDragPayload | null>(null);
-  const draggingCardRef = useRef<KanbanDragPayload | null>(null);
+  const draggingCardRef = useRef<{ card: KanbanCard; grabOffsetY: number } | null>(null);
+  const pendingDrops = useRef(new Set<string>());
+  const landingRef = useRef<{ noteId: string; status: KanbanStatus; top: number } | null>(null);
   const [movingCard, setMovingCard] = useState<KanbanCard | null>(null);
   const [addModalStatus, setAddModalStatus] = useState<KanbanStatus | null>(null);
   const addNoteTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [trashOver, setTrashOver] = useState(false);
   const moveCardRef = useRef<HTMLElement | null>(null);
 
-  const allCards = useMemo(() => Object.values(columns).flatMap((col) => col.cards), [columns]);
+  useLayoutEffect(() => {
+    const landing = landingRef.current;
+    landingRef.current = null;
+    if (!landing || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const card = panelRef.current?.querySelector<HTMLElement>(
+      `[data-kanban-status="${landing.status}"] [data-kanban-note-id="${CSS.escape(landing.noteId)}"]`,
+    );
+    if (!card) return;
+
+    const top = card.getBoundingClientRect().top;
+    const offset = Math.max(-8, Math.min(8, landing.top - top));
+    const style = getComputedStyle(card);
+    const duration = style.getPropertyValue("--motion-fast").trim();
+    card.animate([{ transform: `translateY(${offset}px) scale(0.98)` }, { transform: "none" }], {
+      id: "kanban-card-drop",
+      duration: Number.parseFloat(duration) * (duration.endsWith("ms") ? 1 : 1000),
+      easing: style.getPropertyValue("--motion-ease-out").trim(),
+    });
+  }, [displayColumns]);
+
+  const allCards = useMemo(
+    () => Object.values(displayColumns).flatMap((col) => col.cards),
+    [displayColumns],
+  );
 
   const totalNotesCount = useMemo(
-    () => Object.values(columns).reduce((sum, col) => sum + (col.total ?? 0), 0),
-    [columns],
+    () => Object.values(displayColumns).reduce((sum, col) => sum + (col.total ?? 0), 0),
+    [displayColumns],
   );
 
   const restoreMoveCardFocus = useCallback(() => {
@@ -97,7 +127,7 @@ export const KanbanPanel = memo(function KanbanPanel({
       if (!movingCard) return;
       if (targetStatus !== movingCard.status) {
         const targetCards = columns[targetStatus]?.cards ?? [];
-        onMoveCard(movingCard.noteId, targetStatus, {
+        void onMoveCard(movingCard.noteId, targetStatus, {
           beforeNoteId: targetCards[0]?.noteId ?? null,
         });
       }
@@ -109,7 +139,10 @@ export const KanbanPanel = memo(function KanbanPanel({
 
   const handleCardDragStart = useCallback(
     (card: KanbanCard, event: ReactDragEvent<HTMLElement>) => {
-      if (isMobileViewport) return;
+      if (isMobileViewport || pendingDrops.current.has(card.noteId)) {
+        event.preventDefault();
+        return;
+      }
       const payload: KanbanDragPayload = {
         noteId: card.noteId,
       };
@@ -117,12 +150,17 @@ export const KanbanPanel = memo(function KanbanPanel({
       event.dataTransfer.setData(NOTE_DRAG_MIME_TYPE, JSON.stringify([card.noteId]));
       event.dataTransfer.setData("text/plain", card.noteId);
       event.dataTransfer.effectAllowed = "move";
-      setNoteDragImage(event.dataTransfer, event.currentTarget, 1);
+      const element = event.currentTarget;
+      element
+        .getAnimations()
+        .find((animation) => animation.id === "kanban-card-drop")
+        ?.cancel();
+      const session = { card, grabOffsetY: event.clientY - element.getBoundingClientRect().top };
 
       // WebKit can dispatch drop before the next animation frame.
-      draggingCardRef.current = payload;
+      draggingCardRef.current = session;
       requestAnimationFrame(() => {
-        if (draggingCardRef.current === payload) setDraggingCard(payload);
+        if (draggingCardRef.current === session) setDraggingCard(payload);
       });
     },
     [isMobileViewport],
@@ -135,31 +173,45 @@ export const KanbanPanel = memo(function KanbanPanel({
   }, []);
 
   const handleDropOnColumn = useCallback(
-    (targetStatus: KanbanStatus, targetIndex: number) => {
+    (targetStatus: KanbanStatus, targetIndex: number, clientY: number) => {
       const dragged = draggingCardRef.current;
       if (!dragged) return;
-      const target = columns[targetStatus];
+      const { card } = dragged;
+      const target = displayColumns[targetStatus];
       const nextCard = target.cards
         .slice(targetIndex)
-        .find((card) => card.noteId !== dragged.noteId);
+        .find((candidate) => candidate.noteId !== card.noteId);
       // The last loaded card is not necessarily the last card in the column.
       const lastCard = target.cards.at(-1);
       const previousCard =
         target.hasMore && !nextCard
-          ? lastCard?.noteId === dragged.noteId
+          ? lastCard?.noteId === card.noteId
             ? target.cards.at(-2)
             : lastCard
           : undefined;
       handleCardDragEnd();
-      onMoveCard(
-        dragged.noteId,
-        targetStatus,
-        previousCard
-          ? { afterNoteId: previousCard.noteId }
-          : { beforeNoteId: nextCard?.noteId ?? null },
-      );
+      const placement = previousCard
+        ? { afterNoteId: previousCard.noteId }
+        : { beforeNoteId: nextCard?.noteId ?? null };
+      const drop = { card, targetStatus, placement };
+      if (applyKanbanDrop(displayColumns, drop) === displayColumns) return;
+
+      pendingDrops.current.add(card.noteId);
+      landingRef.current = {
+        noteId: card.noteId,
+        status: targetStatus,
+        top: clientY - dragged.grabOffsetY,
+      };
+      startTransition(async () => {
+        applyDrop(drop);
+        try {
+          await onMoveCard(card.noteId, targetStatus, placement);
+        } finally {
+          pendingDrops.current.delete(card.noteId);
+        }
+      });
     },
-    [columns, handleCardDragEnd, onMoveCard],
+    [applyDrop, displayColumns, handleCardDragEnd, onMoveCard],
   );
 
   const handleTrashDragOver = (e: ReactDragEvent<HTMLDivElement>) => {
@@ -177,7 +229,7 @@ export const KanbanPanel = memo(function KanbanPanel({
     e.stopPropagation();
     const payload = parseKanbanDragPayload(e.dataTransfer);
     const noteIds = parseNoteIdsFromDrag(e.dataTransfer);
-    const targetId = payload?.noteId || noteIds[0] || draggingCardRef.current?.noteId;
+    const targetId = payload?.noteId || noteIds[0] || draggingCardRef.current?.card.noteId;
     handleCardDragEnd();
     if (targetId) {
       onTrashCard(targetId);
@@ -245,7 +297,7 @@ export const KanbanPanel = memo(function KanbanPanel({
                 <KanbanColumnView
                   key={activeCol.id}
                   column={activeCol}
-                  columnData={columns[activeCol.id]}
+                  columnData={displayColumns[activeCol.id]}
                   isMobileViewport={true}
                   draggingNoteId={draggingCard?.noteId ?? null}
                   onOpenNote={onOpenNote}
@@ -269,7 +321,7 @@ export const KanbanPanel = memo(function KanbanPanel({
             <KanbanColumnView
               key={col.id}
               column={col}
-              columnData={columns[col.id]}
+              columnData={displayColumns[col.id]}
               isMobileViewport={false}
               draggingNoteId={draggingCard?.noteId ?? null}
               onOpenNote={onOpenNote}

@@ -285,9 +285,10 @@
 }
 
 .kanban-card-list {
+  --kanban-card-gap: 10px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--kanban-card-gap);
 }
 
 .kanban-virtual-spacer {

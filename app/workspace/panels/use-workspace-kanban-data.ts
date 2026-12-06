@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useRef, useState, type SetStateAction } from "react";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import type {
   KanbanCard,
@@ -68,10 +68,11 @@ export function useWorkspaceKanbanData({
   const doingQuery = useKanbanColumnQuery("doing", kanbanOpen, userId);
   const doneQuery = useKanbanColumnQuery("done", kanbanOpen, userId);
   const [kanbanRefreshToken, setKanbanRefreshTokenState] = useState(0);
-  const setKanbanRefreshToken = useCallback<Dispatch<SetStateAction<number>>>(
-    (value) => {
+  const setKanbanRefreshToken = useCallback(
+    (value: SetStateAction<number>) => {
       setKanbanRefreshTokenState((current) => resolveSetStateAction(value, current));
-      if (userId) void queryClient.invalidateQueries({ queryKey: queryKeys.kanbanPrefix(userId) });
+      if (userId)
+        return queryClient.invalidateQueries({ queryKey: queryKeys.kanbanPrefix(userId) });
     },
     [queryClient, userId],
   );
@@ -134,7 +135,7 @@ export function useWorkspaceKanbanData({
           expectedUpdatedAt: card.updatedAt,
           ...placement,
         });
-        setKanbanRefreshToken((value) => value + 1);
+        await setKanbanRefreshToken((value) => value + 1);
       } catch (error) {
         const conflict = error instanceof ApiError && error.status === 409;
         notifyError(conflict ? "卡片或排序位置已变化，正在刷新看板" : "更新卡片状态失败");

@@ -14,6 +14,7 @@ import type { KanbanCard, KanbanStatus, NoteSummary } from "../../../shared/type
 import { FloatingScrollbar } from "../../floating-scrollbar";
 import { getNoteTags, relativeDate } from "../helpers";
 import { handleKanbanCardKeyDown } from "./kanban-card-keyboard";
+import { KANBAN_DRAG_MIME_TYPE } from "./kanban-drag";
 import { COLUMNS } from "./kanban-dialogs";
 import { NoteTags } from "../note-tags";
 import { useScrollEdges } from "../../ui/use-scroll-edges";
@@ -218,7 +219,7 @@ export const KanbanColumnView = memo(function KanbanColumnView({
   onAddExistingNote: (status: KanbanStatus, trigger: HTMLButtonElement) => void;
   onCardDragStart: (card: KanbanCard, event: ReactDragEvent<HTMLElement>) => void;
   onCardDragEnd: () => void;
-  onDropOnColumn: (status: KanbanStatus, targetIndex: number) => void;
+  onDropOnColumn: (status: KanbanStatus, targetIndex: number, clientY: number) => void;
   onLoadMore: (status: KanbanStatus) => void;
   onToggleFavorite?: (note: NoteSummary) => void;
   onRequestMoveCard: (card: KanbanCard, trigger: HTMLElement) => void;
@@ -233,8 +234,8 @@ export const KanbanColumnView = memo(function KanbanColumnView({
   const virtual = useVirtualKanbanColumn(cards, scrollRef);
   const columnRef = useRef<HTMLDivElement>(null);
   const loadMoreSentinelRef = useRef<HTMLDivElement>(null);
-  const [isDropTarget, setIsDropTarget] = useState(false);
   const [dropIndicatorIndex, setDropIndicatorIndex] = useState<number | null>(null);
+  const isDropTarget = draggingNoteId !== null && dropIndicatorIndex !== null;
 
   const scrollEdges = useScrollEdges(
     scrollElement,
@@ -285,24 +286,23 @@ export const KanbanColumnView = memo(function KanbanColumnView({
   };
 
   const handleDragOver = (e: ReactDragEvent<HTMLDivElement>) => {
+    if (!e.dataTransfer.types.includes(KANBAN_DRAG_MIME_TYPE)) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = "move";
-    setIsDropTarget(true);
     setDropIndicatorIndex(getDropIndex(e.clientY));
   };
 
   const handleDragLeave = (e: ReactDragEvent<HTMLDivElement>) => {
     if (!columnRef.current?.contains(e.relatedTarget as Node)) {
-      setIsDropTarget(false);
       setDropIndicatorIndex(null);
     }
   };
 
   const handleDrop = (e: ReactDragEvent<HTMLDivElement>) => {
+    if (!e.dataTransfer.types.includes(KANBAN_DRAG_MIME_TYPE)) return;
     e.preventDefault();
-    setIsDropTarget(false);
     setDropIndicatorIndex(null);
-    onDropOnColumn(column.id, getDropIndex(e.clientY));
+    onDropOnColumn(column.id, getDropIndex(e.clientY), e.clientY);
   };
 
   return (

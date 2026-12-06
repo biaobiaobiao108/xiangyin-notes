@@ -124,7 +124,13 @@
   border-radius: 1px;
   background: var(--accent-border-soft);
   margin: 4px 0;
-  box-shadow: none;
+  pointer-events: none;
+}
+
+.kanban-card-list > .kanban-drop-indicator {
+  flex: none;
+  /* Offset the extra list gap so the indicator doesn't move the cards. */
+  margin-block: calc((var(--kanban-card-gap) + 2px) / -2);
 }
 
 .kanban-column-load-more {

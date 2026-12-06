@@ -79,7 +79,7 @@ export type WorkspaceCollectionsProps = {
     noteId: string,
     targetStatus: KanbanStatus,
     placement: KanbanPlacement,
-  ) => void;
+  ) => Promise<void>;
   onTrashKanbanCard: (noteId: string) => void;
   onLoadMoreKanbanColumn: (status: KanbanStatus) => void;
   onToggleFavoriteKanbanCard: (target: NoteSummary) => void;
