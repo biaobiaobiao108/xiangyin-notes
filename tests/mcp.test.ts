@@ -13,7 +13,6 @@ import { createNote } from "../server/routes/notes";
 import { indexOneSemanticNote, semanticConfig } from "../server/semantic-search";
 import { NOTE_BODY_MAX_BYTES } from "../server/core";
 import { REALTIME_CLIENT_ID_HEADER, RealtimeHub } from "../server/realtime";
-import { MCP_CONTRACTS } from "../server/mcp-contract";
 
 let database: SqliteDatabase;
 let assetRoot: string;
@@ -1195,106 +1194,6 @@ describe("remote MCP endpoint", () => {
       (await callTool("update_note", { noteId: note.id, title: "仅修改标题" })).body!,
     ).note;
     expect(renamed.version).toBe(based.version + 1);
-  });
-
-  test("MCP contracts match registered tools and version enforcement", async () => {
-    const listed = await callMcp(modernMcpRequest("tools/list", 90));
-    const registered = new Set(
-      resultOf(listed.body!).tools.map((tool: { name: string }) => tool.name),
-    );
-    for (const contract of MCP_CONTRACTS) expect(registered.has(contract.tool)).toBe(true);
-
-    const saveContract = MCP_CONTRACTS.find(({ tool }) => tool === "save_note")!;
-    expect(saveContract.fields[0]?.requiredWhen).toBe("mode=upsert 且目标笔记已存在");
-    const saveArgs = {
-      title: "契约校验",
-      notebook: { notebookName: "契约校验", createIfMissing: true },
-      mode: "upsert",
-    };
-    const created = toolData(
-      (
-        await callTool(
-          "save_note",
-          { ...saveArgs, contentMarkdown: "# 契约校验\n\n## 小节\n\n初稿" },
-          91,
-        )
-      ).body!,
-    );
-    expect(created.created).toBe(true);
-    const missingSaveVersion = toolData(
-      (await callTool("save_note", { ...saveArgs, contentMarkdown: "不应覆盖" }, 92)).body!,
-    );
-    expect(missingSaveVersion.error.code).toBe("VERSION_REQUIRED");
-    const updatedBySave = toolData(
-      (
-        await callTool(
-          "save_note",
-          {
-            ...saveArgs,
-            contentMarkdown: "# 契约校验\n\n## 小节\n\n第二版",
-            expectedVersion: created.note.version,
-          },
-          93,
-        )
-      ).body!,
-    );
-    expect(updatedBySave.created).toBe(false);
-
-    const fullUpdate = toolData(
-      (await callTool("update_note", { noteId: created.note.id, contentMarkdown: "缺少版本" }, 94))
-        .body!,
-    );
-    expect(fullUpdate.error.code).toBe("VERSION_REQUIRED");
-    const titleOnly = toolData(
-      (await callTool("update_note", { noteId: created.note.id, title: "只改标题" }, 95)).body!,
-    );
-    expect(titleOnly.note.title).toBe("只改标题");
-
-    for (const contract of MCP_CONTRACTS.filter(({ tool }) =>
-      ["manage_notes", "replace_in_note", "replace_note_section"].includes(tool),
-    )) {
-      expect(contract.fields[0]?.requiredWhen).toBe("可选");
-    }
-    const managed = toolData(
-      (
-        await callTool(
-          "manage_notes",
-          { notes: [{ noteId: created.note.id }], isFavorite: true },
-          96,
-        )
-      ).body!,
-    );
-    expect(managed).toMatchObject({ updatedCount: 1, partial: false });
-    const bodyThroughManage = await callTool(
-      "manage_notes",
-      { notes: [{ noteId: created.note.id }], contentMarkdown: "不应更新" },
-      99,
-    );
-    expect(resultOf(bodyThroughManage.body!).isError).toBe(true);
-    const replaced = toolData(
-      (
-        await callTool(
-          "replace_in_note",
-          { noteId: created.note.id, oldText: "第二版", newText: "替换后" },
-          97,
-        )
-      ).body!,
-    );
-    expect(replaced.note.version).toBeGreaterThan(titleOnly.note.version);
-    const section = toolData(
-      (
-        await callTool(
-          "replace_note_section",
-          {
-            noteId: created.note.id,
-            heading: "小节",
-            contentMarkdown: "## 小节\n\n新正文",
-          },
-          98,
-        )
-      ).body!,
-    );
-    expect(section.note.version).toBe(replaced.note.version + 1);
   });
 
   test("rejects obsolete version names on local writes and manage_notes items", async () => {

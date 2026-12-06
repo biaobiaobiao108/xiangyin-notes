@@ -43,19 +43,6 @@ export type SemanticEvidence = {
 
 export type SemanticCitation = { snippet: string; evidence: SemanticEvidence };
 
-export type SemanticAnswer = {
-  source: "mcp-contract";
-  tool: string;
-  title: string;
-  text: string;
-  fields: Array<{
-    name: string;
-    type: string;
-    requiredWhen?: string;
-    description?: string;
-  }>;
-};
-
 export type SemanticNavigation =
   | { kind: "evidence"; evidence: SemanticEvidence; token: number; citations?: SemanticCitation[] }
   | { kind: "legacy"; snippet: string; position?: number; version: number; token: number };
@@ -86,8 +73,6 @@ export type Note = NoteSummary & {
 };
 
 export type SemanticSearchResponse = {
-  semanticAnswer?: SemanticAnswer;
-  semanticAnswers?: SemanticAnswer[];
   reranked?: boolean;
   rerankStatus?: "success" | "disabled" | "invalid" | "timeout" | "http_error";
   lexicalStatus?: "success" | "error";
