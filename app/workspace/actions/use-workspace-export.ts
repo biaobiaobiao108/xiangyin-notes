@@ -12,6 +12,14 @@ type WorkspaceExportOptions = {
   notifyError: (message: string) => void;
 };
 
+function libraryExportErrorCode(frame: HTMLIFrameElement) {
+  try {
+    return frame.contentDocument?.documentElement.dataset.exportError;
+  } catch {
+    return undefined;
+  }
+}
+
 export function useWorkspaceExport({
   selectedRef,
   isNoteLoading,
@@ -77,11 +85,29 @@ export function useWorkspaceExport({
         return;
       }
       if (!response.ok) throw new Error(`Export check failed: ${response.status}`);
-      const a = document.createElement("a");
-      a.href = exportUrl;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
+      const downloadUrl = new URL(exportUrl, window.location.origin);
+      downloadUrl.searchParams.set("browser", "1");
+      const frame = document.createElement("iframe");
+      frame.setAttribute("aria-hidden", "true");
+      frame.tabIndex = -1;
+      frame.style.position = "fixed";
+      frame.style.left = "-10000px";
+      frame.style.top = "-10000px";
+      frame.style.width = "1px";
+      frame.style.height = "1px";
+      frame.style.border = "0";
+      frame.onload = () => {
+        const code = libraryExportErrorCode(frame);
+        if (!code) return;
+        if (code === "EXPORT_IN_PROGRESS") notifyWarning("已有整库导出正在进行，请稍后重试");
+        else if (code === "EXPORT_TOO_LARGE")
+          notifyError("整库内容超过 ZIP 导出大小限制，请使用数据库备份");
+        else notifyError("整库导出失败，请检查网络、附件和服务端日志后重试");
+        frame.remove();
+      };
+      document.body.appendChild(frame);
+      frame.src = downloadUrl.toString();
+      window.setTimeout(() => frame.remove(), 60_000);
     } catch {
       notifyError("整库导出失败，请检查网络、附件和服务端日志后重试");
     } finally {

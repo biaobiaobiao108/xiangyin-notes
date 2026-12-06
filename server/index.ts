@@ -79,6 +79,19 @@ function withSecurityHeaders(
 ) {
   const headers = new Headers(response.headers);
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) headers.set(name, value);
+  const browserLibraryExport =
+    requestUrl?.pathname === "/api/export/library" &&
+    requestUrl.searchParams.get("browser") === "1";
+  const contentSecurityPolicy = SECURITY_HEADERS["Content-Security-Policy"];
+  if (browserLibraryExport && contentSecurityPolicy) {
+    // The hidden iframe needs to receive either the ZIP download or the small
+    // same-origin error page; all other responses keep frame-ancestors 'none'.
+    headers.set(
+      "Content-Security-Policy",
+      contentSecurityPolicy.replace("frame-ancestors 'none'", "frame-ancestors 'self'"),
+    );
+    headers.set("X-Frame-Options", "SAMEORIGIN");
+  }
   if (request && isMcpPath((requestUrl ?? new URL(request.url)).pathname)) {
     headers.set("Cache-Control", "no-store");
     headers.set("Referrer-Policy", "no-referrer");

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { mkdir, readdir, rm, utimes } from "node:fs/promises";
+import { mkdir, readdir, rm, truncate, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -21,6 +21,7 @@ import {
 } from "../server/routes/assets";
 import { IMPORT_RATE_LIMIT_MAX_REQUESTS } from "../server/routes/import";
 import { loginClientKey, recordFailedLogin } from "../server/routes/auth";
+import { createNote } from "../server/routes/notes";
 import { SEMANTIC_SEARCH_RATE_LIMIT_MAX_REQUESTS } from "../server/semantic-rate-limit";
 
 let database: SqliteDatabase;
@@ -165,7 +166,7 @@ describe("Bun Server API", () => {
     expect(check.response.status).toBe(200);
     expect(check.response.headers.get("X-Xiangyin-Export-Estimate")).toMatch(/^\d+$/);
     const download = await handleRequest(
-      new Request("http://xiangying.test/api/export/library", {
+      new Request("http://xiangying.test/api/export/library?browser=1", {
         headers: { Cookie: login.cookie! },
       }),
       { database, environment, assetRoot, clientAddress },
@@ -173,7 +174,51 @@ describe("Bun Server API", () => {
     expect(download.status).toBe(200);
     expect(download.headers.get("Content-Type")).toBe("application/zip");
     expect(download.headers.get("Content-Disposition")).toMatch(/^attachment; filename=/);
+    expect(download.headers.get("X-Frame-Options")).toBe("SAMEORIGIN");
+    expect(download.headers.get("Content-Security-Policy")).toContain("frame-ancestors 'self'");
     expect((await download.arrayBuffer()).byteLength).toBeGreaterThan(0);
+  });
+
+  test("returns a frameable browser error when the final library export check fails", async () => {
+    const login = await request("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ username: "owner", password: environment.XIANGYING_PASSWORD }),
+    });
+    const user = database
+      .query<{ id: string }, [string]>("SELECT id FROM users WHERE username = ?")
+      .get("owner")!;
+    const inbox = database
+      .query<{ id: string }, [string]>(
+        "SELECT id FROM notebooks WHERE user_id = ? AND is_system = 1",
+      )
+      .get(user.id)!;
+    const noteId = createNote(database, user.id, inbox.id, "导出", "");
+    const assetId = crypto.randomUUID();
+    const storagePath = `${user.id}/${assetId}.png`;
+    await mkdir(join(assetRoot, user.id), { recursive: true });
+    const assetPath = join(assetRoot, storagePath);
+    await Bun.write(assetPath, "x");
+    await truncate(assetPath, 0xffffffff);
+    database
+      .query(
+        "INSERT INTO image_assets (id,user_id,note_id,storage_path,original_name,mime_type,byte_size,width,height,created_at) VALUES (?,?,?,?,?,'image/png',1,1,1,1)",
+      )
+      .run(assetId, user.id, noteId, storagePath, "x.png");
+    database
+      .query("UPDATE notes SET content_markdown = ? WHERE id = ?")
+      .run(`![x](/api/assets/${assetId})`, noteId);
+
+    const response = await handleRequest(
+      new Request("http://xiangying.test/api/export/library?browser=1", {
+        headers: { Cookie: login.cookie! },
+      }),
+      { database, environment, assetRoot, clientAddress },
+    );
+    expect(response.status).toBe(413);
+    expect(response.headers.get("Content-Type")).toContain("text/html");
+    expect(response.headers.get("X-Frame-Options")).toBe("SAMEORIGIN");
+    expect(response.headers.get("Content-Security-Policy")).toContain("frame-ancestors 'self'");
+    expect(await response.text()).toContain('data-export-error="EXPORT_TOO_LARGE"');
   });
   test("lists open and completed Markdown tasks with note and notebook context", async () => {
     const login = await request("/api/auth/login", {

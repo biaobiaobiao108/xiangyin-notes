@@ -206,6 +206,65 @@ test("exports only saved references and reports both missing attachment files an
     const oversized = (await exportLibrary())!;
     expect(oversized.status).toBe(413);
     expect(await oversized.json()).toMatchObject({ error: { code: "EXPORT_TOO_LARGE" } });
+
+    const browserUrl = new URL("http://localhost/api/export/library?browser=1");
+    const browserResponse = (await handleExportRoute(
+      {
+        request: new Request(browserUrl, { method: "GET" }),
+        url: browserUrl,
+        method: "GET",
+        segments: ["export", "library"],
+        options: { database, assetRoot: root },
+      },
+      user,
+    ))!;
+    expect(browserResponse.status).toBe(413);
+    expect(browserResponse.headers.get("Content-Type")).toContain("text/html");
+    expect(await browserResponse.text()).toContain('data-export-error="EXPORT_TOO_LARGE"');
+  } finally {
+    database.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("HEAD ignores grouped memos and unreferenced attachments", async () => {
+  const root = await mkdtemp(join(tmpdir(), "xiangyin-export-head-"));
+  const database = await openDatabase(join(root, "library.sqlite"));
+  try {
+    const user = await ensureEnvironmentUser(database, {
+      username: "owner",
+      password: "test-password",
+    });
+    database.transaction(() => {
+      database
+        .query(
+          `WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < 65535)
+           INSERT INTO image_assets (id,user_id,note_id,storage_path,original_name,mime_type,byte_size,width,height,created_at)
+           SELECT 'bulk-asset-' || n, ?, NULL, 'bulk/' || n || '.png', 'bulk.png', 'image/png', 1, 1, 1, 1 FROM seq`,
+        )
+        .run(user.id);
+      database
+        .query(
+          `WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < 65535)
+           INSERT INTO memos (id,user_id,content_markdown,search_text,version,created_at,updated_at)
+           SELECT 'bulk-memo-' || n, ?, 'x', 'x', 1, 1, 1 FROM seq`,
+        )
+        .run(user.id);
+    })();
+
+    const url = new URL("http://localhost/api/export/library");
+    const response = await handleExportRoute(
+      {
+        request: new Request(url, { method: "HEAD" }),
+        url,
+        method: "HEAD",
+        segments: ["export", "library"],
+        options: { database, assetRoot: root },
+      },
+      user,
+    );
+    expect(response?.status).toBe(200);
+    expect(response?.headers.get("X-Xiangyin-Export-Estimate")).toMatch(/^\d+$/);
   } finally {
     database.close();
     await rm(root, { recursive: true, force: true });

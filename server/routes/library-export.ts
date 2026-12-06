@@ -16,6 +16,8 @@ import { assetFilePath, assetRootFromEnv, retainExportAssets } from "./assets";
 
 export const LIBRARY_EXPORT_MAX_ACTIVE_PER_USER = 2;
 const activeLibraryExports = new Map<string, number>();
+const ZIP32_MAX_ENTRIES = 0xffff;
+const ZIP32_MAX_BYTES = 0xffffffff;
 
 type LibraryNote = {
   id: string;
@@ -158,10 +160,12 @@ function checkLibraryExport(ctx: RouteContext, user: UserRow): Response {
     });
   const estimate = estimateLibraryExport(ctx.options.database, user.id);
   if (!estimate) return jsonError(500, "EXPORT_ESTIMATE_FAILED", "无法检查整库导出大小");
-  const entries = estimate.notebooks + estimate.notes + estimate.memos + estimate.assets + 2;
+  // Memos are grouped by month and attachments are filtered by actual note references,
+  // so only notebooks, notes and the two fixed files form a reliable lower bound.
+  const minimumEntries = estimate.notebooks + estimate.notes + 2;
   const estimatedBytes =
-    estimate.noteBytes + estimate.memoBytes + estimate.assetBytes + entries * 256;
-  if (entries >= 0xffff || estimatedBytes >= 0xffffffff)
+    estimate.noteBytes + estimate.memoBytes + estimate.assetBytes + minimumEntries * 256;
+  if (minimumEntries >= ZIP32_MAX_ENTRIES)
     return jsonError(413, "EXPORT_TOO_LARGE", "整库内容超过 ZIP 导出大小限制，请使用数据库备份");
   return new Response(null, {
     headers: {
@@ -169,6 +173,23 @@ function checkLibraryExport(ctx: RouteContext, user: UserRow): Response {
       "X-Xiangyin-Export-Estimate": String(estimatedBytes),
     },
   });
+}
+
+function browserExportError(
+  ctx: RouteContext,
+  status: number,
+  code: string,
+  message: string,
+  headers: HeadersInit = {},
+) {
+  if (ctx.url.searchParams.get("browser") !== "1") return jsonError(status, code, message, headers);
+  const responseHeaders = new Headers(headers);
+  responseHeaders.set("Content-Type", "text/html; charset=utf-8");
+  responseHeaders.set("Cache-Control", "no-store");
+  return new Response(
+    `<!doctype html><html data-export-error="${code}" data-export-status="${status}"><meta charset="utf-8"><title>导出失败</title><body>导出失败</body></html>`,
+    { status, headers: responseHeaders },
+  );
 }
 
 export async function handleLibraryExport(ctx: RouteContext, user: UserRow): Promise<Response> {
@@ -186,7 +207,7 @@ export async function handleLibraryExport(ctx: RouteContext, user: UserRow): Pro
       hourCycle: "h23",
     });
   } catch {
-    return jsonError(400, "INVALID_TIME_ZONE", "导出时区无效");
+    return browserExportError(ctx, 400, "INVALID_TIME_ZONE", "导出时区无效");
   }
   if (ctx.method === "HEAD") return checkLibraryExport(ctx, user);
   const originalDatabase = ctx.options.database;
@@ -197,7 +218,7 @@ export async function handleLibraryExport(ctx: RouteContext, user: UserRow): Pro
   const activeExports = activeLibraryExports.get(user.id) ?? 0;
   if (activeExports >= LIBRARY_EXPORT_MAX_ACTIVE_PER_USER) {
     if (stageContent) database.close();
-    return jsonError(429, "EXPORT_IN_PROGRESS", "已有整库导出正在进行，请稍后重试", {
+    return browserExportError(ctx, 429, "EXPORT_IN_PROGRESS", "已有整库导出正在进行，请稍后重试", {
       "Cache-Control": "no-store",
       "Retry-After": "5",
     });
@@ -323,7 +344,12 @@ export async function handleLibraryExport(ctx: RouteContext, user: UserRow): Pro
     const folders = notebookFolders(snapshot.notebooks);
     const notes = snapshot.notes;
     if (notes.some((note) => !folders.has(note.notebook_id)))
-      return jsonError(500, "EXPORT_NOTEBOOK_MISSING", "笔记所属笔记本不可用，无法完成整库导出");
+      return browserExportError(
+        ctx,
+        500,
+        "EXPORT_NOTEBOOK_MISSING",
+        "笔记所属笔记本不可用，无法完成整库导出",
+      );
     const noteEntries = notes.map(({ content_markdown: _content, ...note }) => ({
       ...note,
       file: `${folders.get(note.notebook_id)}/${note.id} ${safeName(note.title)}.md`,
@@ -403,8 +429,13 @@ export async function handleLibraryExport(ctx: RouteContext, user: UserRow): Pro
         ],
         encoder,
       );
-    if (entriesCount >= 0xffff || exportSize >= 0xffffffff)
-      return jsonError(413, "EXPORT_TOO_LARGE", "整库内容超过 ZIP 导出大小限制，请使用数据库备份");
+    if (entriesCount >= ZIP32_MAX_ENTRIES || exportSize >= ZIP32_MAX_BYTES)
+      return browserExportError(
+        ctx,
+        413,
+        "EXPORT_TOO_LARGE",
+        "整库内容超过 ZIP 导出大小限制，请使用数据库备份",
+      );
     async function* entries(): AsyncGenerator<ZipStreamEntry> {
       yield textEntry("说明.txt", readme + missingAssetNotice);
       yield textEntry("metadata.json", metadata);
