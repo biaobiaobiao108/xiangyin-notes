@@ -23,7 +23,6 @@ import {
   requireUser,
 } from "./routes/auth";
 import { handleExportRoute } from "./routes/export";
-import { closePendingLibraryExports } from "./routes/library-export";
 import { handleImportRoute } from "./routes/import";
 import { handleMcpRequest, MCP_PATH, MCP_POST_IDLE_TIMEOUT_SECONDS } from "./mcp-transport";
 import { handleNotebooksRoute } from "./routes/notebooks";
@@ -596,11 +595,6 @@ if (import.meta.main) {
       } finally {
         if (forceShutdownTimer) clearTimeout(forceShutdownTimer);
         await indexingStopped;
-        try {
-          closePendingLibraryExports();
-        } catch (error) {
-          console.warn("[export] failed to close pending exports during shutdown", error);
-        }
         try {
           await waitForOrphanAssetCleanup(database);
         } catch (error) {

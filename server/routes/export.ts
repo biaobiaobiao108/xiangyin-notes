@@ -33,8 +33,10 @@ export function handleExportRoute(
   user: UserRow,
 ): Response | null | Promise<Response> {
   const { url, method, segments, options } = ctx;
-  if (url.pathname === "/api/export/library" && (method === "GET" || method === "HEAD"))
-    return handleLibraryExport(ctx, user);
+  if (url.pathname === "/api/export/library") {
+    if (method === "GET") return handleLibraryExport(ctx, user);
+    return jsonError(405, "METHOD_NOT_ALLOWED", "整库导出只支持 GET", { Allow: "GET" });
+  }
   if (
     method !== "GET" ||
     url.pathname.endsWith("/") ||

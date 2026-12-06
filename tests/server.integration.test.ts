@@ -162,7 +162,8 @@ describe("Bun Server API", () => {
       body: JSON.stringify({ username: "owner", password: environment.XIANGYING_PASSWORD }),
     });
     const check = await request("/api/export/library", { method: "HEAD" }, login.cookie);
-    expect(check.response.status).toBe(200);
+    expect(check.response.status).toBe(405);
+    expect(check.response.headers.get("Allow")).toBe("GET");
     const download = await handleRequest(
       new Request("http://xiangying.test/api/export/library", {
         headers: { Cookie: login.cookie! },
@@ -171,6 +172,7 @@ describe("Bun Server API", () => {
     );
     expect(download.status).toBe(200);
     expect(download.headers.get("Content-Type")).toBe("application/zip");
+    expect(download.headers.get("Content-Disposition")).toMatch(/^attachment; filename=/);
     expect((await download.arrayBuffer()).byteLength).toBeGreaterThan(0);
   });
   test("lists open and completed Markdown tasks with note and notebook context", async () => {
