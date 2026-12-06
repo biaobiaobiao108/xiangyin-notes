@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdir, readdir, rm, truncate, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { brotliCompressSync, brotliDecompressSync, gunzipSync } from "node:zlib";
 import {
   applyMigrations,
   CURRENT_SCHEMA_VERSION,
@@ -2914,6 +2915,36 @@ describe("Bun Server API", () => {
       expect(response.headers.get("Content-Encoding")).toBe(gzip ? "gzip" : null);
       const body = new Uint8Array(await response.arrayBuffer());
       expect(new TextDecoder().decode(gzip ? Bun.gunzipSync(body) : body)).toBe(content);
+    }
+  });
+
+  test("prefers brotli when quality is equal and honors explicit preferences", async () => {
+    const clientRoot = join(assetRoot, "client");
+    const content = "<!doctype html><p>brotli compression test</p>";
+    const bytes = new TextEncoder().encode(content);
+    await Bun.write(join(clientRoot, "index.html"), content);
+    await Bun.write(join(clientRoot, "index.html.gz"), Bun.gzipSync(bytes));
+    await Bun.write(join(clientRoot, "index.html.br"), brotliCompressSync(bytes));
+    for (const [acceptEncoding, encoding] of [
+      ["gzip, br", "br"],
+      ["br;q=0.4, gzip;q=0.8", "gzip"],
+      ["br;q=0.8, gzip;q=0.8", "br"],
+      ["br;q=0, gzip;q=1", "gzip"],
+      ["*;q=0.5", "br"],
+      ["br;q=0, *;q=1", "gzip"],
+    ] as const) {
+      const response = await handleRequest(
+        new Request("http://xiangying.test/index.html", {
+          headers: { "Accept-Encoding": acceptEncoding },
+        }),
+        { database, clientRoot },
+      );
+      expect(response.status).toBe(200);
+      expect(response.headers.get("Content-Encoding")).toBe(encoding);
+      const body = new Uint8Array(await response.arrayBuffer());
+      expect(
+        new TextDecoder().decode(encoding === "br" ? brotliDecompressSync(body) : gunzipSync(body)),
+      ).toBe(content);
     }
   });
 

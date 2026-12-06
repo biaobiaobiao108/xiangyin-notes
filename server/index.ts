@@ -164,27 +164,42 @@ function invalidCookieMutationOrigin(
   return origin !== requestUrl.origin && origin !== publicOrigin;
 }
 
-function acceptsGzipEncoding(header: string | null) {
+type StaticContentEncoding = "br" | "gzip";
+
+function preferredContentEncoding(
+  header: string | null,
+  available: readonly StaticContentEncoding[],
+): StaticContentEncoding | null {
   const encodings = (header ?? "").split(",").map((entry) => {
     const [name, ...parameters] = entry.trim().toLowerCase().split(";");
     const qualityParameter = parameters.find((parameter) => /^\s*q\s*=/u.test(parameter));
-    const quality = qualityParameter ? Number(qualityParameter.split("=")[1]?.trim()) : 1;
+    const parsedQuality = qualityParameter ? Number(qualityParameter.split("=")[1]?.trim()) : 1;
+    const quality =
+      Number.isFinite(parsedQuality) && parsedQuality >= 0 && parsedQuality <= 1
+        ? parsedQuality
+        : 0;
     return { name: name.trim(), quality };
   });
-  const encoding =
-    encodings.find((entry) => entry.name === "gzip") ??
-    encodings.find((entry) => entry.name === "*");
-  return encoding !== undefined && encoding.quality > 0 && encoding.quality <= 1;
+  const wildcard = encodings.find((entry) => entry.name === "*");
+  let selected: { encoding: StaticContentEncoding; quality: number } | null = null;
+  for (const encoding of available) {
+    const quality =
+      encodings.find((entry) => entry.name === encoding)?.quality ?? wildcard?.quality ?? 0;
+    if (quality > 0 && (!selected || quality > selected.quality)) selected = { encoding, quality };
+  }
+  return selected?.encoding ?? null;
 }
 
 type CachedStaticEntry = {
   rawPath: string;
   gzPath: string | null;
+  brPath: string | null;
   contentType: string;
   compressible: boolean;
   cacheControl: string;
   rawMeta: { size: number; lastModified: number; etag: string } | null;
   gzMeta: { size: number; lastModified: number; etag: string } | null;
+  brMeta: { size: number; lastModified: number; etag: string } | null;
 };
 
 const STATIC_CACHE_LIMIT = 512;
@@ -259,12 +274,21 @@ async function resolveStaticEntry(
   const compressible = /\.(?:css|html|js|json|webmanifest)$/u.test(ext);
   let gzPath: string | null = null;
   let gzMeta: CachedStaticEntry["gzMeta"] = null;
+  let brPath: string | null = null;
+  let brMeta: CachedStaticEntry["brMeta"] = null;
   if (compressible && rawPath === requestedPath) {
     const candidateGz = `${requestedPath}.gz`;
+    const candidateBr = `${requestedPath}.br`;
     const gzFile = Bun.file(candidateGz);
-    if (await gzFile.exists()) {
+    const brFile = Bun.file(candidateBr);
+    const [gzExists, brExists] = await Promise.all([gzFile.exists(), brFile.exists()]);
+    if (gzExists) {
       gzPath = candidateGz;
       gzMeta = buildStaticMeta(gzFile);
+    }
+    if (brExists) {
+      brPath = candidateBr;
+      brMeta = buildStaticMeta(brFile);
     }
   }
 
@@ -277,6 +301,7 @@ async function resolveStaticEntry(
   const entry: CachedStaticEntry = {
     rawPath,
     gzPath,
+    brPath,
     contentType: MIME_TYPES[ext] ?? rawFile.type ?? "application/octet-stream",
     compressible,
     cacheControl:
@@ -285,6 +310,7 @@ async function resolveStaticEntry(
         : "no-cache",
     rawMeta: buildStaticMeta(rawFile),
     gzMeta,
+    brMeta,
   };
 
   if (isProd) writeStaticCache(cacheKey, entry);
@@ -336,15 +362,30 @@ async function serveStatic(
   );
   if (!entry) return new Response("Not Found", { status: 404 });
 
-  const useGzip =
-    Boolean(entry.gzPath) && acceptsGzipEncoding(request.headers.get("Accept-Encoding"));
-  const filePath = useGzip && entry.gzPath ? entry.gzPath : entry.rawPath;
-  const meta = useGzip && entry.gzMeta ? entry.gzMeta : entry.rawMeta;
+  const availableEncodings: StaticContentEncoding[] = [];
+  if (entry.brPath) availableEncodings.push("br");
+  if (entry.gzPath) availableEncodings.push("gzip");
+  const contentEncoding = preferredContentEncoding(
+    request.headers.get("Accept-Encoding"),
+    availableEncodings,
+  );
+  const filePath =
+    contentEncoding === "br" && entry.brPath
+      ? entry.brPath
+      : contentEncoding === "gzip" && entry.gzPath
+        ? entry.gzPath
+        : entry.rawPath;
+  const meta =
+    contentEncoding === "br" && entry.brMeta
+      ? entry.brMeta
+      : contentEncoding === "gzip" && entry.gzMeta
+        ? entry.gzMeta
+        : entry.rawMeta;
 
   const headers = new Headers();
   headers.set("Content-Type", entry.contentType);
   if (entry.compressible) headers.set("Vary", "Accept-Encoding");
-  if (useGzip) headers.set("Content-Encoding", "gzip");
+  if (contentEncoding) headers.set("Content-Encoding", contentEncoding);
   headers.set("Cache-Control", entry.cacheControl);
 
   const lastModified = meta?.lastModified ?? 0;

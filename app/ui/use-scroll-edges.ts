@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState, type RefObject } from "react";
+import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 export interface ScrollEdges {
   before: boolean;
@@ -24,9 +24,11 @@ export function useScrollEdges(
   dependencyKey: string | number = "",
 ): ScrollEdges {
   const [scrollEdges, setScrollEdges] = useState<ScrollEdges>({ before: false, after: false });
+  const scheduleUpdateRef = useRef<(() => void) | null>(null);
   const scrollRoot = target && "current" in target ? target.current : target;
 
   useLayoutEffect(() => {
+    scheduleUpdateRef.current = null;
     if (!scrollRoot) return;
 
     let animationFrame = 0;
@@ -55,6 +57,7 @@ export function useScrollEdges(
     };
 
     updateScrollEdges();
+    scheduleUpdateRef.current = scheduleScrollEdgeUpdate;
     scrollRoot.addEventListener("scroll", scheduleScrollEdgeUpdate, { passive: true });
     const resizeObserver =
       typeof ResizeObserver === "undefined" ? null : new ResizeObserver(scheduleScrollEdgeUpdate);
@@ -97,13 +100,18 @@ export function useScrollEdges(
     window.addEventListener("resize", scheduleScrollEdgeUpdate, { passive: true });
 
     return () => {
+      scheduleUpdateRef.current = null;
       scrollRoot.removeEventListener("scroll", scheduleScrollEdgeUpdate);
       resizeObserver?.disconnect();
       mutationObserver?.disconnect();
       window.removeEventListener("resize", scheduleScrollEdgeUpdate);
       if (animationFrame) cancelAnimationFrame(animationFrame);
     };
-  }, [dependencyKey, scrollRoot]);
+  }, [scrollRoot]);
+
+  useLayoutEffect(() => {
+    scheduleUpdateRef.current?.();
+  }, [dependencyKey]);
 
   return scrollEdges;
 }

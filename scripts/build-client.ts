@@ -1,5 +1,6 @@
 import { rm } from "node:fs/promises";
 import { resolve } from "node:path";
+import { brotliCompressSync, constants as zlibConstants } from "node:zlib";
 
 await rm(resolve("./dist/client"), { recursive: true, force: true });
 
@@ -61,10 +62,19 @@ for await (const generatedFile of new Bun.Glob("manifest-*.webmanifest").scan({
 }
 
 for await (const file of new Bun.Glob("**/*").scan({ cwd: clientRoot, onlyFiles: true })) {
-  if (!/\.(?:css|html|js|json|webmanifest)$/u.test(file) || file.endsWith(".gz")) continue;
+  if (!/\.(?:css|html|js|json|webmanifest)$/u.test(file)) continue;
   const sourcePath = resolve(clientRoot, file);
-  const compressed = Bun.gzipSync(new Uint8Array(await Bun.file(sourcePath).arrayBuffer()));
-  await Bun.write(`${sourcePath}.gz`, compressed);
+  const source = new Uint8Array(await Bun.file(sourcePath).arrayBuffer());
+  await Bun.write(`${sourcePath}.gz`, Bun.gzipSync(source));
+  await Bun.write(
+    `${sourcePath}.br`,
+    brotliCompressSync(source, {
+      params: {
+        [zlibConstants.BROTLI_PARAM_MODE]: zlibConstants.BROTLI_MODE_TEXT,
+        [zlibConstants.BROTLI_PARAM_QUALITY]: 11,
+      },
+    }),
+  );
 }
 
 export {};

@@ -244,9 +244,22 @@ export async function handleNoteBacklinksRoute(
         version: number;
         updated_at: number;
       }>;
-      const candidateContentStatement = database.query(
-        "SELECT content_markdown FROM notes WHERE id = ? AND user_id = ?",
-      );
+      const contentCandidateIds: string[] = [];
+      let plannedChars = 0;
+      for (const candidate of candidateRows.slice(0, BACKLINK_CANDIDATE_LIMIT)) {
+        if (candidate.content_char_count > BACKLINK_SCAN_CHAR_LIMIT - plannedChars) break;
+        contentCandidateIds.push(candidate.id);
+        plannedChars += candidate.content_char_count;
+      }
+      const candidateContent = new Map<string, string>();
+      if (contentCandidateIds.length) {
+        const rows = database
+          .query(
+            `SELECT id, content_markdown FROM notes WHERE user_id = ? AND id IN (${contentCandidateIds.map(() => "?").join(", ")})`,
+          )
+          .all(user.id, ...contentCandidateIds) as Array<{ id: string; content_markdown: string }>;
+        for (const row of rows) candidateContent.set(row.id, row.content_markdown);
+      }
       let candidateCount = 0;
       let candidateHasMore = false;
       let stoppedWithinCandidate = false;
@@ -265,11 +278,9 @@ export async function handleNoteBacklinksRoute(
           candidateHasMore = true;
           break;
         }
-        const source = candidateContentStatement.get(candidate.id, user.id) as {
-          content_markdown: string;
-        } | null;
-        if (!source) continue;
-        scannedChars += source.content_markdown.length;
+        const sourceMarkdown = candidateContent.get(candidate.id);
+        if (sourceMarkdown === undefined) continue;
+        scannedChars += sourceMarkdown.length;
         if (scannedChars > BACKLINK_SCAN_CHAR_LIMIT) {
           truncated = true;
           unlinkedMentionsComplete = false;
@@ -277,7 +288,7 @@ export async function handleNoteBacklinksRoute(
           candidateHasMore = true;
           break;
         }
-        const mentions = findUnlinkedMentionsInMarkdown(source.content_markdown, note.title);
+        const mentions = findUnlinkedMentionsInMarkdown(sourceMarkdown, note.title);
         for (
           let mentionIndex = candidateCount === 1 ? mentionOffset : 0;
           mentionIndex < mentions.length;
