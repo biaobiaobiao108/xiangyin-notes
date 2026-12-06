@@ -25,7 +25,11 @@ import {
   selectSemanticEvidence,
   selectHeadingEvidence,
 } from "./semantic-evidence";
-import { selectContrastEvidence, selectRareTermEvidence } from "./semantic-evidence-policy";
+import {
+  evidenceConflicts,
+  selectContrastEvidence,
+  selectRareTermEvidence,
+} from "./semantic-evidence-policy";
 import { fusePassages, passageTerms, removeQueryEcho, rerankPassages } from "./semantic-hybrid";
 import {
   cachedQueryVector,
@@ -1937,6 +1941,7 @@ async function structuredSearchResults(
       relevance?: number;
       fusion?: number;
       score?: number;
+      expanded?: boolean;
     };
     const extract = (passage: EvidencePassage) =>
       selectSemanticEvidence(
@@ -2000,55 +2005,87 @@ async function structuredSearchResults(
           supplemented++;
         }
       }
-      const policyItems = [...evidencePassages.values()].map((passage) => ({
-        passage,
-        evidence: extract(passage),
-      }));
-      const accepted = policyItems
-        .filter(({ evidence }) => {
-          const snippet = evidence.semanticSnippet;
-          if (fieldQuery)
-            return snippet !== undefined && fieldCitationMatches(query, snippet, evidence.kind);
-          if (citationOperationQuery)
-            return snippet !== undefined && operationCitationMatches(query, snippet, evidence.kind);
-          return false;
-        })
-        .sort((left, right) => {
-          const leftScore = left.passage.relevance ?? left.passage.score ?? 0;
-          const rightScore = right.passage.relevance ?? right.passage.score ?? 0;
-          return rightScore - leftScore || left.passage.ordinal - right.passage.ordinal;
-        })[0];
-      const contrast = accepted
-        ? undefined
-        : selectContrastEvidence(
-            policyItems.map(({ passage, evidence }) => ({
-              heading: passage.heading,
-              kind: evidence.kind,
-              score: passage.relevance ?? passage.fusion ?? passage.score ?? 0,
-              snippet: evidence.semanticSnippet,
-              direct: evidence.direct,
-              ordinal: passage.ordinal,
-            })),
-            query,
-          );
-      const rare =
-        accepted || contrast
-          ? undefined
-          : selectRareTermEvidence(
-              policyItems.map(({ passage, evidence }) => ({
-                heading: passage.heading,
-                kind: evidence.kind,
-                ordinal: passage.ordinal,
-                score: passage.relevance ?? passage.fusion ?? passage.score ?? 0,
-                snippet: evidence.semanticSnippet,
-                direct: evidence.direct,
-              })),
-              query,
-            );
-      const selected =
-        accepted ??
-        policyItems.find(({ passage }) => passage.ordinal === contrast?.ordinal) ??
-        policyItems.find(({ passage }) => passage.ordinal === rare?.ordinal);
+      const choosePolicyEvidence = () => {
+        const policyItems = [...evidencePassages.values()].map((passage) => ({
+          passage,
+          evidence: extract(passage),
+        }));
+        const accepted = policyItems
+          .filter(({ evidence }) => {
+            const snippet = evidence.semanticSnippet;
+            if (fieldQuery)
+              return snippet !== undefined && fieldCitationMatches(query, snippet, evidence.kind);
+            if (citationOperationQuery)
+              return (
+                snippet !== undefined && operationCitationMatches(query, snippet, evidence.kind)
+              );
+            return false;
+          })
+          .sort((left, right) => {
+            const leftScore = left.passage.relevance ?? left.passage.score ?? 0;
+            const rightScore = right.passage.relevance ?? right.passage.score ?? 0;
+            return rightScore - leftScore || left.passage.ordinal - right.passage.ordinal;
+          })[0];
+        const policyEvidence = policyItems.map(({ passage, evidence }) => ({
+          heading: passage.heading,
+          kind: evidence.kind,
+          ordinal: passage.ordinal,
+          score: passage.relevance ?? passage.fusion ?? passage.score ?? 0,
+          snippet: evidence.semanticSnippet,
+          direct: evidence.direct,
+          expanded: passage.expanded,
+        }));
+        const contrast = accepted ? undefined : selectContrastEvidence(policyEvidence, query);
+        const rare =
+          accepted || contrast
+            ? undefined
+            : selectRareTermEvidence(
+                policyEvidence.filter(({ expanded }) => !expanded),
+                query,
+              );
+        return (
+          accepted ??
+          policyItems.find(({ passage }) => passage.ordinal === contrast?.ordinal) ??
+          policyItems.find(({ passage }) => passage.ordinal === rare?.ordinal)
+        );
+      };
+      let selected = choosePolicyEvidence();
+      if (!selected) {
+        const sectionTerms = [...queryTerms(query)].map((term) => term.toLowerCase());
+        const sectionCandidates: EvidencePassage[] = [];
+        let ordinal = 0;
+        let scanned = 0;
+        let scannedCharacters = 0;
+        for (const chunk of structuredSemanticChunks(row.title, source, config)) {
+          if (ordinal >= 400 || input.signal?.aborted) break;
+          const current = ordinal++;
+          if (scanned >= 400 || scannedCharacters >= 100_000) break;
+          if (evidencePassages.has(current)) continue;
+          const heading = chunk.heading.join(" ").normalize("NFKC").toLowerCase();
+          const headingHits = sectionTerms.filter((term) => heading.includes(term)).length;
+          if (!headingHits) continue;
+          const body = ("body" in chunk ? chunk.body : chunk.text).normalize("NFKC").toLowerCase();
+          const bodyHits = sectionTerms.filter((term) => body.includes(term)).length;
+          scanned++;
+          scannedCharacters += chunk.text.length;
+          sectionCandidates.push({
+            ordinal: current,
+            text: chunk.text,
+            start_offset: chunk.start,
+            end_offset: chunk.end,
+            heading: JSON.stringify(chunk.heading),
+            score: headingHits * 10 + bodyHits,
+          });
+        }
+        sectionCandidates.sort(
+          (left, right) => (right.score ?? 0) - (left.score ?? 0) || left.ordinal - right.ordinal,
+        );
+        for (const candidate of sectionCandidates.slice(0, 4)) {
+          if (evidencePassages.size >= SEMANTIC_EVIDENCE_CANDIDATES + 6) break;
+          evidencePassages.set(candidate.ordinal, { ...candidate, score: 0, expanded: true });
+        }
+        if (sectionCandidates.length) selected = choosePolicyEvidence();
+      }
       if (selected) {
         chosenPassage = selected.passage;
         chosenEvidence = selected.evidence;
@@ -2257,6 +2294,23 @@ async function structuredSearchResults(
         )
           continue;
         const additional = extract(passage);
+        const conflicts =
+          !windowQuery &&
+          evidenceConflicts(
+            {
+              heading: chosenPassage.heading,
+              ordinal: chosenPassage.ordinal,
+              score: 0,
+              snippet: semanticSnippet,
+            },
+            {
+              heading: passage.heading,
+              ordinal: passage.ordinal,
+              score: 0,
+              snippet: additional.semanticSnippet,
+            },
+            query,
+          );
         const relatedAllowed =
           windowQuery ||
           (fieldQuery
@@ -2266,6 +2320,7 @@ async function structuredSearchResults(
               (additional.semanticSnippet !== undefined &&
                 operationCitationMatches(query, additional.semanticSnippet, additional.kind)));
         if (
+          !conflicts &&
           relatedAllowed &&
           (!windowQuery || !chosenDirect || additional.direct) &&
           additional.semanticSnippet &&

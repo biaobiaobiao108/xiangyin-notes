@@ -1761,7 +1761,6 @@ test("structured evidence policy resolves a contradictory table pair", async () 
     expect(positive.notes?.[0]?.semanticEvidence?.anchor).toMatchObject({
       quote: "退出并同步工作目录 q",
     });
-
     const paraphrase = await semanticSearch(database, env, "u", {
       query: "终端文件管理器关闭以后，命令行还是原来的目录，怎么让它跟过去？",
     });
@@ -1769,6 +1768,16 @@ test("structured evidence policy resolves a contradictory table pair", async () 
     expect(paraphrase.notes?.[0]?.semanticEvidence?.anchor).toMatchObject({
       quote: "退出并同步工作目录 q",
     });
+
+    const natural = await semanticSearch(database, env, "u", {
+      query: "逛完文件夹退出以后，我想接着在刚才那个位置敲命令",
+    });
+    expect(natural.notes?.[0]?.semanticSnippet).toBe("退出并同步工作目录 q");
+
+    const shellParaphrase = await semanticSearch(database, env, "u", {
+      query: "退出 Yazi 后 shell 还留在刚才浏览的目录",
+    });
+    expect(shellParaphrase.notes?.[0]?.semanticSnippet).toBe("退出并同步工作目录 q");
 
     const negative = await semanticSearch(database, env, "u", {
       query: "退出时不要改变终端目录",

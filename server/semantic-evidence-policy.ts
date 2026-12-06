@@ -50,6 +50,36 @@ function queryPolarity(query: string, prefix: string, evidence: string[]) {
   return NEGATIVE.test(index >= 0 ? selected.slice(index) : selected) ? "negative" : "positive";
 }
 
+/** Compare a positive/negative pair using structure and query polarity. */
+function contrastChoice<T extends PolicyEvidence>(
+  left: T,
+  right: T,
+  query: string,
+  terms: ReadonlySet<string>,
+): T | undefined {
+  const leftText = comparable(left.snippet ?? "");
+  const rightText = comparable(right.snippet ?? "");
+  if (!leftText || !rightText) return;
+  const leftNegative = NEGATIVE.test(left.snippet ?? "");
+  const rightNegative = NEGATIVE.test(right.snippet ?? "");
+  if (leftNegative === rightNegative) return;
+  const prefix = sharedPrefix(leftText, rightText);
+  if (prefix.length < 2 || !/[\p{L}\p{N}]/u.test(prefix)) return;
+  const leftTerms = new Set([...terms].filter((term) => leftText.includes(term)));
+  const rightTerms = new Set([...terms].filter((term) => rightText.includes(term)));
+  const sharedTerms = [...leftTerms].filter((term) => rightTerms.has(term)).length;
+  const distinctTerms =
+    [...leftTerms].filter((term) => !rightTerms.has(term)).length +
+    [...rightTerms].filter((term) => !leftTerms.has(term)).length;
+  if (
+    sharedTerms === 0 ||
+    (distinctTerms === 0 && !query.normalize("NFKC").toLowerCase().includes(prefix))
+  )
+    return;
+  const polarity = queryPolarity(query, prefix, [leftText, rightText]);
+  return polarity === "negative" ? (leftNegative ? left : right) : leftNegative ? right : left;
+}
+
 /**
  * Select one side of an explicit positive/negative pair in the same section.
  * The rule uses structure and polarity rather than application-specific key tables.
@@ -62,33 +92,21 @@ export function selectContrastEvidence<T extends PolicyEvidence>(
   let best: { chosen: T; score: number } | undefined;
   for (let leftIndex = 0; leftIndex < items.length; leftIndex++) {
     const left = items[leftIndex]!;
-    const leftText = comparable(left.snippet ?? "");
-    if (!leftText) continue;
     for (let rightIndex = leftIndex + 1; rightIndex < items.length; rightIndex++) {
       const right = items[rightIndex]!;
       if (left.heading !== right.heading) continue;
-      const rightText = comparable(right.snippet ?? "");
-      if (!rightText) continue;
-      const leftNegative = NEGATIVE.test(left.snippet ?? "");
-      const rightNegative = NEGATIVE.test(right.snippet ?? "");
-      if (leftNegative === rightNegative) continue;
-      const prefix = sharedPrefix(leftText, rightText);
-      if (prefix.length < 2 || !/[\p{L}\p{N}]/u.test(prefix)) continue;
-      const leftTerms = new Set([...terms].filter((term) => leftText.includes(term)));
-      const rightTerms = new Set([...terms].filter((term) => rightText.includes(term)));
-      const sharedTerms = [...leftTerms].filter((term) => rightTerms.has(term)).length;
-      const distinctTerms =
-        [...leftTerms].filter((term) => !rightTerms.has(term)).length +
-        [...rightTerms].filter((term) => !leftTerms.has(term)).length;
-      if (sharedTerms === 0 || distinctTerms === 0) continue;
-      const polarity = queryPolarity(query, prefix, [leftText, rightText]);
-      const chosen =
-        polarity === "negative" ? (leftNegative ? left : right) : leftNegative ? right : left;
+      const chosen = contrastChoice(left, right, query, terms);
+      if (!chosen) continue;
       const score = left.score + right.score;
       if (!best || score > best.score) best = { chosen, score };
     }
   }
   return best?.chosen;
+}
+
+/** Reject the opposite side of a contrast pair from supplementary citations. */
+export function evidenceConflicts(left: PolicyEvidence, right: PolicyEvidence, query: string) {
+  return contrastChoice(left, right, query, queryTerms(query)) !== undefined;
 }
 
 /** A distinctive ASCII token can disambiguate a generic query without domain rules. */
