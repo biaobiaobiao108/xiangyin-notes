@@ -88,6 +88,22 @@ test("backlink count endpoint omits result arrays and preserves truncation", asy
   });
 });
 
+test.each([
+  ["foo-", "foo-bar"],
+  ["-foo", "bar-foo"],
+])("backlinks match %s as an identifier outside a longer name", async (title, longerName) => {
+  const target = await createNote(title);
+  const source = await createNote("独立提及", `请查看 ${title}`);
+  await createNote("较长名称", `请查看 ${longerName}`);
+
+  const { body } = await request(`/api/notes/${target.id}/backlinks`);
+  expect(body.unlinkedMentions).toEqual([
+    expect.objectContaining({ sourceNoteId: source.id, matchText: title }),
+  ]);
+  const { body: counts } = await request(`/api/notes/${target.id}/backlink-counts`);
+  expect(counts.counts.unlinkedMentions).toBe(1);
+});
+
 test("backlink count endpoint marks an exact mention boundary complete", async () => {
   const target = await createNote("边界计数目标");
   await createNote(
@@ -218,6 +234,27 @@ test("continues at the next note when the mention page ends exactly at a note bo
       ),
     ).size,
   ).toBe(BACKLINK_MENTION_LIMIT + 1);
+});
+
+test("paginates mentions on one long line and keeps their context snippets", async () => {
+  const title = "专题";
+  const target = await createNote(title);
+  const word = `${title} `;
+  const count = BACKLINK_MENTION_LIMIT + 7;
+  await createNote("同一行的提及", word.repeat(count));
+  const path = `/api/notes/${target.id}/backlinks`;
+
+  const { body: first } = await request(path);
+  expect(first.unlinkedMentions).toHaveLength(BACKLINK_MENTION_LIMIT);
+  expect(first.unlinkedMentions[0].snippet).toBe(`${word.repeat(40).trimEnd()}…`);
+  const { body: next } = await request(`${path}?cursor=${encodeURIComponent(first.nextCursor)}`);
+  expect(
+    next.unlinkedMentions.map((mention: { matchIndex: number }) => mention.matchIndex),
+  ).toEqual(
+    Array.from({ length: 7 }, (_, index) => (BACKLINK_MENTION_LIMIT + index) * word.length),
+  );
+  expect(next.unlinkedMentions.at(-1).snippet).toBe(`…${word.repeat(21).slice(1).trim()}`);
+  expect(next.nextCursor).toBeNull();
 });
 
 test("does not repeat linked references when unlinked mentions span pages", async () => {

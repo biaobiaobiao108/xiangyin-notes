@@ -304,7 +304,8 @@ export function BacklinksDialog({
     } catch (reason) {
       if (!isCurrent()) return;
       const message =
-        reason instanceof ApiError && reason.code === "MENTION_STALE"
+        reason instanceof ApiError &&
+        (reason.code === "MENTION_STALE" || reason.code === "VERSION_CONFLICT")
           ? reason.message
           : "添加链接失败，请重试";
       await fetchBacklinks(noteId, contextGeneration);

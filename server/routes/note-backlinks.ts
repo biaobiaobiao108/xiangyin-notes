@@ -6,7 +6,8 @@ import type {
 } from "../../shared/types";
 import {
   countUnlinkedMentionsInMarkdown,
-  findUnlinkedMentionsInMarkdown,
+  extractContextSnippet,
+  iterateUnlinkedMentionsInMarkdown,
   linkMentionInMarkdown,
 } from "../../shared/wiki-links";
 import { NOTE_ID_PATTERN, normalizeNoteId } from "../../shared/note-id";
@@ -378,18 +379,15 @@ export async function handleNoteBacklinksRoute(
           candidateHasMore = true;
           break;
         }
-        const mentions = findUnlinkedMentionsInMarkdown(sourceMarkdown, note.title);
-        for (
-          let mentionIndex = candidateCount === 1 ? mentionOffset : 0;
-          mentionIndex < mentions.length;
-          mentionIndex++
-        ) {
-          const m = mentions[mentionIndex]!;
+        const offset = candidateCount === 1 ? mentionOffset : 0;
+        let mentionIndex = 0;
+        for (const mention of iterateUnlinkedMentionsInMarkdown(sourceMarkdown, note.title)) {
+          if (mentionIndex++ < offset) continue;
           if (unlinkedMentions.length >= BACKLINK_MENTION_LIMIT) {
             truncated = true;
             unlinkedMentionsComplete = false;
             candidateOffset += candidateCount - 1;
-            mentionOffset = mentionIndex;
+            mentionOffset = mentionIndex - 1;
             candidateHasMore = true;
             stoppedWithinCandidate = true;
             break mentionLoop;
@@ -398,9 +396,9 @@ export async function handleNoteBacklinksRoute(
             sourceNoteId: candidate.id,
             sourceNoteTitle: candidate.title,
             sourceNotebookName: candidate.notebook_name,
-            snippet: m.snippet,
-            matchIndex: m.start,
-            matchText: m.matchText,
+            snippet: extractContextSnippet(sourceMarkdown, mention.start, mention.end),
+            matchIndex: mention.start,
+            matchText: mention.matchText,
             sourceVersion: candidate.version,
             updatedAt: candidate.updated_at,
           });
@@ -477,19 +475,21 @@ export async function handleNoteBacklinksRoute(
         if (targetNote.deleted_at !== null || sourceNote.deleted_at !== null)
           return jsonError(409, "NOTE_IN_TRASH", "回收站中的笔记只读，请先恢复笔记后再修改");
         if (sourceNote.version !== payload.sourceVersion)
-          return jsonError(409, "MENTION_STALE", "来源笔记已更新，请重新选择提及");
+          return jsonError(409, "VERSION_CONFLICT", "来源笔记已更新，请重新选择提及");
 
         const content = sourceNote.content_markdown;
         if (matchStart < 0 || matchEnd > content.length || matchStart >= matchEnd)
           return jsonError(400, "INVALID_MENTION_RANGE", "提及范围无效");
-        const currentMatch = content.slice(matchStart, matchEnd);
-        if (
-          currentMatch !== matchText ||
-          !findUnlinkedMentionsInMarkdown(content, targetNote.title).some(
-            (mention) => mention.start === matchStart && mention.end === matchEnd,
-          )
-        )
-          return jsonError(409, "MENTION_STALE", "提及或目标标题已变化，请重新选择");
+        let matches = false;
+        for (const mention of iterateUnlinkedMentionsInMarkdown(content, targetNote.title)) {
+          if (mention.start < matchStart) continue;
+          matches =
+            mention.start === matchStart &&
+            mention.end === matchEnd &&
+            mention.matchText === matchText;
+          break;
+        }
+        if (!matches) return jsonError(409, "MENTION_STALE", "提及或目标标题已变化，请重新选择");
 
         const newContent = linkMentionInMarkdown(
           content,

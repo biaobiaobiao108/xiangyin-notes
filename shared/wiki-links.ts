@@ -244,9 +244,13 @@ export function extractContextSnippet(
   matchEnd: number,
   maxLength = 120,
 ): string {
-  const lineStart = Math.max(0, markdown.lastIndexOf("\n", matchStart - 1) + 1);
-  let lineEnd = markdown.indexOf("\n", matchEnd);
-  if (lineEnd === -1) lineEnd = markdown.length;
+  // One extra character beyond the snippet tells us whether it cuts the line.
+  const beforeStart = Math.max(0, matchStart - maxLength - 1);
+  const before = markdown.slice(beforeStart, matchStart);
+  const after = markdown.slice(matchEnd, matchEnd + maxLength + 1);
+  const lineStart = beforeStart + before.lastIndexOf("\n") + 1;
+  const nextBreak = after.indexOf("\n");
+  const lineEnd = matchEnd + (nextBreak === -1 ? after.length : nextBreak);
 
   if (lineEnd - lineStart <= maxLength) return markdown.slice(lineStart, lineEnd).trim();
   const remaining = Math.max(0, maxLength - (matchEnd - matchStart));
@@ -266,32 +270,19 @@ export type UnlinkedMentionMatch = {
 
 type UnlinkedMentionLocation = Pick<UnlinkedMentionMatch, "start" | "end" | "matchText">;
 
-function scanUnlinkedMentionLocations(
+export function* iterateUnlinkedMentionsInMarkdown(
   markdown: string,
   targetTitle: string,
-  limit: number,
-): { matches: UnlinkedMentionLocation[]; complete: boolean } {
+): Generator<UnlinkedMentionLocation, void> {
   const trimmed = targetTitle.trim();
-  if (!trimmed || trimmed.length < 2) return { matches: [], complete: true };
+  if (trimmed.length < 2) return;
 
   const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const source = maskHtmlAttributeValues(markdown);
-  // Latin words need boundaries; Chinese titles match directly.
-  const isLatinWord = /^[a-zA-Z0-9_-]+$/.test(trimmed);
-  const regex = new RegExp(isLatinWord ? `\\b${escaped}\\b` : escaped, "gi");
-
-  // Skip AST/interval parsing entirely when no raw candidate exists.
-  const rawMatches: Array<{ start: number; end: number; matchText: string }> = [];
-  let match: RegExpExecArray | null;
-  while ((match = regex.exec(source)) !== null) {
-    rawMatches.push({
-      start: match.index,
-      end: match.index + match[0].length,
-      matchText: markdown.slice(match.index, match.index + match[0].length),
-    });
-  }
-
-  if (rawMatches.length === 0) return { matches: [], complete: true };
+  const isIdentifier = /^[a-zA-Z0-9_-]+$/.test(trimmed);
+  const regex = new RegExp(isIdentifier ? `(?<![\\w-])${escaped}(?![\\w-])` : escaped, "gi");
+  let match = regex.exec(source);
+  if (!match) return;
 
   // Intervals to exclude: code fences, inline codes, wiki links, markdown links/images
   const codeBlocks = findCodeFenceIntervals(source);
@@ -326,26 +317,16 @@ function scanUnlinkedMentionLocations(
     }
   }
 
-  const matches: UnlinkedMentionLocation[] = [];
-  let complete = true;
   let excludedIndex = 0;
-  for (const raw of rawMatches) {
-    while (
-      excludedIndex < mergedIntervals.length &&
-      mergedIntervals[excludedIndex]!.end <= raw.start
-    )
+  for (; match; match = regex.exec(source)) {
+    const start = match.index;
+    const end = start + match[0].length;
+    while (excludedIndex < mergedIntervals.length && mergedIntervals[excludedIndex]!.end <= start)
       excludedIndex += 1;
     const interval = mergedIntervals[excludedIndex];
-    if (interval && interval.start < raw.end && raw.start < interval.end) continue;
-
-    if (matches.length >= limit) {
-      complete = false;
-      break;
-    }
-    matches.push(raw);
+    if (interval && interval.start < end && start < interval.end) continue;
+    yield { start, end, matchText: markdown.slice(start, end) };
   }
-
-  return { matches, complete };
 }
 
 /** Finds mentions outside wiki links, code, images and Markdown link URLs. */
@@ -353,12 +334,10 @@ export function findUnlinkedMentionsInMarkdown(
   markdown: string,
   targetTitle: string,
 ): UnlinkedMentionMatch[] {
-  return scanUnlinkedMentionLocations(markdown, targetTitle, Number.POSITIVE_INFINITY).matches.map(
-    (match) => ({
-      ...match,
-      snippet: extractContextSnippet(markdown, match.start, match.end),
-    }),
-  );
+  return Array.from(iterateUnlinkedMentionsInMarkdown(markdown, targetTitle), (match) => ({
+    ...match,
+    snippet: extractContextSnippet(markdown, match.start, match.end),
+  }));
 }
 
 export function countUnlinkedMentionsInMarkdown(
@@ -366,8 +345,12 @@ export function countUnlinkedMentionsInMarkdown(
   targetTitle: string,
   limit: number,
 ) {
-  const scan = scanUnlinkedMentionLocations(markdown, targetTitle, Math.max(1, limit));
-  return { count: scan.matches.length, complete: scan.complete };
+  let count = 0;
+  for (const _ of iterateUnlinkedMentionsInMarkdown(markdown, targetTitle)) {
+    if (count >= Math.max(1, limit)) return { count, complete: false };
+    count++;
+  }
+  return { count, complete: true };
 }
 
 /** Converts an unlinked mention at [start, end] into a Wiki-link. */

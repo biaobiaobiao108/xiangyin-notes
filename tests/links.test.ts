@@ -329,7 +329,7 @@ describe("UUID links and backlinks", () => {
     expect(exact.body?.matches[0].title).toBe("页外 Wiki 目标");
   });
 
-  test("rejects a stale unlinked mention range without changing the source note", async () => {
+  test("reports a version conflict when the mention source has changed", async () => {
     const auth = await request("/api/auth/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -389,7 +389,7 @@ describe("UUID links and backlinks", () => {
       cookie,
     );
     expect(stale.response.status).toBe(409);
-    expect(stale.body?.error.code).toBe("MENTION_STALE");
+    expect(stale.body?.error.code).toBe("VERSION_CONFLICT");
 
     const latest = await request(`/api/notes/${source.id}`, { method: "GET" }, cookie);
     expect(latest.body?.note.contentMarkdown).toBe("前缀变化，这里提到目标笔记。");
