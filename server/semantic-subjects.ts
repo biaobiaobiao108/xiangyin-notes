@@ -171,19 +171,19 @@ function normalizedHeadingSegment(value: string) {
     .trim();
 }
 
-export function headingSubjects(heading: string) {
+export function headingSubjects(heading: string, vocabulary?: ReadonlySet<string>) {
   try {
     const path = JSON.parse(heading);
     const segments = Array.isArray(path) ? path.map(String) : [String(path)];
-    const owners = new Set<string>();
-    for (const segment of segments) {
+    for (const segment of [...segments].reverse()) {
       const normalized = normalizedHeadingSegment(segment);
       if (!normalized || isGenericHeadingPhrase(normalized)) continue;
-      for (const subject of subjectTokens(normalized)) {
-        if (!GENERIC_HEADING.has(subject)) owners.add(subject);
-      }
+      const owners = subjectTokens(normalized).filter(
+        (subject) => !GENERIC_HEADING.has(subject) && (!vocabulary || vocabulary.has(subject)),
+      );
+      if (owners.length) return new Set(owners);
     }
-    return owners;
+    return new Set<string>();
   } catch {
     return new Set<string>();
   }
@@ -191,9 +191,11 @@ export function headingSubjects(heading: string) {
 
 export function evidenceMatchesTargets(title: string, heading: string, targets: Set<string>) {
   if (!targets.size) return true;
-  const owners = headingSubjects(heading);
+  const titleSubjects = subjectTokens(title).filter((subject) => !GENERIC_HEADING.has(subject));
+  const owners = headingSubjects(heading, new Set(titleSubjects));
   if (owners.size) return [...owners].some((owner) => targets.has(owner));
-  const [primary, ...rest] = subjectTokens(title).filter(
+  const primaryTitle = title.split(/[：:]/, 1)[0] ?? title;
+  const [primary, ...rest] = subjectTokens(primaryTitle).filter(
     (subject) => !GENERIC_HEADING.has(subject),
   );
   return rest.length === 0 && primary !== undefined && targets.has(primary);

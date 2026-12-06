@@ -160,6 +160,73 @@ function stripWholeLineComments(text: string) {
     .join("\n");
 }
 
+function blankRange(chars: string[], start: number, end: number) {
+  for (let index = start; index < end; index++) {
+    if (chars[index] !== "\n" && chars[index] !== "\r") chars[index] = " ";
+  }
+}
+
+function maskWholeLineComments(text: string) {
+  const chars = text.split("");
+  let start = 0;
+  for (let index = 0; index <= text.length; index++) {
+    if (index !== text.length && text[index] !== "\n") continue;
+    const line = text.slice(start, index);
+    if (/^\s*(?:#|\/\/|\/\*|--\s|<!--)/u.test(line)) blankRange(chars, start, index);
+    start = index + 1;
+  }
+  return chars.join("");
+}
+
+/** Masks comments while preserving UTF-16 offsets and line boundaries. */
+export function maskCodeComments(text: string, language?: string) {
+  const syntax = syntaxFor(language);
+  if (!syntax) return maskWholeLineComments(text);
+
+  const chars = text.split("");
+  let quote: string | undefined;
+  let escaped = false;
+  for (let index = 0; index < text.length;) {
+    const character = text[index]!;
+    if (quote) {
+      if (escaped) escaped = false;
+      else if (character === "\\") escaped = true;
+      else if (character === quote) quote = undefined;
+      index++;
+      continue;
+    }
+    if (syntax.quotes.includes(character)) {
+      quote = character;
+      index++;
+      continue;
+    }
+    if (character === "\\" && index + 1 < text.length) {
+      index += 2;
+      continue;
+    }
+    const block = syntax.block.find((comment) => text.startsWith(comment.start, index));
+    if (block) {
+      const end = text.indexOf(block.end, index + block.start.length);
+      const stop = end === -1 ? text.length : end + block.end.length;
+      blankRange(chars, index, stop);
+      if (end === -1) break;
+      index = stop;
+      continue;
+    }
+    const line = syntax.line.find((comment) => startsLineComment(text, index, comment));
+    if (line) {
+      const end = text.indexOf("\n", index + line.marker.length);
+      const stop = end === -1 ? text.length : end;
+      blankRange(chars, index, stop);
+      if (end === -1) break;
+      index = end;
+      continue;
+    }
+    index++;
+  }
+  return chars.join("");
+}
+
 /** Removes comments for evidence matching without changing the displayed code. */
 export function stripCodeComments(text: string, language?: string) {
   const syntax = syntaxFor(language);

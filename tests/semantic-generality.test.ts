@@ -22,7 +22,25 @@ function select(markdown: string, query: string) {
   );
 }
 
-test.each([
+function selectStructured(markdown: string, query: string) {
+  const source = projectSemanticSource(markdown, wikiText, true);
+  return selectSemanticEvidence(
+    "手册",
+    source,
+    config,
+    [
+      {
+        ordinal: 0,
+        score: 1,
+        text: "\n" + source.text,
+        range: { start: 0, end: source.text.length },
+      },
+    ],
+    query,
+  );
+}
+
+const cases = [
   {
     name: "recipe",
     markdown: "## 番茄\n\n先将番茄切块，再打散鸡蛋翻炒。",
@@ -53,11 +71,25 @@ test.each([
     query: "如何写表格",
     expected: "使用 Markdown 表格语法：| 列名 | 说明 |",
   },
-])("answers $name notes without window or fixture assumptions", ({ markdown, query, expected }) => {
-  const result = select(markdown, query);
-  expect(result.direct).toBe(true);
-  expect(result.semanticSnippet).toBe(expected);
-});
+];
+
+test.each(cases)(
+  "answers $name notes without window or fixture assumptions",
+  ({ markdown, query, expected }) => {
+    const result = select(markdown, query);
+    expect(result.direct).toBe(true);
+    expect(result.semanticSnippet).toBe(expected);
+  },
+);
+
+test.each(cases)(
+  "uses the same generic intent for structured $name evidence",
+  ({ markdown, query, expected }) => {
+    const result = selectStructured(markdown, query);
+    expect(result.direct).toBe(true);
+    expect(result.semanticSnippet).toBe(expected);
+  },
+);
 
 test("does not treat a test description as an answer", () => {
   const result = select(

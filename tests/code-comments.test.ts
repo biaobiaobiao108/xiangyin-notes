@@ -1,5 +1,19 @@
 import { expect, test } from "bun:test";
-import { stripCodeComments } from "../server/code-comments";
+import { maskCodeComments, stripCodeComments } from "../server/code-comments";
+
+test("masks comments without changing offsets or line boundaries", () => {
+  const shell = ['echo "准备开始" # 初始化', "bun install"].join("\n");
+  const maskedShell = maskCodeComments(shell, "sh");
+  expect(maskedShell).toHaveLength(shell.length);
+  expect(maskedShell.split("\n")[1]).toBe("bun install");
+  expect(maskedShell).not.toContain("初始化");
+
+  const javascript = ["/* 注释", "更多 */", 'console.log("ok")'].join("\n");
+  const maskedJavascript = maskCodeComments(javascript, "js");
+  expect(maskedJavascript).toHaveLength(javascript.length);
+  expect(maskedJavascript.split("\n")[2]).toBe('console.log("ok")');
+  expect(maskedJavascript).not.toContain("注释");
+});
 
 test("strips shell comments without touching quoted values or parameters", () => {
   const source = [

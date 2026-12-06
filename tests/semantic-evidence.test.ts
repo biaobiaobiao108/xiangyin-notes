@@ -400,6 +400,34 @@ describe("semantic evidence", () => {
     expect(realCommandWithComment.direct).toBe(true);
   });
 
+  test("keeps the command after a line comment when matching code evidence", () => {
+    const config = { ...fixed, chunkSize: 512 };
+    const source = projectSemanticSource(
+      [
+        "## 安装",
+        "",
+        "运行以下命令安装：",
+        "",
+        "```sh",
+        'echo "准备开始" # 初始化',
+        "bun install",
+        "```",
+      ].join("\n"),
+      wikiText,
+      true,
+    );
+    const [chunk] = semanticChunks("安装手册", source.text, config);
+    const result = selectSemanticEvidence(
+      "安装手册",
+      source,
+      config,
+      [{ ordinal: 0, score: 1, text: chunk.text }],
+      "如何安装 Bun",
+    );
+    expect(result.direct).toBe(true);
+    expect(result.codeText).toContain("bun install");
+  });
+
   test("assesses all shortlisted chunks even without a recognized question pattern", () => {
     const distractors = Array.from(
       { length: 5 },

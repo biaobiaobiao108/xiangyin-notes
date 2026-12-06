@@ -1,6 +1,6 @@
 import { normalizeSemanticText, semanticDiagramFingerprint } from "../shared/semantic-text";
 import type { SemanticAnchor, SemanticEvidence } from "../shared/types";
-import { stripCodeComments } from "./code-comments";
+import { maskCodeComments } from "./code-comments";
 import { semanticChunks, textCharacters, type projectSemanticSource } from "./semantic-chunks";
 import { removeQueryEcho } from "./semantic-hybrid";
 import { isWindowQuery, windowAnswerIntent } from "./semantic-window-policy";
@@ -199,8 +199,8 @@ function answerIntent(query: string): AnswerIntent | undefined {
   };
   return {
     kind: measurement ? "measurement" : "procedure",
-    matches: (text, { kind, heading, introduction, language }) => {
-      const evidenceText = kind === "code" ? stripCodeComments(text, language) : text;
+    matches: (text, { kind, heading, introduction }) => {
+      const evidenceText = text;
       if (!evidenceText.trim()) return false;
       if (REFERENCE_ONLY.test(evidenceText) || /[?？]/u.test(evidenceText)) return false;
       if (measurement)
@@ -258,13 +258,7 @@ function queryEvidence(query: string, structured = false) {
   const narrative = /经过|起因|来龙去脉|怎么发生|发生了什么/u.test(query);
   const rights = /授权|许可|转载|copyright|licen[cs]e/iu;
   const explicit = explicitAnswerIntent(phrase);
-  const intent = structured
-    ? explicit?.kind === "window"
-      ? explicit
-      : isOperationQuery(phrase)
-        ? answerIntent(phrase)
-        : undefined
-    : answerIntent(phrase);
+  const intent = explicit?.kind === "window" ? explicit : answerIntent(phrase);
   const relevance = (text: string, heading?: string[]) => {
     const body = text.normalize("NFKC").toLowerCase();
     const sections = heading?.map((part) => part.normalize("NFKC").toLowerCase()) ?? [];
@@ -401,6 +395,11 @@ function introducesCode(source: Projection, span: Span) {
   return next?.kind === "code";
 }
 
+function codeMatchText(source: Projection, span: Span, range: TextRange) {
+  const masked = maskCodeComments(source.text.slice(span.start, span.end), span.language);
+  return normalizeSemanticText(masked.slice(range.start - span.start, range.end - span.start));
+}
+
 function makePassage(
   source: Projection,
   span: Span,
@@ -434,16 +433,15 @@ function makePassage(
     introduction: /[:：]$/u.test(introduction) ? introduction : undefined,
     language: span.language,
   };
+  const rawCode = span.kind === "code" ? source.text.slice(span.start, span.end) : undefined;
   const shortCode =
-    context.introduction && span.end - span.start <= MAX_SNIPPET_GRAPHEMES - 2
+    context.introduction &&
+    span.end - span.start <= MAX_SNIPPET_GRAPHEMES - 2 &&
+    (rawCode === undefined || maskCodeComments(rawCode, span.language) === rawCode)
       ? trimRange(source.text, span)
       : undefined;
   const ranges =
-    shortCode &&
-    query.intent?.matches(
-      normalizeSemanticText(source.text.slice(shortCode.start, shortCode.end)),
-      context,
-    )
+    shortCode && query.intent?.matches(codeMatchText(source, span, shortCode), context)
       ? [shortCode]
       : displayRanges(source.text, span, hit);
   let best: Passage | undefined;
@@ -461,7 +459,7 @@ function makePassage(
     const overlap = Math.min(range.end, hit.end) - Math.max(range.start, hit.start);
     if (overlap <= 0) continue;
     const text = normalizeSemanticText(source.text.slice(range.start, range.end));
-    const codeText = span.kind === "code" ? stripCodeComments(text, span.language) : undefined;
+    const codeText = span.kind === "code" ? codeMatchText(source, span, range) : undefined;
     const matchingText = codeText ?? text;
     const evidenceText = query.withoutEcho ? query.withoutEcho(matchingText) : matchingText;
     if (!evidenceText.trim()) continue;

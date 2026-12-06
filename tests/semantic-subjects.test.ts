@@ -47,3 +47,25 @@ test("keeps multi-product notes out of a single-product query", () => {
     true,
   );
 });
+
+test("inherits a single primary title subject after companion tools", () => {
+  const title = "Rex 实用操作手册：Mac、Helix、AI Agent 与远程开发";
+  expect(evidenceMatchesTargets(title, JSON.stringify(["2. 快捷键"]), new Set(["rex"]))).toBe(true);
+});
+
+test("uses the nearest explicit heading subject before a parent subject", () => {
+  expect(headingSubjects(JSON.stringify(["Rex 快捷键", "Helix 快捷键"]))).toEqual(
+    new Set(["helix"]),
+  );
+  const title = "Rex 与 Helix 对照";
+  expect(
+    evidenceMatchesTargets(title, JSON.stringify(["Rex 快捷键", "Helix 快捷键"]), new Set(["rex"])),
+  ).toBe(false);
+  expect(
+    evidenceMatchesTargets(
+      title,
+      JSON.stringify(["Rex 快捷键", "Helix 快捷键"]),
+      new Set(["helix"]),
+    ),
+  ).toBe(true);
+});
