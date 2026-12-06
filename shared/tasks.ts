@@ -90,7 +90,11 @@ export function resolveTaskOrdinal(markdown: string, ordinal: number, text: stri
 }
 
 /** Locate a task marker in source order, excluding fenced and indented code. */
-export function findMarkdownTaskMarker(markdown: string, ordinal: number) {
+export function findMarkdownTaskMarker(
+  markdown: string,
+  ordinal: number,
+  parsedTask?: MarkdownTask,
+) {
   const lines = markdown.match(/[^\r\n]*(?:\r\n|\r|\n|$)/gu) ?? [];
   let offset = 0;
   const markers: Array<{ start: number; end: number; checked: boolean; sentinel: string }> = [];
@@ -133,9 +137,9 @@ export function findMarkdownTaskMarker(markdown: string, ordinal: number) {
   if (matchingMarkers.length !== 1) return null;
   const marker = matchingMarkers[0]!;
   const textWithoutSentinel = target.text.replace(marker.sentinel, "").replace(/\s+/gu, " ").trim();
-  const originalTask = extractMarkdownTasks(markdown)[ordinal];
+  const originalTask = parsedTask ?? extractMarkdownTasks(markdown)[ordinal];
   if (
-    !originalTask ||
+    originalTask?.ordinal !== ordinal ||
     textWithoutSentinel !== originalTask.text ||
     target.completed !== originalTask.completed
   )
@@ -169,7 +173,7 @@ export function mergeTaskToggleIntoDraft(
   const draftTask = draftTasks[ordinal]!;
   if (draftTask.completed === target.completed) return draftMarkdown;
   if (savedTasks.some((task) => task.ordinal !== ordinal && task.text === target.text)) return null;
-  const marker = findMarkdownTaskMarker(draftMarkdown, ordinal);
+  const marker = findMarkdownTaskMarker(draftMarkdown, ordinal, draftTask);
   if (!marker || marker.checked !== draftTask.completed) return null;
   return (
     draftMarkdown.slice(0, marker.start) +

@@ -298,21 +298,6 @@
   cursor: wait;
   opacity: 0.7;
 }
-.tasks-check-control.is-busy .tasks-check-box {
-  visibility: hidden;
-}
-.tasks-check-spinner {
-  position: absolute;
-  display: grid;
-  width: 17px;
-  height: 17px;
-  place-items: center;
-  color: var(--muted);
-  pointer-events: none;
-}
-.tasks-check-control.is-busy svg {
-  animation: spin var(--motion-spin) linear infinite;
-}
 .tasks-item-copy {
   display: flex;
   min-width: 0;

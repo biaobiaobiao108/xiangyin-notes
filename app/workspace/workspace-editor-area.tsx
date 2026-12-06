@@ -8,6 +8,7 @@ import type {
   SemanticNavigation,
 } from "../../shared/types";
 import { api } from "../api";
+import type { RegisterTaskToggle } from "../editor";
 import type { OutlineItem } from "../editor-metrics";
 import { EditorErrorFallback, ErrorBoundary } from "../error-boundary";
 import type { WorkspaceResultSearch } from "./commands/use-workspace-search-state";
@@ -22,6 +23,7 @@ const LazyNoteEditor = lazy(() =>
 
 type WorkspaceEditorPaneProps = {
   note: Note;
+  registerTaskToggle: RegisterTaskToggle;
   contentMarkdown: string;
   availableNotes: NoteSummary[];
   onNavigateWikiLink: (id: string) => void;
@@ -132,7 +134,7 @@ export type WorkspaceEditorAreaProps = {
   isNoteLoading: boolean;
   splitIsNoteLoading: boolean;
   creatingNote: boolean;
-  busyTasks: ReadonlyMap<string, number>;
+  registerTaskToggle: RegisterTaskToggle;
   emptyingTrash: boolean;
   pendingTrashCount: number;
   trashOperationsRef: MutableRefObject<Set<string>>;
@@ -229,7 +231,7 @@ export const WorkspaceEditorArea = memo(function WorkspaceEditorArea({
   isNoteLoading,
   splitIsNoteLoading,
   creatingNote,
-  busyTasks,
+  registerTaskToggle,
   emptyingTrash,
   pendingTrashCount,
   trashOperationsRef,
@@ -314,14 +316,9 @@ export const WorkspaceEditorArea = memo(function WorkspaceEditorArea({
         onMarkdownReaderChange={registerEditorMarkdownReader}
         onMarkdownDirtyChange={registerEditorMarkdownDirty}
         saveState={saveState}
-        isLoading={isNoteLoading || creatingNote || busyTasks.has(renderedNote.id)}
-        loadingLabel={
-          creatingNote
-            ? "正在新建笔记…"
-            : busyTasks.has(renderedNote.id)
-              ? "正在更新任务…"
-              : undefined
-        }
+        registerTaskToggle={registerTaskToggle}
+        isLoading={isNoteLoading || creatingNote}
+        loadingLabel={creatingNote ? "正在新建笔记…" : undefined}
         trashBusy={
           emptyingTrash ||
           (pendingTrashCount > 0 && trashOperationsRef.current.has(renderedNote.id))
@@ -444,16 +441,9 @@ export const WorkspaceEditorArea = memo(function WorkspaceEditorArea({
                     splitMarkdownDirtyNoteRef.current = null;
                 }}
                 saveState={splitSaveState}
-                isLoading={
-                  splitIsNoteLoading || creatingNote || busyTasks.has(splitRenderedNote.id)
-                }
-                loadingLabel={
-                  creatingNote
-                    ? "正在新建笔记…"
-                    : busyTasks.has(splitRenderedNote.id)
-                      ? "正在更新任务…"
-                      : undefined
-                }
+                registerTaskToggle={registerTaskToggle}
+                isLoading={splitIsNoteLoading || creatingNote}
+                loadingLabel={creatingNote ? "正在新建笔记…" : undefined}
                 trashBusy={
                   emptyingTrash ||
                   (pendingTrashCount > 0 && trashOperationsRef.current.has(splitRenderedNote.id))

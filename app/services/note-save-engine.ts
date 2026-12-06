@@ -52,7 +52,7 @@ export type NoteSaveHost = {
   getSplitNoteOpening?: () => Promise<void> | null;
   setSplitSaveState?: (state: SaveState) => void;
   onSearchableFieldsSaved?: () => void;
-  onRewrittenContent?: (noteId: string) => void;
+  onTaskContentChanged?: (task: TaskSummary, canPatchEditor: boolean) => void;
   cacheNote?: (note: Note) => void;
   patchCachedNote?: (noteId: string, patch: Partial<Note>) => void;
   removeCachedNote?: (noteId: string) => void;
@@ -666,14 +666,14 @@ export class NoteSaveEngine {
             item.id === id && item.version < note.version ? { ...item, ...summary } : item,
           ),
       );
-      let reloadEditor = false;
+      let changedEditorContent: Note | undefined;
       const selected = this.host.getSelectedNote();
       if (
         this.host.getActiveNoteId() === id &&
         selected?.id === id &&
         selected.version <= note.version
       ) {
-        reloadEditor ||= selected.contentMarkdown !== next.contentMarkdown;
+        if (selected.contentMarkdown !== next.contentMarkdown) changedEditorContent = selected;
         this.host.setSelectedNote(next);
       }
       const split = this.host.getSplitSelectedNote?.();
@@ -683,10 +683,16 @@ export class NoteSaveEngine {
         split?.id === id &&
         split.version <= note.version
       ) {
-        reloadEditor ||= split.contentMarkdown !== next.contentMarkdown;
+        if (split.contentMarkdown !== next.contentMarkdown) changedEditorContent = split;
         this.host.setSplitSelectedNote(next);
       }
-      if (reloadEditor) this.host.onRewrittenContent?.(id);
+      if (changedEditorContent) {
+        this.host.onTaskContentChanged?.(
+          task,
+          changedEditorContent.version === task.version &&
+            (!draft || changedEditorContent.contentMarkdown === draft.contentMarkdown),
+        );
+      }
       return note.version;
     })();
     this.noteMutations.set(id, mutation);

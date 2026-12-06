@@ -25,6 +25,7 @@ import { useWorkspaceCollectionState } from "./notes/use-workspace-collection-st
 import { useWorkspaceCommands } from "./commands/use-workspace-commands";
 import { useWorkspaceDialogs } from "./use-workspace-dialogs";
 import { useWorkspaceEditorState } from "./use-workspace-editor-state";
+import type { RegisterTaskToggle } from "../editor";
 import { useWorkspaceEditorDrafts } from "./drafts/use-workspace-editor-drafts";
 import { useWorkspaceExport } from "./actions/use-workspace-export";
 import { useWorkspaceLifecycle } from "./use-workspace-lifecycle";
@@ -76,6 +77,7 @@ export type WorkspaceLayoutInput = {
   kanbanData: ReturnType<typeof useWorkspaceKanbanData>;
   editorState: ReturnType<typeof useWorkspaceEditorState>;
   editorDrafts: ReturnType<typeof useWorkspaceEditorDrafts>;
+  registerTaskToggle: RegisterTaskToggle;
   splitState: ReturnType<typeof useWorkspaceSplitState>;
   notebookData: ReturnType<typeof useWorkspaceNotebookData>;
   notices: ReturnType<typeof useNotices>;
@@ -144,6 +146,7 @@ export function WorkspaceLayout({
   kanbanData,
   editorState,
   editorDrafts,
+  registerTaskToggle,
   splitState,
   notebookData,
   notices,
@@ -514,7 +517,7 @@ export function WorkspaceLayout({
               isNoteLoading={isNoteLoading}
               splitIsNoteLoading={splitIsNoteLoading}
               creatingNote={noteCreation.creatingNote}
-              busyTasks={busyTasks}
+              registerTaskToggle={registerTaskToggle}
               emptyingTrash={collection.emptyingTrash}
               pendingTrashCount={collection.pendingTrashCount}
               trashOperationsRef={trashOperationsRef}

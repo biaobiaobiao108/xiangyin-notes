@@ -4,6 +4,7 @@ import StarterKit from "@tiptap/starter-kit";
 import TaskList from "@tiptap/extension-task-list";
 import TaskItem from "@tiptap/extension-task-item";
 import {
+  applySavedTaskToggle,
   createTaskNavigationPlugin,
   findTaskPosition,
   taskNavigationPluginKey,
@@ -179,4 +180,39 @@ describe("task navigation", () => {
       editor.destroy();
     }
   });
+});
+
+test("applies a saved checkbox change at its exact position without changing selection or saving again", () => {
+  let updates = 0;
+  const editor = new Editor({
+    element: null,
+    extensions: [
+      StarterKit,
+      TaskList,
+      TaskItem.configure({ nested: true }),
+      createMarkdownExtension(),
+    ],
+    content: "- [ ] 重复任务\n- [ ] 重复任务\n- [ ] 其他任务",
+    contentType: "markdown",
+    onUpdate: () => updates++,
+  });
+  try {
+    const position = findTaskPosition(editor.state.doc, 1, "重复任务")!;
+    editor.commands.setTextSelection(position + 4);
+    const selection = editor.state.selection;
+    const task = { ordinal: 1, text: "重复任务", done: false };
+    expect(applySavedTaskToggle(editor, { ...task, ordinal: 2 })).toBe(false);
+    expect(applySavedTaskToggle(editor, task)).toBe(true);
+    expect(extractMarkdownTasks(editor.getMarkdown()).map((item) => item.completed)).toEqual([
+      false,
+      true,
+      false,
+    ]);
+    expect(editor.state.selection.eq(selection)).toBe(true);
+    expect(applySavedTaskToggle(editor, task)).toBe(false);
+    expect(editor.commands.undo()).toBe(false);
+    expect(updates).toBe(0);
+  } finally {
+    editor.destroy();
+  }
 });

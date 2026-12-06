@@ -1,3 +1,5 @@
+import type { Editor } from "@tiptap/core";
+import type { TaskSummary } from "../../shared/types";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Extension } from "@tiptap/core";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
@@ -43,6 +45,34 @@ export const TaskNavigationExtension = Extension.create({
   name: "taskNavigation",
   addProseMirrorPlugins: () => [createTaskNavigationPlugin()],
 });
+
+export function applySavedTaskToggle(
+  editor: Editor,
+  task: Pick<TaskSummary, "ordinal" | "text" | "done">,
+) {
+  const { doc, tr } = editor.state;
+  let ordinal = 0;
+  let position: number | undefined;
+  const text = normalizeTaskText(task.text);
+  doc.descendants((node, pos) => {
+    if (position !== undefined) return false;
+    if (node.type.name !== "taskItem") return;
+    if (
+      ordinal++ === task.ordinal &&
+      node.attrs.checked === task.done &&
+      normalizeTaskText(node.firstChild?.textContent ?? "") === text
+    )
+      position = pos;
+  });
+  if (position === undefined) return false;
+  editor.view.dispatch(
+    tr
+      .setNodeAttribute(position, "checked", !task.done)
+      .setMeta("addToHistory", false)
+      .setMeta("preventUpdate", true),
+  );
+  return true;
+}
 
 function normalizeTaskText(value: string) {
   return value.replace(/(?:\*\*|__|~~|`+)/gu, "").replace(/\s+/gu, "");

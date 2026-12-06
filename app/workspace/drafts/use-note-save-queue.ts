@@ -10,6 +10,7 @@ import { queryKeys } from "../../core/query-keys";
 import {
   NoteSaveEngine,
   type NoteSaveDraftStorage,
+  type NoteSaveHost,
   type NoteSaveQueuePort,
   type SaveState,
 } from "../../services/note-save-engine";
@@ -39,7 +40,7 @@ export type UseNoteSaveQueueOptions = {
   setSplitSelectedNote?: (note: Note | null) => void;
   setSplitSaveState?: (state: SaveState) => void;
   onSearchableFieldsSaved?: () => void;
-  onRewrittenContent?: (noteId: string) => void;
+  onTaskContentChanged?: NoteSaveHost["onTaskContentChanged"];
 };
 
 const draftStorage: NoteSaveDraftStorage = {
@@ -97,7 +98,8 @@ export function useNoteSaveQueue(options: UseNoteSaveQueueOptions) {
               });
             optionsRef.current.onSearchableFieldsSaved?.();
           },
-          onRewrittenContent: (noteId) => optionsRef.current.onRewrittenContent?.(noteId),
+          onTaskContentChanged: (task, canPatchEditor) =>
+            optionsRef.current.onTaskContentChanged?.(task, canPatchEditor),
           cacheNote: (note) => {
             if (options.userId) cacheServerNote(queryClient, options.userId, note);
           },

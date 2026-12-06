@@ -50,7 +50,7 @@ export type WorkspaceCollectionsProps = {
   taskNotebookId: string;
   taskStatus: "open" | "done" | "all";
   tasksLoading: boolean;
-  busyTasks: ReadonlyMap<string, number>;
+  busyTasks: ReadonlyMap<string, TaskSummary>;
   tasksError: string | null;
   kanbanColumns: Record<KanbanStatus, KanbanColumnData>;
   kanbanLoading: boolean;

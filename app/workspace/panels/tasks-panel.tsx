@@ -1,5 +1,5 @@
 import { replaceWikiLinksWithText } from "../../../shared/wiki-links";
-import { ChevronDown, ChevronLeft, ListTodo, LoaderCircle } from "lucide-react";
+import { ChevronDown, ChevronLeft, ListTodo } from "lucide-react";
 import {
   useEffect,
   useMemo,
@@ -55,7 +55,7 @@ export function TasksPanel({
   onToggleTask: (task: TaskSummary) => void;
   onLoadMore: () => void;
   onRetry: () => void;
-  busyTasks: ReadonlyMap<string, number>;
+  busyTasks: ReadonlyMap<string, TaskSummary>;
   onBack?: () => void;
 }) {
   const listRef = useRef<HTMLDivElement>(null);
@@ -200,9 +200,10 @@ export function TasksPanel({
       rowStyle?: CSSProperties;
     },
   ) => {
-    const busyOrdinal = busyTasks.get(task.noteId);
-    const isBusy = busyOrdinal === task.ordinal;
-    const toggleDisabled = loading || busyOrdinal !== undefined;
+    const pendingTask = busyTasks.get(task.noteId);
+    const isBusy = pendingTask?.ordinal === task.ordinal && pendingTask.text === task.text;
+    const toggleDisabled = loading || pendingTask !== undefined;
+    const checked = isBusy ? !pendingTask.done : task.done;
     const taskLabel = replaceWikiLinksWithText(task.text);
     return (
       <li
@@ -216,33 +217,17 @@ export function TasksPanel({
           className="tasks-item"
           style={{ paddingInlineStart: `${6 + Math.min(task.depth, 5) * 16}px` }}
         >
-          <label
-            className={
-              "tasks-check-control" +
-              (isBusy ? " is-busy" : "") +
-              (toggleDisabled ? " is-disabled" : "")
-            }
-          >
+          <label className={"tasks-check-control" + (toggleDisabled ? " is-disabled" : "")}>
             <input
               type="checkbox"
               className="tasks-check-box"
               data-task-tab-index={options?.virtual ? 0 : undefined}
-              aria-label={
-                isBusy
-                  ? "正在更新任务状态"
-                  : task.done
-                    ? `标记为未完成：${taskLabel}`
-                    : `标记为已完成：${taskLabel}`
-              }
-              checked={task.done}
+              aria-label={checked ? `标记为未完成：${taskLabel}` : `标记为已完成：${taskLabel}`}
+              aria-busy={isBusy || undefined}
+              checked={checked}
               disabled={toggleDisabled}
               onChange={() => onToggleTask(task)}
             />
-            {isBusy && (
-              <span className="tasks-check-spinner" aria-hidden="true">
-                <LoaderCircle size={13} />
-              </span>
-            )}
           </label>
           <button
             type="button"
@@ -252,7 +237,7 @@ export function TasksPanel({
             onClick={() => onSelectTask(task)}
             aria-label={`打开笔记 ${task.noteTitle} 并定位任务：${taskLabel}`}
           >
-            <span className={task.done ? "is-done" : ""}>{taskLabel}</span>
+            <span className={checked ? "is-done" : ""}>{taskLabel}</span>
           </button>
         </div>
       </li>

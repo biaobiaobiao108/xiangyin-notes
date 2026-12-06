@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type Dispatch,
@@ -49,7 +50,8 @@ export function useWorkspaceTaskData(tasksOpen: boolean, userId: string | null) 
     enabled: tasksOpen && Boolean(userId),
   });
 
-  const tasks = query.data?.pages.flatMap((page) => page.tasks) ?? [];
+  const pages = query.data?.pages;
+  const tasks = useMemo(() => pages?.flatMap((page) => page.tasks) ?? [], [pages]);
   const currentTaskSnapshot = query.data
     ? {
         queryKey: JSON.stringify([taskStatus, taskNotebookId]),
@@ -68,8 +70,8 @@ export function useWorkspaceTaskData(tasksOpen: boolean, userId: string | null) 
   const [taskRefreshToken, setTaskRefreshTokenState] = useState(0);
   const [taskNavigation, setTaskNavigation] = useState<WorkspaceTaskNavigation | null>(null);
   const taskNavigationTokenRef = useRef(0);
-  const [busyTasks, setBusyTasks] = useState<ReadonlyMap<string, number>>(() => new Map());
-  const taskMutationsInFlightRef = useRef(new Map<string, number>());
+  const [busyTasks, setBusyTasks] = useState<ReadonlyMap<string, TaskSummary>>(() => new Map());
+  const taskMutationsInFlightRef = useRef(new Map<string, TaskSummary>());
 
   useEffect(() => {
     setTasksMoreErrorState(null);
@@ -83,10 +85,10 @@ export function useWorkspaceTaskData(tasksOpen: boolean, userId: string | null) 
     [queryClient, userId],
   );
 
-  const setTaskBusy = useCallback((noteId: string, ordinal: number | null) => {
+  const setTaskBusy = useCallback((noteId: string, task: TaskSummary | null) => {
     const pending = taskMutationsInFlightRef.current;
-    if (ordinal === null) pending.delete(noteId);
-    else pending.set(noteId, ordinal);
+    if (task === null) pending.delete(noteId);
+    else pending.set(noteId, task);
     setBusyTasks(new Map(pending));
   }, []);
 

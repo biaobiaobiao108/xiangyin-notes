@@ -118,7 +118,7 @@ export function useWorkspaceTaskActions({
   const handleToggleTask = useCallback(
     async (task: TaskSummary) => {
       if (taskMutationsInFlightRef.current.has(task.noteId)) return;
-      setTaskBusy(task.noteId, task.ordinal);
+      setTaskBusy(task.noteId, task);
       try {
         await flushPendingSaves("now", task.noteId);
         if (hasUnsavedWork(task.noteId)) {

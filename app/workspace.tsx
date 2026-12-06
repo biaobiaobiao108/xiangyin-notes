@@ -209,6 +209,7 @@ function WorkspaceContentBody({ ready, user, handleUnauthorized }: WorkspaceCont
       kanbanData={runtime.kanbanData}
       editorState={editorState}
       editorDrafts={persistence.editorDrafts}
+      registerTaskToggle={persistence.registerTaskToggle}
       splitState={splitState}
       notebookData={notebookData}
       notices={notices}

@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useRef, type MutableRefObject } from "react";
-import { isMissingNoteError, type NoteSaveQueuePort } from "../../services/note-save-engine";
+import {
+  isMissingNoteError,
+  type NoteSaveQueuePort,
+  type NoteSaveHost,
+} from "../../services/note-save-engine";
+import type { RegisterTaskToggle } from "../../editor";
 import { useNoteSaveQueue } from "./use-note-save-queue";
 import type { useWorkspaceCollectionState } from "../notes/use-workspace-collection-state";
 import { useWorkspaceEditorDrafts } from "./use-workspace-editor-drafts";
@@ -69,8 +74,19 @@ export function useWorkspacePersistence({
     persistRef,
   });
 
-  const handleRewrittenContent = useCallback(
-    (noteId: string) => {
+  const taskTogglesRef = useRef(new Map<string, Parameters<RegisterTaskToggle>[1]>());
+  const registerTaskToggle = useCallback<RegisterTaskToggle>((noteId, apply) => {
+    const editors = taskTogglesRef.current;
+    editors.set(noteId, apply);
+    return () => {
+      if (editors.get(noteId) === apply) editors.delete(noteId);
+    };
+  }, []);
+
+  const handleTaskContentChanged = useCallback<NonNullable<NoteSaveHost["onTaskContentChanged"]>>(
+    (task, canPatchEditor) => {
+      const { noteId } = task;
+      if (canPatchEditor && taskTogglesRef.current.get(noteId)?.(task)) return;
       if (activeNoteIdRef.current === noteId) setNoteReloadToken((value) => value + 1);
       if (splitNoteIdRef.current === noteId) setSplitNoteReloadToken((value) => value + 1);
     },
@@ -94,7 +110,7 @@ export function useWorkspacePersistence({
     setSplitSelectedNote: setSplitSelectedNoteMetadata,
     setSplitSaveState,
     onSearchableFieldsSaved: handleSearchableFieldsSaved,
-    onRewrittenContent: handleRewrittenContent,
+    onTaskContentChanged: handleTaskContentChanged,
   });
 
   persistRef.current = saveQueue.persist;
@@ -116,6 +132,7 @@ export function useWorkspacePersistence({
 
   return {
     editorDrafts,
+    registerTaskToggle,
     saveQueue,
     persistRef,
     isMissingDraft,

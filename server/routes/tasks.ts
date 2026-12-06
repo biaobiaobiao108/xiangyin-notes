@@ -203,7 +203,7 @@ export async function handleTasksRoute(ctx: RouteContext, user: UserRow): Promis
     if (!task || task.text !== payload.text || task.completed !== payload.completed)
       return jsonError(409, "VERSION_CONFLICT", "任务已发生变化，请刷新任务列表后重试");
 
-    const marker = findMarkdownTaskMarker(current.content_markdown, task.ordinal);
+    const marker = findMarkdownTaskMarker(current.content_markdown, task.ordinal, task);
     if (!marker || marker.checked !== task.completed)
       return jsonError(409, "VERSION_CONFLICT", "无法安全定位任务，请刷新任务列表后重试");
 

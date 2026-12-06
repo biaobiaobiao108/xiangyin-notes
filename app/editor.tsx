@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { applySavedTaskToggle } from "./editor/task-navigation";
 import { EditorContent } from "@tiptap/react";
 import type { Editor, JSONContent } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
@@ -9,6 +10,7 @@ import {
   type NoteSummary,
   type SemanticCitation,
   type SemanticNavigation,
+  type TaskSummary,
 } from "../shared/types";
 import { dispatchKeyboardContextMenu } from "./context-menu";
 import {
@@ -55,6 +57,11 @@ import { useNoteEditorInstance } from "./editor/use-note-editor-instance";
 import "./editor/mobile-editor.css";
 
 const NO_AVAILABLE_NOTES: NoteSummary[] = [];
+
+export type RegisterTaskToggle = (
+  noteId: string,
+  apply: (task: TaskSummary) => boolean,
+) => () => void;
 
 export function NoteEditor({
   note,
@@ -111,6 +118,7 @@ export function NoteEditor({
   onSearchWikiLinkTitles,
   onNavigateToNote,
   onMarkdownReaderChange,
+  registerTaskToggle,
   onMarkdownDirtyChange,
   onToggleSplit,
   isSplitActive = false,
@@ -175,6 +183,7 @@ export function NoteEditor({
   onSearchWikiLinkTitles?: WikiLinkTitleSearch;
   onNavigateToNote?: (id: string) => void;
   onMarkdownReaderChange?: (reader: ((noteId: string) => string | null) | null) => void;
+  registerTaskToggle?: RegisterTaskToggle;
   onMarkdownDirtyChange?: (noteId: string, isDirty: boolean) => void;
   onToggleSplit?: () => void;
   isSplitActive?: boolean;
@@ -304,6 +313,22 @@ export function NoteEditor({
     editorTextStatsSnapshotRef,
     editorTextBlockStatsRef,
   });
+
+  useEffect(() => {
+    return registerTaskToggle?.(note.id, (task) => {
+      const editor = editorInstanceRef.current;
+      if (
+        !editor ||
+        editor.isDestroyed ||
+        activeEditorNoteIdRef.current !== task.noteId ||
+        !applySavedTaskToggle(editor, task)
+      )
+        return false;
+      resetMarkdownDirtyState();
+      onMarkdownDirtyChangeRef.current?.(task.noteId, false);
+      return true;
+    });
+  }, [note.id, onMarkdownDirtyChangeRef, registerTaskToggle, resetMarkdownDirtyState]);
 
   const beginExternalScroll = useCallback(() => {
     cancelOutlineSmoothScroll();
