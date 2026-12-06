@@ -1704,15 +1704,17 @@ test("field queries only cite a passage that contains the requested field", asyn
         return Response.json(
           texts.map((text, index) => ({
             index,
-            score: text.includes("save_note")
-              ? 0.995
-              : text.includes("semanticHeading")
-                ? 0.993
-                : text.includes("合理成本")
-                  ? 0.99
-                  : text.includes("expectedVersion")
-                    ? 0.98
-                    : 0.05,
+            score: text.includes("审计记录")
+              ? 0.997
+              : text.includes("save_note")
+                ? 0.995
+                : text.includes("semanticHeading")
+                  ? 0.993
+                  : text.includes("合理成本")
+                    ? 0.99
+                    : text.includes("expectedVersion")
+                      ? 0.98
+                      : 0.05,
           })),
         );
       }
@@ -1757,6 +1759,32 @@ test("field queries only cite a passage that contains the requested field", asyn
         "semanticHeading 小节路径，例如「实战 / 分屏」；缺失正常。",
       ].join("\n"),
     );
+    const headingAnswer = createNote(
+      database,
+      "u",
+      "b",
+      "MCP 版本字段",
+      [
+        "# MCP 版本字段",
+        "",
+        "## 3. save_note upsert 需要 expectedVersion",
+        "",
+        "这增加一步版本读取，但这是合理成本。",
+      ].join("\n"),
+    );
+    const audit = createNote(
+      database,
+      "u",
+      "b",
+      "审计记录",
+      [
+        "# 审计记录",
+        "",
+        "## 字段复测",
+        "",
+        "更新笔记需要什么版本字段：`expectedVersion` 的检查结果已记录，覆盖测试通过。",
+      ].join("\n"),
+    );
     const env = {
       XIANGYING_EMBEDDING_URL: String(provider.url),
       XIANGYING_EMBEDDING_MODEL: "fixture",
@@ -1776,9 +1804,16 @@ test("field queries only cite a passage that contains the requested field", asyn
     expect(result.notes?.find((entry) => entry.id === prose)?.semanticSnippet).toBeUndefined();
     expect(result.notes?.find((entry) => entry.id === tool)?.semanticSnippet).toBeUndefined();
     expect(result.notes?.find((entry) => entry.id === heading)?.semanticSnippet).toBeUndefined();
+    expect(result.notes?.find((entry) => entry.id === audit)?.semanticSnippet).toBeUndefined();
     expect(result.notes?.find((entry) => entry.id === field)?.semanticSnippet).toContain(
       "expectedVersion",
     );
+    const headingResult = result.notes?.find((entry) => entry.id === headingAnswer);
+    expect(headingResult?.semanticSnippet).toBe("3. save_note upsert 需要 expectedVersion");
+    expect(headingResult?.semanticEvidence?.anchor).toMatchObject({
+      kind: "text",
+      quote: "3. save_note upsert 需要 expectedVersion",
+    });
   } finally {
     database.close();
     await provider.stop(true);

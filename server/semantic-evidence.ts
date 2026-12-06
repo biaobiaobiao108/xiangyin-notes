@@ -903,3 +903,39 @@ export function selectSemanticEvidence(
     direct: selected.passage.answersQuery,
   };
 }
+
+export function selectHeadingEvidence(
+  title: string,
+  source: Projection,
+  config: Parameters<typeof semanticChunks>[2],
+  heading: string[] | undefined,
+  query: string,
+  offset?: number,
+) {
+  const target = heading?.at(-1)?.trim();
+  if (!target) return;
+  const normalizedTarget = normalizeSemanticText(target);
+  const candidates = source.spans.filter(
+    (span) =>
+      span.kind === "heading" &&
+      normalizeSemanticText(source.text.slice(span.start, span.end)).trim() === normalizedTarget,
+  );
+  const span =
+    (offset === undefined ? undefined : candidates.filter(({ start }) => start <= offset).at(-1)) ??
+    candidates[0];
+  if (!span) return;
+  return selectSemanticEvidence(
+    title,
+    source,
+    config,
+    [
+      {
+        ordinal: -1,
+        score: 1,
+        text: "\n" + source.text.slice(span.start, span.end),
+        range: { start: span.start, end: span.end },
+      },
+    ],
+    query,
+  );
+}

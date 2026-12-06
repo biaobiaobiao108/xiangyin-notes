@@ -22,6 +22,7 @@ import {
   SEMANTIC_EVIDENCE_CANDIDATES,
   SEMANTIC_EVIDENCE_SCORE_GAP,
   selectSemanticEvidence,
+  selectHeadingEvidence,
 } from "./semantic-evidence";
 import { fusePassages, passageTerms, removeQueryEcho, rerankPassages } from "./semantic-hybrid";
 import {
@@ -1640,26 +1641,69 @@ const FIELD_BOUND_AFTER_IS =
 const FIELD_BOUND_BEFORE =
   /(?:字段|参数|属性|变量|配置项|field|param|property)\s*(?:名|名称)?\s*[:：=]?\s*(?:为|是|叫|名为)?\s*$/iu;
 
+function fieldTokens(text: string) {
+  const body = text.normalize("NFKC");
+  return [...body.matchAll(/`([^`\n]{1,80})`|\b[A-Za-z][A-Za-z0-9_.-]*\b/gu)].map((match) => {
+    const token = (match[1] ?? match[0]).trim().replace(/[.,;:]+$/u, "");
+    const index = match.index ?? 0;
+    return {
+      token,
+      before: body.slice(Math.max(0, index - 24), index),
+      after: body.slice(index + match[0].length, index + match[0].length + 24),
+    };
+  });
+}
+
+function boundFieldToken({ token, before, after }: ReturnType<typeof fieldTokens>[number]) {
+  if (!token) return false;
+  if (SNAKE_FIELD.test(token)) return true;
+  if (
+    FIELD_BOUND_AFTER.test(after) ||
+    FIELD_BOUND_AFTER_IS.test(after) ||
+    FIELD_BOUND_BEFORE.test(before)
+  )
+    return true;
+  return FIELD_IDENTIFIER.test(token) && /^\s*\|/u.test(after) && /^\s*\|[^\n]*$/mu.test(before);
+}
+
+function hasBoundFieldValue(text: string) {
+  const body = text.normalize("NFKC");
+  if (!FIELD_KEYWORD.test(body)) return false;
+  return fieldTokens(body).some(boundFieldToken);
+}
+
 function hasFieldValue(text: string) {
   const body = text.normalize("NFKC");
   if (!FIELD_KEYWORD.test(body)) return false;
-  for (const match of body.matchAll(/`([^`\n]{1,80})`|\b[A-Za-z][A-Za-z0-9_.-]*\b/gu)) {
-    const token = (match[1] ?? match[0]).trim().replace(/[.,;:]+$/u, "");
-    if (!token) continue;
-    if (FIELD_NAME.test(token) || SNAKE_FIELD.test(token)) return true;
-    const index = match.index ?? 0;
-    const before = body.slice(Math.max(0, index - 24), index);
-    const after = body.slice(index + match[0].length, index + match[0].length + 24);
-    if (
-      FIELD_BOUND_AFTER.test(after) ||
-      FIELD_BOUND_AFTER_IS.test(after) ||
-      FIELD_BOUND_BEFORE.test(before)
-    )
-      return true;
-    if (FIELD_IDENTIFIER.test(token) && /^\s*\|/u.test(after) && /^\s*\|[^\n]*$/mu.test(before))
-      return true;
+  return fieldTokens(body).some(
+    (field) =>
+      Boolean(field.token) &&
+      (FIELD_NAME.test(field.token) || SNAKE_FIELD.test(field.token) || boundFieldToken(field)),
+  );
+}
+
+function fieldQueryEcho(query: string, text: string) {
+  const compact = (value: string) =>
+    value
+      .normalize("NFKC")
+      .toLowerCase()
+      .replace(/[\s\p{P}\p{S}]+/gu, "");
+  const body = compact(text);
+  if (!body) return false;
+  const forms = new Set([compact(query)]);
+  const subjects = subjectTokens(query);
+  if (subjects.length) {
+    const withoutSubjects = subjects.reduce(
+      (value, subject) => value.replaceAll(subject, ""),
+      compact(query),
+    );
+    if (withoutSubjects.length >= 4) forms.add(withoutSubjects);
   }
-  return false;
+  return [...forms].some(
+    (form) =>
+      form.length > 0 &&
+      (body.startsWith(form) || (body.includes(form) && body.length <= form.length + 20)),
+  );
 }
 
 async function structuredSearchResults(
@@ -1783,6 +1827,7 @@ async function structuredSearchResults(
   const notes: NoteSummary[] = [];
   const windowQuery = isExplicitWindowQuery(query);
   const operationQuery = isOperationQuery(query);
+  const fieldQuery = !windowQuery && FIELD_QUERY.test(query);
   const actionMatchers = windowQuery ? (queryWindowActionMatchers(query) ?? []) : [];
   const targets = new Set(subjectTokens(query));
   const evidencePool = Math.min(byNote.size, SEMANTIC_SEARCH_LIMIT);
@@ -1970,18 +2015,39 @@ async function structuredSearchResults(
       });
       continue;
     }
-    if (
-      !windowQuery &&
-      FIELD_QUERY.test(query) &&
-      chosenEvidence.semanticSnippet &&
-      !hasFieldValue(chosenEvidence.semanticSnippet)
-    ) {
-      const heading: string[] = JSON.parse(chosenPassage.heading);
-      notes.push({
-        ...summary,
-        semanticEvidence: { version: 1, heading: heading.length ? heading : undefined },
-      });
-      continue;
+    if (fieldQuery) {
+      const snippet = chosenEvidence.semanticSnippet;
+      const directAnswer =
+        snippet !== undefined &&
+        hasFieldValue(snippet) &&
+        (hasBoundFieldValue(snippet) || relatedEvidenceMatches(query, snippet)) &&
+        !fieldQueryEcho(query, snippet);
+      if (!directAnswer) {
+        const headingPath: string[] = JSON.parse(chosenPassage.heading);
+        const headingEvidence = selectHeadingEvidence(
+          row.title,
+          source,
+          config,
+          headingPath,
+          query,
+          chosenPassage.start_offset,
+        );
+        const headingSnippet = headingEvidence?.semanticSnippet;
+        if (
+          headingEvidence &&
+          headingSnippet &&
+          hasFieldValue(headingSnippet) &&
+          !fieldQueryEcho(query, headingSnippet)
+        ) {
+          chosenEvidence = headingEvidence;
+        } else {
+          notes.push({
+            ...summary,
+            semanticEvidence: { version: 1, heading: headingPath.length ? headingPath : undefined },
+          });
+          continue;
+        }
+      }
     }
     const { semanticEvidence, semanticSnippet } = chosenEvidence;
     const related: NonNullable<NoteSummary["semanticRelatedEvidence"]> = [];
