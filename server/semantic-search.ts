@@ -1851,6 +1851,7 @@ function operationCitationMatches(
   heading: string[],
   direct = false,
   codeText?: string,
+  codeLanguage?: string,
 ) {
   const evidence = kind === "code" ? (codeText ?? text) : text;
   const body = evidence.normalize("NFKC").toLowerCase();
@@ -1859,7 +1860,9 @@ function operationCitationMatches(
     return false;
   if (kind === "prose" && /[:：]\s*$/u.test(evidence)) return false;
   if (kind === "code" || kind === "prose")
-    return direct || procedureEvidenceAnswers(query, evidence, { kind, heading });
+    return (
+      direct || procedureEvidenceAnswers(query, evidence, { kind, heading, language: codeLanguage })
+    );
   if (!structuralValueBound(evidence, kind)) return false;
   const hits = positive.filter((term) => body.includes(term));
   return hits.length >= Math.min(2, positive.length);
@@ -2127,6 +2130,7 @@ async function structuredSearchResults(
                   JSON.parse(passage.heading),
                   evidence.direct,
                   evidence.codeText,
+                  evidence.codeLanguage,
                 )
               );
             return false;
@@ -2343,6 +2347,7 @@ async function structuredSearchResults(
           JSON.parse(chosenPassage.heading),
           chosenEvidence.direct,
           chosenEvidence.codeText,
+          chosenEvidence.codeLanguage,
         ))
     ) {
       const heading: string[] = JSON.parse(chosenPassage.heading);

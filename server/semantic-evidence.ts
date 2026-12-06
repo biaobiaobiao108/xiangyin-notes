@@ -24,6 +24,7 @@ type Passage = {
   answersQuery: boolean;
   clippedStart?: boolean;
   codeText?: string;
+  codeLanguage?: string;
 };
 
 const WINDOW = /窗口|窗格|分屏/u;
@@ -676,7 +677,16 @@ function makePassage(
       );
     if (span.kind === "code" && !query.code && rank < 12 && !answersQuery) continue;
     const readableOverlap = Math.min(overlap, MAX_SNIPPET_GRAPHEMES);
-    const passage = { span, range, heading, rank, answersQuery, clippedStart, codeText };
+    const passage = {
+      span,
+      range,
+      heading,
+      rank,
+      answersQuery,
+      clippedStart,
+      codeText,
+      codeLanguage: span.kind === "code" ? span.language : undefined,
+    };
     if (!best || (comparePassages(passage, best) || readableOverlap - bestOverlap) > 0) {
       best = passage;
       bestOverlap = readableOverlap;
@@ -856,6 +866,7 @@ export function selectSemanticEvidence(
   ordinal?: number;
   direct?: boolean;
   codeText?: string;
+  codeLanguage?: string;
   fallback?: "unaligned" | "empty" | "preview";
 } {
   const matches = new Map(candidates.map((candidate) => [candidate.ordinal, candidate]));
@@ -921,6 +932,7 @@ export function selectSemanticEvidence(
         ordinal: selected.ordinal,
         direct: false,
         codeText: selected.passage.codeText,
+        codeLanguage: selected.passage.codeLanguage,
       };
     const nearby = nearbyAnswer(source, selected.passage, queryInfo);
     if (nearby)
@@ -930,6 +942,7 @@ export function selectSemanticEvidence(
         ordinal: selected.ordinal,
         direct: nearby.answersQuery,
         codeText: nearby.codeText,
+        codeLanguage: nearby.codeLanguage,
       };
   }
   const preview = compactNotePreview(source, hits.get(0), selected.passage, headings, queryInfo);
@@ -942,6 +955,7 @@ export function selectSemanticEvidence(
       ordinal: selected.ordinal,
       direct: false,
       codeText: selected.passage.codeText,
+      codeLanguage: selected.passage.codeLanguage,
     };
   return {
     ...presentation(source, selected.passage),
@@ -949,6 +963,7 @@ export function selectSemanticEvidence(
     ordinal: selected.ordinal,
     direct: selected.passage.answersQuery,
     codeText: selected.passage.codeText,
+    codeLanguage: selected.passage.codeLanguage,
   };
 }
 
