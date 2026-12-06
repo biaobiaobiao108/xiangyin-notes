@@ -927,6 +927,7 @@ export async function initializeDatabase(
   );
   try {
     assertSchemaMatches(database, expectedAtStoredVersion, version);
+    if (version === currentSchemaVersion) return;
   } finally {
     expectedAtStoredVersion.close();
   }
