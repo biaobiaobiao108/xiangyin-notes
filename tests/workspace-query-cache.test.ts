@@ -1,4 +1,11 @@
 import { queryKeys } from "../app/core/query-keys";
+import {
+  clearNoteListCachePages,
+  clearNoteListCachesForView,
+  removeNotesFromListCachePages,
+  removeNotesFromNoteListCaches,
+} from "../app/core/query-cache";
+import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, test } from "bun:test";
 import type { KanbanCard, TaskSummary } from "../shared/types";
 import {
@@ -140,4 +147,71 @@ test("search mode shares the ordinary list cache until a semantic query is submi
   expect(
     queryKeys.notes.list("user", { view: "trash", query: "想法", searchMode: "keyword" }),
   ).toEqual(queryKeys.notes.list("user", { view: "trash", query: "想法", searchMode: "semantic" }));
+});
+
+describe("note list cache updates", () => {
+  const first = card("note-1", 1).note;
+  const second = card("note-2", 2).note;
+  const third = card("note-3", 3).note;
+  const current = {
+    pages: [
+      { notes: [first, second], total: 3, hasMore: true, nextCursor: "next" },
+      { notes: [third], total: 3, hasMore: false, nextCursor: null },
+    ],
+    pageParams: [undefined, "next"],
+  };
+
+  test("removes deleted notes from every cached page and lowers totals", () => {
+    const next = removeNotesFromListCachePages(current, new Set(["note-2"]));
+    expect(next?.pages[0]?.notes.map((note) => note.id)).toEqual(["note-1"]);
+    expect(next?.pages[0]?.total).toBe(2);
+    expect(next?.pages[1]?.notes.map((note) => note.id)).toEqual(["note-3"]);
+    expect(next?.pages[1]?.total).toBe(2);
+    expect(next?.pages[0]?.nextCursor).toBe("next");
+  });
+
+  test("leaves the cache untouched when the note is absent", () => {
+    expect(removeNotesFromListCachePages(current, new Set(["missing"]))).toBe(current);
+  });
+
+  test("purges the note from every cached view and notebook scope", () => {
+    const queryClient = new QueryClient();
+    const allKey = queryKeys.notes.list("user", { view: "all", query: "" });
+    const notebookKey = queryKeys.notes.list("user", {
+      view: "all",
+      query: "",
+      notebookId: "book-1",
+    });
+    queryClient.setQueryData(allKey, current);
+    queryClient.setQueryData(notebookKey, current);
+
+    removeNotesFromNoteListCaches(queryClient, "user", ["note-2"]);
+
+    for (const key of [allKey, notebookKey]) {
+      expect(
+        queryClient.getQueryData<typeof current>(key)?.pages[0]?.notes.map((note) => note.id),
+      ).toEqual(["note-1"]);
+    }
+  });
+
+  test("clears a list after every row in the view was removed", () => {
+    const next = clearNoteListCachePages(current);
+    expect(next?.pages[0]?.notes).toEqual([]);
+    expect(next?.pages[0]?.total).toBe(0);
+    expect(next?.pages[0]?.hasMore).toBe(false);
+    expect(next?.pages[0]?.nextCursor).toBeNull();
+  });
+
+  test("clears every cached trash scope without touching other views", () => {
+    const queryClient = new QueryClient();
+    const trashKey = queryKeys.notes.list("user", { view: "trash", query: "" });
+    const allKey = queryKeys.notes.list("user", { view: "all", query: "" });
+    queryClient.setQueryData(trashKey, current);
+    queryClient.setQueryData(allKey, current);
+
+    clearNoteListCachesForView(queryClient, "user", "trash");
+
+    expect(queryClient.getQueryData<typeof current>(trashKey)?.pages[0]?.notes).toEqual([]);
+    expect(queryClient.getQueryData<typeof current>(allKey)?.pages[0]?.notes).toHaveLength(2);
+  });
 });

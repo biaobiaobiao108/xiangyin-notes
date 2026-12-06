@@ -11,16 +11,15 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import type { Note, NoteSummary, Notebook, NoteView } from "../../../shared/types";
 import { ApiError } from "../../api";
-import { invalidateInactiveNoteLists, invalidateNoteLists } from "../../core/query-cache";
-import { queryKeys } from "../../core/query-keys";
 import {
-  errorMessage,
-  preserveNewerNoteSummaries,
-  shouldKeepActiveNoteInList,
-  sortNotes,
-  toNoteSummary,
-  type NoteUpdatedPosition,
-} from "../helpers";
+  clearNoteListCachesForView,
+  invalidateInactiveNoteLists,
+  invalidateNoteLists,
+  removeNotesFromNoteListCaches,
+} from "../../core/query-cache";
+import { queryKeys } from "../../core/query-keys";
+import { errorMessage, type NoteUpdatedPosition } from "../helpers";
+import { buildNoteListSnapshot } from "./note-list-snapshot";
 import { semanticSearchPage, useNotesListQuery } from "./notes-query";
 
 type Ref<T> = { current: T };
@@ -40,6 +39,7 @@ type Options = {
   nextNotesCursorRef: Ref<string | null>;
   trashOperationsRef: Ref<Set<string>>;
   selectedRef: Ref<Note | null>;
+  activeNoteIdRef: Ref<string | null>;
   selectedIdRef: Ref<string | null>;
   isMissingDraft: (noteId: string) => boolean;
   missingDraftNotes: Note[];
@@ -69,6 +69,7 @@ export function useWorkspaceNoteList({
   nextNotesCursorRef,
   trashOperationsRef,
   selectedRef,
+  activeNoteIdRef,
   selectedIdRef,
   isMissingDraft,
   missingDraftNotes,
@@ -119,50 +120,33 @@ export function useWorkspaceNoteList({
     if (pendingLinkedNoteRef.current || emptyingTrash) return;
     const pages = data?.pages;
     if (!pages?.length) return;
-    const latestNotes = pages.flatMap((page) => page.notes);
-    const active = selectedRef.current;
-    const latest = preserveNewerNoteSummaries(latestNotes, notesRef.current).filter(
-      (note) => !trashOperationsRef.current.has(note.id),
-    );
-    const injected = new Map<string, NoteSummary>();
-    for (const note of searchMode === "semantic" && deferredQuery ? [] : missingDraftNotes) {
-      if (shouldKeepActiveNoteInList(note, notebooks, view, deferredQuery, notebookId))
-        injected.set(note.id, toNoteSummary(note));
-    }
-    if (
-      !(searchMode === "semantic" && deferredQuery) &&
-      active &&
-      !latest.some((note) => note.id === active.id) &&
-      (isMissingDraft(active.id) ||
-        shouldKeepActiveNoteInList(active, notebooks, view, deferredQuery, notebookId))
-    )
-      injected.set(active.id, toNoteSummary(active));
-    const notesToDisplay = [
-      ...Array.from(injected.values()).filter(
-        (note) => !latest.some((current) => current.id === note.id),
-      ),
-      ...latest,
-    ];
-    const orderedNotes = sortNotes(notesToDisplay);
-    const total = Math.max(pages[0]?.total ?? 0, orderedNotes.length);
-    const lastPage = pages.at(-1);
-    const nextCursor = lastPage && "nextCursor" in lastPage ? (lastPage.nextCursor ?? null) : null;
-    const boundary = lastPage?.notes.at(-1) ?? null;
-    setTotalNotes(total);
-    setHasMoreNotes(Boolean(hasNextPage));
-    nextNotesCursorRef.current = nextCursor;
-    updatedPageBoundaryRef.current = boundary;
-    replaceList(orderedNotes);
-    const currentSelectedId = selectedIdRef.current;
-    const nextSelectedId =
-      currentSelectedId && orderedNotes.some((note) => note.id === currentSelectedId)
-        ? currentSelectedId
-        : (orderedNotes[0]?.id ?? null);
-    setSelectedId(nextSelectedId);
-    pruneNoteSelectionTo(orderedNotes.map((note) => note.id));
+    const snapshot = buildNoteListSnapshot({
+      pages,
+      currentNotes: notesRef.current,
+      excludedNoteIds: trashOperationsRef.current,
+      missingDraftNotes,
+      active: selectedRef.current,
+      activeNoteId: activeNoteIdRef.current,
+      selectedId: selectedIdRef.current,
+      notebooks,
+      view,
+      query: deferredQuery,
+      notebookId,
+      searchMode,
+      hasNextPage,
+      isMissingDraft,
+    });
+    setTotalNotes(snapshot.total);
+    setHasMoreNotes(snapshot.hasMore);
+    nextNotesCursorRef.current = snapshot.nextCursor;
+    updatedPageBoundaryRef.current = snapshot.boundary;
+    replaceList(snapshot.notes);
+    setSelectedId(snapshot.selectedId);
+    pruneNoteSelectionTo(snapshot.notes.map((note) => note.id));
     playPendingListTransition();
   }, [
     deferredQuery,
+    activeNoteIdRef,
     searchMode,
     emptyingTrash,
     isMissingDraft,
@@ -224,6 +208,17 @@ export function useWorkspaceNoteList({
     void invalidateNoteLists(queryClient, userId);
   }, [queryClient, userId]);
 
+  const removeNotesFromCaches = useCallback(
+    (noteIds: readonly string[]) => {
+      removeNotesFromNoteListCaches(queryClient, userId, noteIds);
+    },
+    [queryClient, userId],
+  );
+
+  const clearTrashNoteListCaches = useCallback(() => {
+    clearNoteListCachesForView(queryClient, userId, "trash");
+  }, [queryClient, userId]);
+
   const reloadNotes = useCallback(() => {
     invalidateInactiveLists();
     void refetch();
@@ -238,6 +233,8 @@ export function useWorkspaceNoteList({
     loadMoreError,
     isLoadingMore: isFetchingNextPage,
     reloadNotes,
+    removeNotesFromCaches,
+    clearTrashNoteListCaches,
     invalidateInactiveNoteLists: invalidateInactiveLists,
     invalidateAllNoteLists: invalidateAllLists,
     updatedPageBoundaryRef,

@@ -216,6 +216,7 @@ export function useWorkspaceRuntime({
     toggleViewLayout,
     invalidateCollections,
     reloadNotes: noteList.reload,
+    clearTrashNoteListCaches: noteList.clearTrashNoteListCaches,
     invalidateInactiveNoteLists: noteList.invalidateInactiveNoteLists,
     navigationIntentRef,
     searchOriginRef,

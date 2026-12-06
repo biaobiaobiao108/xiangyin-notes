@@ -1,5 +1,5 @@
-import { hashKey, type QueryClient, type QueryKey } from "@tanstack/react-query";
-import type { Note } from "../../shared/types";
+import { hashKey, type InfiniteData, type QueryClient, type QueryKey } from "@tanstack/react-query";
+import type { Note, NoteSummary, NoteView } from "../../shared/types";
 import { queryKeys } from "./query-keys";
 
 function sameQueryKey(left: QueryKey, right: QueryKey) {
@@ -85,4 +85,87 @@ export function patchCachedServerNote(
     if (typeof patch.version === "number" && patch.version < current.version) return current;
     return { ...current, ...patch };
   });
+}
+
+type NoteListCachePage = {
+  notes: NoteSummary[];
+  total?: number;
+  hasMore?: boolean;
+  nextCursor?: string | null;
+};
+type NoteListCache = InfiniteData<NoteListCachePage>;
+
+function noteListView(queryKey: QueryKey): NoteView | null {
+  const scope = queryKey[3];
+  if (!scope || typeof scope !== "object" || !("view" in scope)) return null;
+  const view = scope.view;
+  return view === "all" || view === "inbox" || view === "favorites" || view === "trash"
+    ? view
+    : null;
+}
+
+export function removeNotesFromListCachePages<Page extends NoteListCachePage, PageParam = unknown>(
+  data: InfiniteData<Page, PageParam> | undefined,
+  noteIds: ReadonlySet<string>,
+): InfiniteData<Page, PageParam> | undefined {
+  if (!data?.pages.length || !noteIds.size) return data;
+  const removed = new Set(
+    data.pages.flatMap((page) =>
+      page.notes.filter((note) => noteIds.has(note.id)).map((n) => n.id),
+    ),
+  );
+  if (!removed.size) return data;
+  return {
+    ...data,
+    pages: data.pages.map((page) => ({
+      ...page,
+      notes: page.notes.filter((note) => !removed.has(note.id)),
+      total: typeof page.total === "number" ? Math.max(0, page.total - removed.size) : page.total,
+    })),
+  };
+}
+
+export function removeNotesFromNoteListCaches(
+  queryClient: QueryClient,
+  userId: string | null,
+  noteIds: readonly string[],
+) {
+  if (!userId || !noteIds.length) return;
+  const removed = new Set(noteIds);
+  void queryClient.cancelQueries({ queryKey: queryKeys.notes.listPrefix(userId) });
+  queryClient.setQueriesData<NoteListCache>(
+    { queryKey: queryKeys.notes.listPrefix(userId) },
+    (data) => removeNotesFromListCachePages(data, removed),
+  );
+}
+
+export function clearNoteListCachePages<Page extends NoteListCachePage, PageParam = unknown>(
+  data: InfiniteData<Page, PageParam> | undefined,
+): InfiniteData<Page, PageParam> | undefined {
+  if (!data?.pages.length) return data;
+  return {
+    ...data,
+    pages: data.pages.map((page) => ({
+      ...page,
+      notes: [],
+      ...(typeof page.total === "number" ? { total: 0 } : {}),
+      ...("hasMore" in page ? { hasMore: false } : {}),
+      ...("nextCursor" in page ? { nextCursor: null } : {}),
+    })),
+  };
+}
+
+/** Clear every cached list for one view after a server mutation invalidates all its rows. */
+export function clearNoteListCachesForView(
+  queryClient: QueryClient,
+  userId: string | null,
+  view: NoteView,
+) {
+  if (!userId) return;
+  const predicate = (query: { queryKey: QueryKey }) => noteListView(query.queryKey) === view;
+  void queryClient.cancelQueries({ queryKey: queryKeys.notes.listPrefix(userId), predicate });
+  queryClient.setQueriesData<NoteListCache>(
+    { queryKey: queryKeys.notes.listPrefix(userId), predicate },
+    clearNoteListCachePages,
+  );
 }

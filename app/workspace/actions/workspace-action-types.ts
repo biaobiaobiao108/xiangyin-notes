@@ -54,6 +54,7 @@ export type UseWorkspaceActionsOptions = {
   toggleViewLayout: () => void;
   invalidateCollections: () => void;
   reloadNotes: () => void;
+  clearTrashNoteListCaches: () => void;
   invalidateInactiveNoteLists: () => void;
   navigationIntentRef: MutableRefObject<number>;
   searchOriginRef: MutableRefObject<{ view: NoteView; notebookId?: string } | null>;
@@ -87,6 +88,7 @@ export const contentActionKeys = [
   "mobile",
   "persistRef",
   "reloadNotes",
+  "clearTrashNoteListCaches",
   "invalidateCollections",
   "flushEditorDraftRef",
   "searchOriginRef",

@@ -25,6 +25,7 @@ function captureListChanges() {
   const notesRef = { current: [note("one", 3), note("two", 2), note("three", 1)] };
   const activeNoteIdRef = { current: "two" as string | null };
   const selected: Array<string | null> = [];
+  const cacheRemoved: string[] = [];
   let changes!: ReturnType<typeof useWorkspaceListChanges>;
   const originalDocument = globalThis.document;
   const originalElement = globalThis.Element;
@@ -39,6 +40,7 @@ function captureListChanges() {
         },
         setTotalNotes: () => undefined,
         activeNoteIdRef,
+        removeNotesFromCaches: (ids) => cacheRemoved.push(...ids),
         selectNote: (id) => selected.push(id),
         setCardEditingNoteId: () => undefined,
         splitNoteIdRef: { current: null },
@@ -70,6 +72,7 @@ function captureListChanges() {
     notesRef,
     activeNoteIdRef,
     selected,
+    cacheRemoved,
     restore: () => {
       (globalThis as unknown as { document: unknown }).document = originalDocument;
       (globalThis as unknown as { Element: unknown }).Element = originalElement;
@@ -86,6 +89,7 @@ describe("workspace list removal", () => {
       expect(captured.notesRef.current.map((item) => item.id)).toEqual(["one", "three"]);
       expect(captured.activeNoteIdRef.current).toBe("two");
       expect(captured.selected).toEqual([]);
+      expect(captured.cacheRemoved).toEqual(["two"]);
     } finally {
       captured.restore();
     }
@@ -98,6 +102,19 @@ describe("workspace list removal", () => {
 
       expect(captured.notesRef.current.map((item) => item.id)).toEqual(["one", "three"]);
       expect(captured.selected).toEqual(["three"]);
+      expect(captured.cacheRemoved).toEqual(["two"]);
+    } finally {
+      captured.restore();
+    }
+  });
+
+  test("purges every removed row from cached note lists for batch removal", () => {
+    const captured = captureListChanges();
+    try {
+      captured.changes.removeManyFromList(["one", "three"]);
+
+      expect(captured.notesRef.current.map((item) => item.id)).toEqual(["two"]);
+      expect(captured.cacheRemoved).toEqual(["one", "three"]);
     } finally {
       captured.restore();
     }

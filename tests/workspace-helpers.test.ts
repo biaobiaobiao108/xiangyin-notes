@@ -8,6 +8,7 @@ import {
   searchResultLabel,
   notebookColorOptions,
   notebookIconOptions,
+  shouldInjectActiveNote,
   shouldKeepActiveNoteInList,
 } from "../app/workspace/helpers";
 
@@ -74,6 +75,20 @@ describe("active note list membership", () => {
     expect(
       shouldKeepActiveNoteInList({ ...note, notebookId: "inbox" }, notebooks, "inbox", ""),
     ).toBe(true);
+  });
+
+  test("does not inject a previous selection after deletion moves to the next note", () => {
+    const base = {
+      active: note,
+      presentInList: false,
+      missingDraft: false,
+      inCurrentScope: true,
+    };
+    expect(shouldInjectActiveNote({ ...base, activeNoteId: note.id })).toBe(true);
+    expect(shouldInjectActiveNote({ ...base, activeNoteId: "note-2" })).toBe(false);
+    expect(shouldInjectActiveNote({ ...base, activeNoteId: note.id, presentInList: true })).toBe(
+      false,
+    );
   });
 });
 

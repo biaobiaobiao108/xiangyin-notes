@@ -32,6 +32,7 @@ export function useWorkspaceListChanges({
   setCardEditingNoteId,
   splitNoteIdRef,
   closeSplitRef,
+  removeNotesFromCaches,
   listScopeRef,
   listScope,
   nextNotesCursorRef,
@@ -50,6 +51,7 @@ export function useWorkspaceListChanges({
   setCardEditingNoteId: Setter<string | null>;
   splitNoteIdRef: Ref<string | null>;
   closeSplitRef: Ref<() => void>;
+  removeNotesFromCaches: (noteIds: readonly string[]) => void;
   listScopeRef: Ref<string>;
   listScope: string;
   nextNotesCursorRef: Ref<string | null>;
@@ -62,6 +64,7 @@ export function useWorkspaceListChanges({
 }) {
   const removeFromList = useCallback(
     (noteId: string, options?: { selectNext?: boolean }) => {
+      removeNotesFromCaches([noteId]);
       const restoreFocus =
         document.activeElement instanceof Element &&
         Boolean(document.activeElement.closest(".note-list-panel"));
@@ -84,6 +87,7 @@ export function useWorkspaceListChanges({
       activeNoteIdRef,
       closeSplitRef,
       notesRef,
+      removeNotesFromCaches,
       replaceList,
       selectNote,
       setCardEditingNoteId,
@@ -131,6 +135,7 @@ export function useWorkspaceListChanges({
   );
   const removeManyFromList = useCallback(
     (noteIds: string[]) => {
+      removeNotesFromCaches(noteIds);
       const restoreFocus =
         document.activeElement instanceof Element &&
         Boolean(document.activeElement.closest(".note-list-panel"));
@@ -171,6 +176,7 @@ export function useWorkspaceListChanges({
       closeSplitRef,
       notesRef,
       replaceList,
+      removeNotesFromCaches,
       selectNote,
       setCardEditingNoteId,
       setTotalNotes,

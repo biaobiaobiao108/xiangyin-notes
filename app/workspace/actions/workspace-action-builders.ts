@@ -17,6 +17,7 @@ export function buildTrashActionsOptions(sources: ContentActionSources): UseTras
     dialogs,
     notices,
     reloadNotes,
+    clearTrashNoteListCaches,
     invalidateCollections,
     flushEditorDraftRef,
   } = sources;
@@ -45,6 +46,7 @@ export function buildTrashActionsOptions(sources: ContentActionSources): UseTras
       invalidateCollections,
       removeFromList: listChanges.removeFromList,
       removeManyFromList: listChanges.removeManyFromList,
+      clearTrashCaches: clearTrashNoteListCaches,
       replaceList: collection.replaceList,
       selectNote: editorState.selectNote,
       reloadNotes,

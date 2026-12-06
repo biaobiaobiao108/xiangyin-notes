@@ -3,6 +3,7 @@ import { api } from "../app/api";
 import {
   performBatchDelete,
   performBatchRestore,
+  performEmptyTrash,
   restoreNoteFromTrashList,
   type UseTrashActionsOptions,
 } from "../app/workspace/actions/trash-commands";
@@ -28,7 +29,11 @@ function note(overrides: Partial<NoteSummary> = {}): NoteSummary {
 
 function createOptions(target: NoteSummary) {
   const notesRef = { current: [target] };
-  const calls: { deleted: string[]; removed: string[] } = { deleted: [], removed: [] };
+  const calls: { deleted: string[]; removed: string[]; trashCachesCleared: number } = {
+    deleted: [],
+    removed: [],
+    trashCachesCleared: 0,
+  };
   const options: UseTrashActionsOptions = {
     state: { view: "all", totalNotes: 1, pendingTrashCount: 0 },
     refs: {
@@ -50,6 +55,9 @@ function createOptions(target: NoteSummary) {
       invalidateCollections: () => undefined,
       removeFromList: (id) => calls.removed.push(id),
       removeManyFromList: (ids) => calls.deleted.push(...ids),
+      clearTrashCaches: () => {
+        calls.trashCachesCleared += 1;
+      },
       replaceList: (notes) => {
         notesRef.current = notes;
       },
@@ -126,4 +134,18 @@ test("single restore uses the version captured before the list hides the note", 
 
   expect(versions).toEqual([target.version]);
   expect(calls.removed).toEqual([target.id]);
+});
+
+test("emptying trash clears cached trash pages before the list reloads", async () => {
+  const target = note({ deletedAt: 2 });
+  const { options, calls } = createOptions(target);
+  const original = api.emptyTrash;
+  api.emptyTrash = async () => ({ ok: true, deletedCount: 1 });
+  try {
+    await performEmptyTrash(options);
+  } finally {
+    api.emptyTrash = original;
+  }
+
+  expect(calls.trashCachesCleared).toBe(1);
 });

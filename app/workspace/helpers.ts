@@ -147,6 +147,24 @@ export function preserveNewerNoteSummaries(incoming: NoteSummary[], current: Not
   });
 }
 
+export function shouldInjectActiveNote({
+  active,
+  activeNoteId,
+  presentInList,
+  missingDraft,
+  inCurrentScope,
+}: {
+  active: Pick<Note, "id"> | null;
+  activeNoteId: string | null;
+  presentInList: boolean;
+  missingDraft: boolean;
+  inCurrentScope: boolean;
+}) {
+  return Boolean(
+    active && active.id === activeNoteId && !presentInList && (missingDraft || inCurrentScope),
+  );
+}
+
 export function shouldKeepActiveNoteInList(
   note: Pick<Note, "deletedAt" | "notebookId" | "isFavorite">,
   notebooks: Notebook[],

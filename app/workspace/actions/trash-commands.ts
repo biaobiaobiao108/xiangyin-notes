@@ -28,6 +28,7 @@ export type UseTrashActionsOptions = {
     invalidateCollections: () => void;
     removeFromList: (noteId: string) => void;
     removeManyFromList: (noteIds: string[]) => void;
+    clearTrashCaches: () => void;
     replaceList: (notes: NoteSummary[]) => void;
     selectNote: (noteId: string | null) => void;
     reloadNotes: () => void;
@@ -274,6 +275,7 @@ export async function performEmptyTrash(options: UseTrashActionsOptions) {
     await Promise.all(pendingTrash.map((note) => saveQueue.runSave(note.id)));
     await api.emptyTrash();
     for (const id of localTrashIds) saveQueue.clearPendingForNote(id);
+    list.clearTrashCaches();
     if (scope === refs.listScopeRef.current) {
       list.replaceList([]);
       list.selectNote(null);
