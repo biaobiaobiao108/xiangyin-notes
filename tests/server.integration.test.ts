@@ -163,7 +163,7 @@ describe("Bun Server API", () => {
     });
     const check = await request("/api/export/library", { method: "HEAD" }, login.cookie);
     expect(check.response.status).toBe(200);
-    expect(check.response.headers.get("X-Xiangyin-Missing-Assets")).toBe("0");
+    expect(check.response.headers.get("X-Xiangyin-Export-Estimate")).toMatch(/^\d+$/);
     const download = await handleRequest(
       new Request("http://xiangying.test/api/export/library", {
         headers: { Cookie: login.cookie! },

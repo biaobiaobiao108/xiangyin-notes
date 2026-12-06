@@ -2045,7 +2045,7 @@ test("structured operation evidence accepts code and prose answers", async () =>
       "u",
       "b",
       "导出校验",
-      "## 验证导出压缩包\n\n如何验证导出压缩包？\n\n```sh\nunzip -t archive.zip\n```",
+      "## 验证导出压缩包\n\n运行以下命令验证导出压缩包：\n\n```sh\nunzip -t archive.zip\n```",
     );
     const prose = createNote(
       database,
@@ -2067,6 +2067,13 @@ test("structured operation evidence accepts code and prose answers", async () =>
       "b",
       "注释示例",
       "## 验证导出压缩包\n\n```sh\n# 如何验证导出压缩包：以下仅用于演示\nrm -rf archive.zip\n```",
+    );
+    const wrongCommand = createNote(
+      database,
+      "u",
+      "b",
+      "错误命令",
+      "## 验证导出压缩包\n\n```sh\nrm -rf archive.zip\n```",
     );
     const unrelated = createNote(
       database,
@@ -2098,6 +2105,9 @@ test("structured operation evidence accepts code and prose answers", async () =>
       "unzip -t archive.zip",
     );
     expect(exported.notes?.find((entry) => entry.id === comment)?.semanticSnippet).toBeUndefined();
+    expect(
+      exported.notes?.find((entry) => entry.id === wrongCommand)?.semanticSnippet,
+    ).toBeUndefined();
     expect(
       exported.notes?.find((entry) => entry.id === unrelated)?.semanticSnippet,
     ).toBeUndefined();
@@ -2185,6 +2195,83 @@ test("generic chapter headings keep single-title subject fallback", async () => 
       "Alt+q 关闭 Helix 窗口。",
     );
     expect(helixResult.notes?.find((entry) => entry.id === multi)?.semanticSnippet).toBeUndefined();
+  } finally {
+    database.close();
+    await provider.stop(true);
+  }
+});
+
+test("generic section phrases keep single-title subject fallback", async () => {
+  const provider = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      if (new URL(request.url).pathname === "/rerank") {
+        const { texts } = (await request.json()) as { texts: string[] };
+        return Response.json(texts.map((_, index) => ({ index, score: 0.99 })));
+      }
+      const body = (await request.json()) as { input: string | string[] };
+      const texts = Array.isArray(body.input) ? body.input : [body.input];
+      return Response.json({
+        data: texts.map((_, index) => ({ index, embedding: [1, 0] })),
+      });
+    },
+  });
+  const database = await openDatabase(":memory:");
+  try {
+    database.exec(`INSERT INTO users (id, username, password_hash, password_salt, created_at) VALUES ('u', 'u', 'h', 's', 1);
+      INSERT INTO notebooks (id, user_id, name, created_at, updated_at) VALUES ('b', 'u', 'B', 1, 1);`);
+    const generic = [
+      "Quick Start",
+      "Getting Started",
+      "Configuration",
+      "Advanced",
+      "Basic Usage",
+    ].map((heading, index) =>
+      createNote(
+        database,
+        "u",
+        "b",
+        `Rex 手册 ${index}`,
+        `## 1. ${heading}\n\nCtrl+w → q 关闭当前窗口。`,
+      ),
+    );
+    const configured = createNote(
+      database,
+      "u",
+      "b",
+      "Rex Configuration",
+      "## Rex Configuration\n\nCtrl+w → q 关闭当前窗口。",
+    );
+    const multi = createNote(
+      database,
+      "u",
+      "b",
+      "Rex 与 Helix Quick",
+      "## Quick Start\n\nCtrl+w → q 关闭 Rex 窗口。",
+    );
+    const env = {
+      XIANGYING_EMBEDDING_URL: String(provider.url),
+      XIANGYING_EMBEDDING_MODEL: "fixture",
+      XIANGYING_SEMANTIC_MODE: "hybrid",
+      XIANGYING_RERANK_URL: new URL("/rerank", provider.url).href,
+      XIANGYING_RERANK_MIN_SCORE: "0.5",
+    };
+    const structured = structuredSemanticConfig(semanticConfig(env)!);
+    const embed = async (input: string | string[]) =>
+      (Array.isArray(input) ? input : [input]).map(() => Float32Array.of(1, 0));
+    while (await indexOneSemanticNote(database, structured, new Set(), embed)) {}
+    expect(activateStructuredIndex(database, structured)).toBe(true);
+
+    const result = await semanticSearch(database, env, "u", {
+      query: "Rex 如何关闭窗口",
+    });
+    for (const id of [...generic, configured]) {
+      expect(result.notes?.find((entry) => entry.id === id)?.semanticSnippet).toBe(
+        "Ctrl+w → q 关闭当前窗口。",
+      );
+    }
+    expect(result.notes?.find((entry) => entry.id === multi)?.semanticSnippet).toBeUndefined();
   } finally {
     database.close();
     await provider.stop(true);

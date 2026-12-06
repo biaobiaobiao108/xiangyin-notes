@@ -1622,6 +1622,30 @@ const GENERIC_HEADING = new Set([
   "changelog",
 ]);
 
+const GENERIC_HEADING_PHRASES = new Set([
+  "quick start",
+  "getting started",
+  "configuration",
+  "advanced",
+  "basic usage",
+  "advanced usage",
+  "common usage",
+  "common operations",
+  "setup guide",
+  "user guide",
+  "overview",
+  "introduction",
+  "setup",
+  "installation",
+  "usage",
+  "examples",
+  "troubleshooting",
+  "faq",
+  "reference",
+  "notes",
+  "changelog",
+]);
+
 function subjectTokens(text: string) {
   const tokens = text.normalize("NFKC").match(/\b[A-Za-z][A-Za-z0-9.+-]{2,}\b/g) ?? [];
   return [
@@ -1631,14 +1655,29 @@ function subjectTokens(text: string) {
   ];
 }
 
+function normalizedHeadingSegment(value: string) {
+  return value
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/^\s*\d+(?:\.\d+)*[.、)]?\s*/u, "")
+    .replace(/[`*_~#>|：:]+/gu, " ")
+    .replace(/\s+/gu, " ")
+    .trim();
+}
+
 function headingSubjects(heading: string) {
   try {
     const path = JSON.parse(heading);
-    return new Set(
-      subjectTokens(Array.isArray(path) ? path.join(" ") : String(path)).filter(
-        (subject) => !GENERIC_HEADING.has(subject),
-      ),
-    );
+    const segments = Array.isArray(path) ? path.map(String) : [String(path)];
+    const owners = new Set<string>();
+    for (const segment of segments) {
+      const normalized = normalizedHeadingSegment(segment);
+      if (!normalized || GENERIC_HEADING_PHRASES.has(normalized)) continue;
+      for (const subject of subjectTokens(normalized)) {
+        if (!GENERIC_HEADING.has(subject)) owners.add(subject);
+      }
+    }
+    return owners;
   } catch {
     return new Set<string>();
   }
@@ -1795,6 +1834,7 @@ function operationCitationMatches(
   const { positive, excluded } = queryClauseTerms(query);
   if (excluded.some((term) => term.length >= 2 && !positive.includes(term) && body.includes(term)))
     return false;
+  if (kind === "prose" && /[:：]\s*$/u.test(text)) return false;
   if (kind === "code" || kind === "prose")
     return direct || procedureEvidenceAnswers(query, text, { kind, heading });
   if (!structuralValueBound(text, kind)) return false;

@@ -8,6 +8,7 @@ import {
   jsonError,
   rewriteMarkdownAssetDestinations,
   type RouteContext,
+  type SqliteDatabase,
   type UserRow,
 } from "../core";
 import { referencedAssetIds } from "../note-assets";
@@ -118,6 +119,58 @@ function memoEntryBytes(
   return total;
 }
 
+type LibraryExportEstimate = {
+  notebooks: number;
+  notes: number;
+  memos: number;
+  assets: number;
+  noteBytes: number;
+  memoBytes: number;
+  assetBytes: number;
+};
+
+function estimateLibraryExport(database: SqliteDatabase, userId: string) {
+  return database
+    .query<LibraryExportEstimate, [string, string, string, string, string, string, string]>(
+      `
+      SELECT
+        (SELECT count(*) FROM notebooks WHERE user_id = ?) AS notebooks,
+        (SELECT count(*) FROM notes WHERE user_id = ?) AS notes,
+        (SELECT count(*) FROM memos WHERE user_id = ?) AS memos,
+        (SELECT count(*) FROM image_assets WHERE user_id = ?) AS assets,
+        (SELECT coalesce(sum(length(cast(content_markdown AS blob))), 0)
+          FROM notes WHERE user_id = ?) AS noteBytes,
+        (SELECT coalesce(sum(length(cast(content_markdown AS blob))), 0)
+          FROM memos WHERE user_id = ?) AS memoBytes,
+        (SELECT coalesce(sum(byte_size), 0)
+          FROM image_assets WHERE user_id = ?) AS assetBytes
+    `,
+    )
+    .get(userId, userId, userId, userId, userId, userId, userId);
+}
+
+function checkLibraryExport(ctx: RouteContext, user: UserRow): Response {
+  const active = activeLibraryExports.get(user.id) ?? 0;
+  if (active >= LIBRARY_EXPORT_MAX_ACTIVE_PER_USER)
+    return jsonError(429, "EXPORT_IN_PROGRESS", "已有整库导出正在进行，请稍后重试", {
+      "Cache-Control": "no-store",
+      "Retry-After": "5",
+    });
+  const estimate = estimateLibraryExport(ctx.options.database, user.id);
+  if (!estimate) return jsonError(500, "EXPORT_ESTIMATE_FAILED", "无法检查整库导出大小");
+  const entries = estimate.notebooks + estimate.notes + estimate.memos + estimate.assets + 2;
+  const estimatedBytes =
+    estimate.noteBytes + estimate.memoBytes + estimate.assetBytes + entries * 256;
+  if (entries >= 0xffff || estimatedBytes >= 0xffffffff)
+    return jsonError(413, "EXPORT_TOO_LARGE", "整库内容超过 ZIP 导出大小限制，请使用数据库备份");
+  return new Response(null, {
+    headers: {
+      "Cache-Control": "no-store",
+      "X-Xiangyin-Export-Estimate": String(estimatedBytes),
+    },
+  });
+}
+
 export async function handleLibraryExport(ctx: RouteContext, user: UserRow): Promise<Response> {
   const timeZone = ctx.url.searchParams.get("timeZone") || "UTC";
   let formatter: Intl.DateTimeFormat;
@@ -135,6 +188,7 @@ export async function handleLibraryExport(ctx: RouteContext, user: UserRow): Pro
   } catch {
     return jsonError(400, "INVALID_TIME_ZONE", "导出时区无效");
   }
+  if (ctx.method === "HEAD") return checkLibraryExport(ctx, user);
   const originalDatabase = ctx.options.database;
   const stageContent = originalDatabase.filename !== ":memory:";
   const database = stageContent
@@ -351,15 +405,6 @@ export async function handleLibraryExport(ctx: RouteContext, user: UserRow): Pro
       );
     if (entriesCount >= 0xffff || exportSize >= 0xffffffff)
       return jsonError(413, "EXPORT_TOO_LARGE", "整库内容超过 ZIP 导出大小限制，请使用数据库备份");
-    // HEAD runs the same snapshot and size checks so the client can surface 413/429 before download.
-    if (ctx.method === "HEAD")
-      return new Response(null, {
-        headers: {
-          "Cache-Control": "no-store",
-          "X-Xiangyin-Missing-Assets": String(missingAssets.length),
-          "X-Xiangyin-Export-Size": String(exportSize),
-        },
-      });
     async function* entries(): AsyncGenerator<ZipStreamEntry> {
       yield textEntry("说明.txt", readme + missingAssetNotice);
       yield textEntry("metadata.json", metadata);

@@ -105,7 +105,8 @@ test("export retains attachments until all active streams finish or cancel", asy
     expect(await Bun.file(join(root, storagePath)).exists()).toBe(false);
     const head = await handleExportRoute({ ...ctx, method: "HEAD" }, user);
     expect(head?.status).toBe(200);
-    expect(head?.headers.get("X-Xiangyin-Missing-Assets")).toBe("1");
+    expect(head?.headers.get("X-Xiangyin-Missing-Assets")).toBeNull();
+    expect(head?.headers.get("X-Xiangyin-Export-Estimate")).toMatch(/^\d+$/);
   } finally {
     database.close();
     await rm(root, { recursive: true, force: true });
@@ -170,7 +171,8 @@ test("exports only saved references and reports both missing attachment files an
     const assertPartialExport = async (reason: string) => {
       const head = (await exportLibrary("HEAD"))!;
       expect(head.status).toBe(200);
-      expect(head.headers.get("X-Xiangyin-Missing-Assets")).toBe("1");
+      expect(head.headers.get("X-Xiangyin-Missing-Assets")).toBeNull();
+      expect(head.headers.get("X-Xiangyin-Export-Estimate")).toMatch(/^\d+$/);
       const response = (await exportLibrary())!;
       expect(response.status).toBe(200);
       const archive = readZipEntries(new Uint8Array(await response.arrayBuffer()));
@@ -200,7 +202,7 @@ test("exports only saved references and reports both missing attachment files an
     await fitting.body?.cancel();
 
     await truncate(path, fittingSize + 256);
-    expect((await exportLibrary("HEAD"))?.status).toBe(413);
+    expect((await exportLibrary("HEAD"))?.status).toBe(200);
     const oversized = (await exportLibrary())!;
     expect(oversized.status).toBe(413);
     expect(await oversized.json()).toMatchObject({ error: { code: "EXPORT_TOO_LARGE" } });

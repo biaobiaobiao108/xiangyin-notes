@@ -321,6 +321,11 @@ const MEASUREMENTS = [
 const HOW = /如何|怎么|怎样|步骤|\bhow (?:to|do|can|should)\b/iu;
 const REFERENCE_ONLY =
   /请(?:先)?(?:参阅|查阅|参考|阅读)|详见|以.{0,20}为准|\b(?:refer to|see (?:the|our))\b/iu;
+const GENERIC_CODE_INTRO =
+  /示例|例如|仅供|演示|注意事项|说明如下|如下所示|请(?:先)?(?:参阅|查阅|参考|阅读)|详见/iu;
+const QUESTION_CODE_INTRO = /^(?:如何|怎么|怎样|为什么|是否|能否|要不要)/iu;
+const NEGATED_CODE_INTRO = /(?:不要|别|勿|无需|不必|不能|无法|避免)/iu;
+const PROSE_ONLY_CODE = /^[\p{Script=Han}\s，。！？；：、（）【】《》“”‘’…—]+$/u;
 const INSTRUCTION =
   /^(?:先|接着|然后|请)?\s*(?:运行|执行|打开|选择|点击|输入|设置|安装|复制|粘贴|启用|关闭|按下|使用|将|run\b|execute\b|open\b|choose\b|select\b|click\b|type\b|set\b|install\b|copy\b|press\b|enable\b|enter\b)\s*\S/iu;
 const ENGLISH_DEFINITION = /^what (?:is|are)\s+(?:(?:a|an|the)\s+)?(.+?)\s*[?]*$/iu;
@@ -387,11 +392,22 @@ function answerIntent(query: string): AnswerIntent | undefined {
     matches: (text, { kind, heading, introduction }) => {
       if (REFERENCE_ONLY.test(text) || /[?？]/u.test(text)) return false;
       if (measurement) return measurement.value.test(text) && onTopic(text, heading?.at(-1));
-      if (kind === "code")
+      if (kind === "code") {
+        if (/^(?:#|\/\/|\/\*|--\s|<!--)/u.test(text)) return false;
+        if (PROSE_ONLY_CODE.test(text)) return false;
+        const headingText = heading?.at(-1);
+        const codeIntroduction =
+          introduction !== undefined &&
+          !GENERIC_CODE_INTRO.test(introduction) &&
+          !QUESTION_CODE_INTRO.test(introduction) &&
+          !NEGATED_CODE_INTRO.test(introduction)
+            ? introduction
+            : undefined;
         return (
-          !/^(?:#|\/\/|\/\*|--\s|<!--)/u.test(text) &&
-          (onTopic(text) || onTopic(introduction ?? "") || onTopic(heading?.at(-1) ?? ""))
+          onTopic(text, headingText) ||
+          (codeIntroduction !== undefined && onTopic(codeIntroduction, headingText))
         );
+      }
       return onTopic(text) && INSTRUCTION.test(text);
     },
   };
@@ -430,6 +446,13 @@ function queryEvidence(query: string, structured = false) {
   const narrative = /经过|起因|来龙去脉|怎么发生|发生了什么/u.test(query);
   const rights = /授权|许可|转载|copyright|licen[cs]e/iu;
   const explicit = explicitAnswerIntent(phrase);
+  const intent = structured
+    ? explicit?.kind === "window"
+      ? explicit
+      : isOperationQuery(phrase)
+        ? answerIntent(phrase)
+        : undefined
+    : answerIntent(phrase);
   const relevance = (text: string, heading?: string[]) => {
     const body = text.normalize("NFKC").toLowerCase();
     const sections = heading?.map((part) => part.normalize("NFKC").toLowerCase()) ?? [];
@@ -448,11 +471,7 @@ function queryEvidence(query: string, structured = false) {
     diagram: diagram || structured,
     diagramSource,
     relevance,
-    intent: structured
-      ? explicit?.kind === "window"
-        ? explicit
-        : undefined
-      : answerIntent(phrase),
+    intent,
     structured,
     withoutEcho: structured ? removeQueryEcho(query) : undefined,
     metaSensitive: isOperationQuery(query),
@@ -564,6 +583,13 @@ function* displayRanges(text: string, span: Span, hit: TextRange) {
   }
 }
 
+function introducesCode(source: Projection, span: Span) {
+  if (span.kind !== "prose" && span.kind !== "list") return false;
+  if (!/[:：]\s*$/u.test(source.text.slice(span.start, span.end))) return false;
+  const next = source.spans[firstIntersectingSpan(source.spans, span.end)];
+  return next?.kind === "code";
+}
+
 function makePassage(
   source: Projection,
   span: Span,
@@ -630,6 +656,7 @@ function makePassage(
     const answersQuery =
       span.kind !== "heading" &&
       span.kind !== "diagram" &&
+      !introducesCode(source, span) &&
       query.intent?.matches(text, context) === true &&
       query.intent.matches(
         prefix(text, MAX_SNIPPET_LENGTH - 2, MAX_SNIPPET_GRAPHEMES - 2),

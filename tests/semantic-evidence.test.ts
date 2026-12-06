@@ -318,7 +318,7 @@ describe("semantic evidence", () => {
     (sameSection) => {
       const config = { ...paragraph, chunkSize: 42 };
       const source = projectSemanticSource(
-        `## 验证导出压缩包\n\n如何验证导出压缩包？下方提供操作说明。\n\n${sameSection ? "" : "## 检查下载目录\n\n"}\`\`\`sh\n# 如何验证导出压缩包：以下操作仅用于演示\nunzip -t archive.zip\n\`\`\``,
+        `## 验证导出压缩包\n\n运行以下命令验证导出压缩包：\n\n${sameSection ? "" : "## 检查下载目录\n\n"}\`\`\`sh\n# 如何验证导出压缩包：以下操作仅用于演示\nunzip -t archive.zip\n\`\`\``,
         wikiText,
         true,
       );
@@ -342,6 +342,41 @@ describe("semantic evidence", () => {
       }
     },
   );
+
+  test("code blocks require code or an adjacent concrete instruction", () => {
+    const config = { ...paragraph, chunkSize: 512 };
+    const check = (introduction: string, code: string) => {
+      const source = projectSemanticSource(
+        `## 验证导出压缩包\n\n${introduction}\n\n\`\`\`sh\n${code}\n\`\`\``,
+        wikiText,
+        true,
+      );
+      const [chunk] = semanticChunks("手册", source.text, config);
+      return selectSemanticEvidence(
+        "手册",
+        source,
+        config,
+        [{ ordinal: 0, text: chunk.text, score: 1 }],
+        "如何验证导出压缩包",
+      );
+    };
+
+    const headingOnly = check("", "rm -rf archive.zip");
+    expect(headingOnly.direct).not.toBe(true);
+
+    const genericIntroduction = check("请参考下面示例：", "unzip -t archive.zip");
+    expect(genericIntroduction.direct).not.toBe(true);
+
+    const negatedIntroduction = check("不要运行以下命令：", "rm -rf archive.zip");
+    expect(negatedIntroduction.direct).not.toBe(true);
+
+    const proseBlock = check("运行以下命令验证导出压缩包：", "先打开设置，再选择导出");
+    expect(proseBlock.direct).not.toBe(true);
+
+    const concreteIntroduction = check("运行以下命令验证导出压缩包：", "unzip -t archive.zip");
+    expect(concreteIntroduction.direct).toBe(true);
+    expect(concreteIntroduction.semanticSnippet).toBe("unzip -t archive.zip");
+  });
 
   test("assesses all shortlisted chunks even without a recognized question pattern", () => {
     const distractors = Array.from(
