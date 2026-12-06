@@ -1694,6 +1694,114 @@ test("structured window intent reads macOS shortcuts instead of assuming Helix k
   }
 });
 
+test("structured evidence policy resolves a contradictory table pair", async () => {
+  const provider = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      if (new URL(request.url).pathname === "/rerank") {
+        const { texts } = (await request.json()) as { texts: string[] };
+        return Response.json(
+          texts.map((text, index) => ({
+            index,
+            score: text.includes("退出但不改变原终端目录")
+              ? 0.99
+              : text.includes("git status")
+                ? 0.96
+                : text.includes("退出并同步工作目录")
+                  ? 0.35
+                  : 0.1,
+          })),
+        );
+      }
+      return Response.json({ data: [{ index: 0, embedding: [1, 0] }] });
+    },
+  });
+  const database = await openDatabase(":memory:");
+  try {
+    database.exec(`INSERT INTO users (id, username, password_hash, password_salt, created_at) VALUES ('u', 'u', 'h', 's', 1);
+      INSERT INTO notebooks (id, user_id, name, created_at, updated_at) VALUES ('b', 'u', 'B', 1, 1);`);
+    createNote(
+      database,
+      "u",
+      "b",
+      "Yazi 指南",
+      [
+        "# Yazi 指南",
+        "",
+        "## 2. 启动、退出与导航",
+        "",
+        "| 操作 | 按键 / 命令 |",
+        "| --- | --- |",
+        "| 退出并同步工作目录 | q |",
+        "| 退出但不改变原终端目录 | Q |",
+        "",
+        "## 5. 在文件管理器里运行命令",
+        "",
+        "在当前目录按 :，输入 git status -sb 查看结果。",
+      ].join("\n"),
+    );
+    const env = {
+      XIANGYING_EMBEDDING_URL: String(provider.url),
+      XIANGYING_EMBEDDING_MODEL: "fixture",
+      XIANGYING_SEMANTIC_MODE: "hybrid",
+      XIANGYING_RERANK_URL: new URL("/rerank", provider.url).href,
+      XIANGYING_RERANK_MIN_SCORE: "0.5",
+    };
+    const embed = async (input: string | string[]) =>
+      [input].flat().map(() => Float32Array.of(1, 0));
+    const structured = structuredSemanticConfig(semanticConfig(env)!);
+    while (await indexOneSemanticNote(database, structured, new Set(), embed)) {}
+    expect(activateStructuredIndex(database, structured)).toBe(true);
+
+    const positive = await semanticSearch(database, env, "u", {
+      query: "退出时让终端留在最后浏览的目录",
+    });
+    expect(positive.notes?.[0]?.semanticSnippet).toBe("退出并同步工作目录 q");
+    expect(positive.notes?.[0]?.semanticEvidence?.anchor).toMatchObject({
+      quote: "退出并同步工作目录 q",
+    });
+
+    const paraphrase = await semanticSearch(database, env, "u", {
+      query: "终端文件管理器关闭以后，命令行还是原来的目录，怎么让它跟过去？",
+    });
+    expect(paraphrase.notes?.[0]?.semanticSnippet).toBe("退出并同步工作目录 q");
+    expect(paraphrase.notes?.[0]?.semanticEvidence?.anchor).toMatchObject({
+      quote: "退出并同步工作目录 q",
+    });
+
+    const negative = await semanticSearch(database, env, "u", {
+      query: "退出时不要改变终端目录",
+    });
+    expect(negative.notes?.[0]?.semanticSnippet).toBe("退出但不改变原终端目录 Q");
+    expect(negative.notes?.[0]?.semanticEvidence?.anchor).toMatchObject({
+      quote: "退出但不改变原终端目录 Q",
+    });
+
+    const git = await semanticSearch(database, env, "u", {
+      query: "Yazi 怎么在当前目录执行 git 命令",
+    });
+    expect(git.notes?.[0]?.semanticSnippet).toContain("git status -sb");
+    const gitAnchor = git.notes?.[0]?.semanticEvidence?.anchor;
+    expect(gitAnchor?.kind).toBe("text");
+    if (gitAnchor?.kind === "text") expect(gitAnchor.quote).toContain("git status -sb");
+
+    const one = await semanticSearch(database, env, "u", {
+      query: "退出时让终端留在最后浏览的目录",
+      limit: 1,
+    });
+    const five = await semanticSearch(database, env, "u", {
+      query: "退出时让终端留在最后浏览的目录",
+      limit: 5,
+    });
+    expect(one.notes?.[0]?.id).toBe(five.notes?.[0]?.id);
+    expect(one.notes?.[0]?.semanticSnippet).toBe(five.notes?.[0]?.semanticSnippet);
+  } finally {
+    database.close();
+    await provider.stop(true);
+  }
+});
+
 test("field queries only cite a passage that contains the requested field", async () => {
   const provider = Bun.serve({
     hostname: "127.0.0.1",
