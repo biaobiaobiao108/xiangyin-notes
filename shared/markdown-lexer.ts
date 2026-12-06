@@ -128,9 +128,18 @@ export type MarkdownDestinationReference = {
   destination: string;
 };
 
-const destinationLexer = createXiangyingMarked();
+const xiangyingMarkdownLexer = createXiangyingMarked();
+export type MarkdownTokens = ReturnType<typeof xiangyingMarkdownLexer.lexer>;
 
-export function extractMarkdownDestinationReferences(markdown: string, includeDefinitions = false) {
+export function lexXiangyingMarkdown(markdown: string): MarkdownTokens {
+  return xiangyingMarkdownLexer.lexer(markdown);
+}
+
+export function extractMarkdownDestinationReferences(
+  markdown: string,
+  includeDefinitions = false,
+  parsedTokens?: MarkdownTokens,
+) {
   if (!markdown.includes("[")) return [];
 
   const source = maskHtmlAttributeValues(markdown);
@@ -153,7 +162,10 @@ export function extractMarkdownDestinationReferences(markdown: string, includeDe
     for (const child of Object.values(value)) visit(child);
   };
 
-  const tokens = destinationLexer.lexer(source);
+  // Masking can change token boundaries inside HTML attributes. Reuse a token
+  // stream only when the source was unchanged.
+  const tokens =
+    parsedTokens && source === markdown ? parsedTokens : xiangyingMarkdownLexer.lexer(source);
   visit(tokens);
   if (includeDefinitions) {
     for (const { href } of Object.values(tokens.links))

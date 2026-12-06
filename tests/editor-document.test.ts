@@ -5,6 +5,10 @@ import { history, redo, redoDepth, undo, undoDepth } from "@tiptap/pm/history";
 import { createMarkdownExtension } from "../app/editor/markdown-config";
 import { replaceEditorMarkdown } from "../app/editor/document-content";
 import { createCommonEditorExtensions } from "../app/editor/common-extensions";
+import {
+  serializeEditorMarkdown,
+  type MarkdownBlockCache,
+} from "../app/editor/incremental-markdown";
 
 describe("loading editor documents", () => {
   test("localizes task checkbox labels for assistive technology", () => {
@@ -104,6 +108,60 @@ describe("loading editor documents", () => {
       expect(() => editor.state.doc.check()).not.toThrow();
       expect(editor.state.doc.firstChild?.type.name).toBe("paragraph");
       expect(undo(editor.state, dispatch)).toBe(false);
+    } finally {
+      editor.destroy();
+    }
+  });
+
+  test("serializes unchanged top-level blocks independently", () => {
+    const content = [
+      "## 示例",
+      "",
+      "- [ ] 待办",
+      "  - [x] 子任务",
+      "",
+      "| 样例 | 值 |",
+      "| --- | --- |",
+      "| `a|b` | 1 |",
+      "",
+      "尾部正文",
+    ].join("\n");
+    const editor = new Editor({
+      element: null,
+      extensions: createCommonEditorExtensions(),
+      content,
+      contentType: "markdown",
+    });
+    const cache: MarkdownBlockCache = new WeakMap();
+    try {
+      expect(serializeEditorMarkdown(editor, cache)).toBe(
+        editor.markdown!.serialize(editor.getJSON()),
+      );
+      editor.view.dispatch(editor.state.tr.insertText("改", 1));
+      expect(serializeEditorMarkdown(editor, cache)).toBe(
+        editor.markdown!.serialize(editor.getJSON()),
+      );
+    } finally {
+      editor.destroy();
+    }
+  });
+
+  test("matches empty-paragraph spacing during incremental serialization", () => {
+    const editor = new Editor({
+      element: null,
+      extensions: createCommonEditorExtensions(),
+      content: "第一段\n\n&nbsp;\n\n&nbsp;\n\n第二段",
+      contentType: "markdown",
+    });
+    const cache: MarkdownBlockCache = new WeakMap();
+    try {
+      expect(serializeEditorMarkdown(editor, cache)).toBe(
+        editor.markdown!.serialize(editor.getJSON()),
+      );
+      editor.view.dispatch(editor.state.tr.insertText("改", 1));
+      expect(serializeEditorMarkdown(editor, cache)).toBe(
+        editor.markdown!.serialize(editor.getJSON()),
+      );
     } finally {
       editor.destroy();
     }

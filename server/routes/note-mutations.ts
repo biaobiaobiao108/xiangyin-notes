@@ -20,7 +20,8 @@ import {
   syncNoteTitleShortSearchTerms,
 } from "../note-search";
 import { normalizeSearchTitle } from "../search-text";
-import { Lexer } from "marked";
+import type { Lexer } from "marked";
+import { lexXiangyingMarkdown, type MarkdownTokens } from "../../shared/markdown-lexer";
 
 export function syncNoteTasks(
   database: SqliteDatabase,
@@ -121,10 +122,11 @@ export function createNote(
   contentMarkdown: string,
   requestedId?: string,
   assetReferences?: NoteAssetReferences,
+  parsedTokens?: MarkdownTokens,
 ) {
   const id = normalizeNoteId(requestedId ?? crypto.randomUUID());
   const createdAt = now();
-  const tokens = new Lexer({ gfm: true }).lex(contentMarkdown);
+  const tokens = parsedTokens ?? lexXiangyingMarkdown(contentMarkdown);
   const searchText = searchableNoteTextFromMarkdown(contentMarkdown, tokens);
   const transaction = database.transaction(() => {
     database
@@ -147,7 +149,7 @@ export function createNote(
         database,
         userId,
         id,
-        assetReferences ?? extractNoteAssetReferences(contentMarkdown),
+        assetReferences ?? extractNoteAssetReferences(contentMarkdown, tokens),
       )
     )
       throw new Error("invalid-note-assets");
@@ -171,13 +173,16 @@ export function updateNoteInTransaction(
   isFavorite: number,
   deletedAt: number | null,
   assetReferences?: NoteAssetReferences,
+  parsedTokens?: MarkdownTokens,
 ) {
   const titleChanged = current.title !== title;
   const contentChanged = current.content_markdown !== contentMarkdown;
   const notebookChanged = current.notebook_id !== notebookId;
   const deletedChanged = current.deleted_at !== deletedAt;
   const updatedAt = titleChanged || contentChanged ? now() : current.updated_at;
-  const tokens = contentChanged ? new Lexer({ gfm: true }).lex(contentMarkdown) : undefined;
+  const tokens = contentChanged
+    ? (parsedTokens ?? lexXiangyingMarkdown(contentMarkdown))
+    : undefined;
   const searchText = contentChanged
     ? searchableNoteTextFromMarkdown(contentMarkdown, tokens)
     : titleChanged
@@ -223,7 +228,7 @@ export function updateNoteInTransaction(
       database,
       userId,
       current.id,
-      assetReferences ?? extractNoteAssetReferences(contentMarkdown),
+      assetReferences ?? extractNoteAssetReferences(contentMarkdown, tokens),
     )
   )
     throw new InvalidNoteAssetsError();

@@ -1,11 +1,22 @@
 import { useCallback, useRef, type MutableRefObject } from "react";
 import type { Editor } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-
-type EditorWithMarkdown = Editor & { getMarkdown: () => string };
+import { serializeEditorMarkdown } from "./incremental-markdown";
 
 const EDITOR_SYNC_DEBOUNCE_MS = 180;
 const EDITOR_SYNC_MAX_WAIT_MS = 720;
+const LARGE_NOTE_THRESHOLD = 400_000;
+const LARGE_NOTE_SYNC_DEBOUNCE_MS = 400;
+const LARGE_NOTE_SYNC_MAX_WAIT_MS = 5_000;
+
+function markdownSyncDelays(contentSize: number) {
+  return contentSize >= LARGE_NOTE_THRESHOLD
+    ? {
+        debounce: LARGE_NOTE_SYNC_DEBOUNCE_MS,
+        maxWait: LARGE_NOTE_SYNC_MAX_WAIT_MS,
+      }
+    : { debounce: EDITOR_SYNC_DEBOUNCE_MS, maxWait: EDITOR_SYNC_MAX_WAIT_MS };
+}
 
 export type UseEditorMarkdownSyncOptions = {
   editorInstanceRef: MutableRefObject<Editor | null>;
@@ -27,6 +38,15 @@ export function useEditorMarkdownSync({
   const markdownSyncStartedAtRef = useRef<number | null>(null);
   const markdownDirtyRef = useRef(false);
   const serializedMarkdownRef = useRef<{ doc: ProseMirrorNode; markdown: string } | null>(null);
+  const markdownBlockCacheRef = useRef<
+    WeakMap<
+      ProseMirrorNode,
+      {
+        previousEmptyParagraph: boolean;
+        markdown: string;
+      }
+    >
+  >(new WeakMap());
 
   const clearMarkdownSyncTimer = useCallback(() => {
     if (markdownSyncFrameRef.current !== null) {
@@ -47,7 +67,7 @@ export function useEditorMarkdownSync({
     const doc = instance.state.doc;
     const cached = serializedMarkdownRef.current;
     if (cached?.doc === doc) return cached.markdown;
-    const markdown = (instance as EditorWithMarkdown).getMarkdown();
+    const markdown = serializeEditorMarkdown(instance, markdownBlockCacheRef.current);
     serializedMarkdownRef.current = { doc, markdown };
     return markdown;
   }, []);
@@ -86,10 +106,8 @@ export function useEditorMarkdownSync({
       const startedAt = markdownSyncStartedAtRef.current ?? now;
       markdownSyncStartedAtRef.current = startedAt;
       if (markdownSyncFrameRef.current !== null) window.clearTimeout(markdownSyncFrameRef.current);
-      const wait = Math.min(
-        EDITOR_SYNC_DEBOUNCE_MS,
-        Math.max(0, startedAt + EDITOR_SYNC_MAX_WAIT_MS - now),
-      );
+      const delays = markdownSyncDelays(instance.state.doc.content.size);
+      const wait = Math.min(delays.debounce, Math.max(0, startedAt + delays.maxWait - now));
       markdownSyncFrameRef.current = window.setTimeout(() => {
         markdownSyncFrameRef.current = null;
         markdownSyncStartedAtRef.current = null;

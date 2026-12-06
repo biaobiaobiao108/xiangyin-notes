@@ -1,4 +1,7 @@
-import { extractMarkdownDestinationReferences } from "../shared/markdown-lexer";
+import {
+  extractMarkdownDestinationReferences,
+  type MarkdownTokens,
+} from "../shared/markdown-lexer";
 import type { ImageAssetSummary } from "../shared/types";
 import type { ImageAssetRow, NoteRow, SqliteDatabase } from "./core";
 
@@ -92,13 +95,13 @@ export function rewriteMarkdownAssetDestinations(
   return parts.join("") + markdown.slice(offset);
 }
 
-export function extractNoteAssetReferences(markdown: string) {
+export function extractNoteAssetReferences(markdown: string, parsedTokens?: MarkdownTokens) {
   const imageSources: string[] = [];
   const linkDestinations: string[] = [];
   const assetIds = new Set<string>();
   const imageAssetIds = new Set<string>();
 
-  for (const reference of extractMarkdownDestinationReferences(markdown)) {
+  for (const reference of extractMarkdownDestinationReferences(markdown, false, parsedTokens)) {
     if (reference.type === "image") imageSources.push(reference.destination);
     else linkDestinations.push(reference.destination);
     const id = ASSET_REFERENCE_PATTERN.exec(reference.destination)?.[1]?.toLowerCase();

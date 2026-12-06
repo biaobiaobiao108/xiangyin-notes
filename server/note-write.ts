@@ -15,6 +15,7 @@ import { insertKanbanCard, isValidKanbanStatus } from "./kanban";
 import { extractNoteAssetReferences, noteContentIssue } from "./note-assets";
 import { operationError } from "./operation-error";
 import { createNote, updateNoteInTransaction } from "./routes/note-mutations";
+import { lexXiangyingMarkdown } from "../shared/markdown-lexer";
 
 export type NewNoteInput = {
   id?: unknown;
@@ -67,7 +68,8 @@ export function createNoteEntry(database: SqliteDatabase, userId: string, payloa
   if (!notebookId) return operationError("NO_NOTEBOOK", "没有可用的收件箱");
   if (!first(database, "SELECT id FROM notebooks WHERE id = ? AND user_id = ?", notebookId, userId))
     return operationError("NOTEBOOK_NOT_FOUND", "笔记本不存在");
-  const assetReferences = extractNoteAssetReferences(contentMarkdown);
+  const contentTokens = lexXiangyingMarkdown(contentMarkdown);
+  const assetReferences = extractNoteAssetReferences(contentMarkdown, contentTokens);
   if (noteContentIssue(database, userId, null, assetReferences))
     return operationError("INVALID_ASSET", "图片引用无效、不受支持或附件当前不可用");
   const requestedId = typeof payload?.id === "string" ? normalizeNoteId(payload.id) : payload?.id;
@@ -90,6 +92,7 @@ export function createNoteEntry(database: SqliteDatabase, userId: string, payloa
           contentMarkdown,
           requestedId,
           assetReferences,
+          contentTokens,
         );
         const card =
           kanbanStatus === undefined
@@ -168,7 +171,10 @@ export function patchNote(
   if (!first(database, "SELECT id FROM notebooks WHERE id = ? AND user_id = ?", notebookId, userId))
     return operationError("NOTEBOOK_NOT_FOUND", "笔记本不存在");
   const contentChanged = current.content_markdown !== contentMarkdown;
-  const assetReferences = contentChanged ? extractNoteAssetReferences(contentMarkdown) : undefined;
+  const contentTokens = contentChanged ? lexXiangyingMarkdown(contentMarkdown) : undefined;
+  const assetReferences = contentTokens
+    ? extractNoteAssetReferences(contentMarkdown, contentTokens)
+    : undefined;
   if (assetReferences && noteContentIssue(database, userId, current.id, assetReferences))
     return operationError("INVALID_ASSET", "图片引用无效、不受支持或附件当前不可用");
   const notebookCountsChanged =
@@ -190,6 +196,7 @@ export function patchNote(
             isFavorite,
             deletedAt,
             assetReferences,
+            contentTokens,
           )
         )
           return versionConflict(getNote(database, userId, current.id) ?? null);

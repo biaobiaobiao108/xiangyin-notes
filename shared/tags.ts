@@ -353,6 +353,7 @@ export function findTrailingTagFooterStart(markdown: string) {
 
 /** Extracts unique body hashtags in first-seen order, excluding fenced and inline code. */
 export function extractTags(markdown: string) {
+  if (!markdown.includes("#")) return [];
   const tags: string[] = [];
   const seen = new Set<string>();
   for (const range of findTagRanges(markdown)) {
