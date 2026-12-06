@@ -6,6 +6,7 @@ import type {
   NoteView,
   Notebook,
   User,
+  NoteBacklinkCountsResponse,
   NoteBacklinksResponse,
   TaskSummary,
   KanbanCard,
@@ -304,6 +305,8 @@ export const api = {
       `/api/notes/${noteId}/backlinks${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`,
       options,
     ),
+  getBacklinkCounts: (noteId: string, options?: RequestOptions) =>
+    request<NoteBacklinkCountsResponse>(`/api/notes/${noteId}/backlink-counts`, options),
   linkMention: (
     targetNoteId: string,
     payload: {

@@ -170,18 +170,25 @@ export function useEditorNoteLifecycle({
     const controller = new AbortController();
     setBacklinkCount(0);
     setBacklinkCountIncomplete(false);
-    void api
-      .getBacklinks(note.id, { signal: controller.signal })
-      .then((response) => {
-        if (!active) return;
-        setBacklinkCount(response.counts.linkedReferences + response.counts.unlinkedMentions);
-        setBacklinkCountIncomplete(!response.counts.unlinkedMentionsComplete);
-      })
-      .catch((reason) => {
-        if (reason instanceof Error && reason.name === "AbortError") return;
-      });
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const frame = requestAnimationFrame(() => {
+      timer = setTimeout(() => {
+        void api
+          .getBacklinkCounts(note.id, { signal: controller.signal })
+          .then((response) => {
+            if (!active) return;
+            setBacklinkCount(response.counts.linkedReferences + response.counts.unlinkedMentions);
+            setBacklinkCountIncomplete(!response.counts.unlinkedMentionsComplete);
+          })
+          .catch((reason) => {
+            if (reason instanceof Error && reason.name === "AbortError") return;
+          });
+      }, 0);
+    });
     return () => {
       active = false;
+      cancelAnimationFrame(frame);
+      if (timer !== null) clearTimeout(timer);
       controller.abort();
     };
   }, [note.id, note.deletedAt]);

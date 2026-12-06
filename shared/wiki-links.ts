@@ -264,13 +264,15 @@ export type UnlinkedMentionMatch = {
   snippet: string;
 };
 
-/** Finds mentions outside wiki links, code, images and Markdown link URLs. */
-export function findUnlinkedMentionsInMarkdown(
+type UnlinkedMentionLocation = Pick<UnlinkedMentionMatch, "start" | "end" | "matchText">;
+
+function scanUnlinkedMentionLocations(
   markdown: string,
   targetTitle: string,
-): UnlinkedMentionMatch[] {
+  limit: number,
+): { matches: UnlinkedMentionLocation[]; complete: boolean } {
   const trimmed = targetTitle.trim();
-  if (!trimmed || trimmed.length < 2) return [];
+  if (!trimmed || trimmed.length < 2) return { matches: [], complete: true };
 
   const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const source = maskHtmlAttributeValues(markdown);
@@ -289,7 +291,7 @@ export function findUnlinkedMentionsInMarkdown(
     });
   }
 
-  if (rawMatches.length === 0) return [];
+  if (rawMatches.length === 0) return { matches: [], complete: true };
 
   // Intervals to exclude: code fences, inline codes, wiki links, markdown links/images
   const codeBlocks = findCodeFenceIntervals(source);
@@ -324,7 +326,8 @@ export function findUnlinkedMentionsInMarkdown(
     }
   }
 
-  const results: UnlinkedMentionMatch[] = [];
+  const matches: UnlinkedMentionLocation[] = [];
+  let complete = true;
   let excludedIndex = 0;
   for (const raw of rawMatches) {
     while (
@@ -335,15 +338,36 @@ export function findUnlinkedMentionsInMarkdown(
     const interval = mergedIntervals[excludedIndex];
     if (interval && interval.start < raw.end && raw.start < interval.end) continue;
 
-    results.push({
-      start: raw.start,
-      end: raw.end,
-      matchText: raw.matchText,
-      snippet: extractContextSnippet(markdown, raw.start, raw.end),
-    });
+    if (matches.length >= limit) {
+      complete = false;
+      break;
+    }
+    matches.push(raw);
   }
 
-  return results;
+  return { matches, complete };
+}
+
+/** Finds mentions outside wiki links, code, images and Markdown link URLs. */
+export function findUnlinkedMentionsInMarkdown(
+  markdown: string,
+  targetTitle: string,
+): UnlinkedMentionMatch[] {
+  return scanUnlinkedMentionLocations(markdown, targetTitle, Number.POSITIVE_INFINITY).matches.map(
+    (match) => ({
+      ...match,
+      snippet: extractContextSnippet(markdown, match.start, match.end),
+    }),
+  );
+}
+
+export function countUnlinkedMentionsInMarkdown(
+  markdown: string,
+  targetTitle: string,
+  limit: number,
+) {
+  const scan = scanUnlinkedMentionLocations(markdown, targetTitle, Math.max(1, limit));
+  return { count: scan.matches.length, complete: scan.complete };
 }
 
 /** Converts an unlinked mention at [start, end] into a Wiki-link. */

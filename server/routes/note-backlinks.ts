@@ -1,5 +1,14 @@
-import type { NoteBacklinksResponse, NoteLinkSummary, UnlinkedMention } from "../../shared/types";
-import { findUnlinkedMentionsInMarkdown, linkMentionInMarkdown } from "../../shared/wiki-links";
+import type {
+  NoteBacklinkCountsResponse,
+  NoteBacklinksResponse,
+  NoteLinkSummary,
+  UnlinkedMention,
+} from "../../shared/types";
+import {
+  countUnlinkedMentionsInMarkdown,
+  findUnlinkedMentionsInMarkdown,
+  linkMentionInMarkdown,
+} from "../../shared/wiki-links";
 import { NOTE_ID_PATTERN, normalizeNoteId } from "../../shared/note-id";
 import {
   all,
@@ -16,6 +25,7 @@ import {
   readOptionalJson,
   type RouteContext,
   type SqlValue,
+  type SqliteDatabase,
   type UserRow,
   validText,
 } from "../core";
@@ -39,6 +49,15 @@ type LinkedReferenceRow = {
   target_note_id: string;
 };
 
+type BacklinkCandidateRow = {
+  id: string;
+  title: string;
+  content_char_count: number;
+  notebook_name: string;
+  version: number;
+  updated_at: number;
+};
+
 function searchContainsPredicate(
   column: "n.title" | "n.content_markdown" | "COALESCE(n.search_text, n.content_markdown)",
   term: string,
@@ -46,6 +65,140 @@ function searchContainsPredicate(
   return searchTermNeedsCaseFolding(term)
     ? `search_contains(${column}, ?)`
     : `instr(${column}, ?) > 0`;
+}
+
+function linkedReferenceCount(database: SqliteDatabase, userId: string, noteId: string) {
+  return Number(
+    first<{ count: number }>(
+      database,
+      `
+        SELECT COUNT(*) AS count
+        FROM note_links nl
+        JOIN notes n ON nl.source_note_id = n.id AND n.user_id = nl.user_id
+        WHERE nl.user_id = ? AND nl.target_note_id = ? AND nl.source_note_id != ?
+          AND n.deleted_at IS NULL
+      `,
+      userId,
+      noteId,
+      noteId,
+    )?.count ?? 0,
+  );
+}
+
+function listBacklinkCandidates(
+  database: SqliteDatabase,
+  userId: string,
+  note: { id: string; title: string },
+  candidateOffset: number,
+) {
+  const searchTitle = normalizeSearchWhitespace(note.title);
+  if (searchTitle.length < 2) return { searchTitle, rows: [] as BacklinkCandidateRow[] };
+  const { ftsTokens } = parseSearchTerms(searchTitle);
+  const useFts = searchTitle.length >= 3 && ftsTokens.length > 0;
+  const useShortIndex = !useFts && Array.from(searchTitle).length <= 2;
+  let candidateFrom =
+    "notes n JOIN notebooks nb ON n.notebook_id = nb.id AND nb.user_id = n.user_id";
+  const candidateConditions = ["n.user_id = ?", "n.deleted_at IS NULL", "n.id != ?"];
+  const candidateParams: SqlValue[] = [userId, note.id];
+
+  if (useFts) {
+    candidateFrom += " JOIN notes_fts ON notes_fts.rowid = n.rowid";
+    candidateConditions.push("notes_fts MATCH ?");
+    candidateParams.push(buildFtsMatchQuery(ftsTokens));
+  } else if (useShortIndex) {
+    candidateFrom = `(
+      SELECT rowid FROM notes_short_fts WHERE notes_short_fts MATCH ?
+      UNION
+      SELECT overflow_note.rowid FROM notes_short_overflow overflow
+      JOIN notes overflow_note ON overflow_note.id = overflow.note_id
+      WHERE overflow.user_id = ? AND search_contains(COALESCE(overflow_note.search_text, overflow_note.content_markdown), ?)
+    ) short_match
+    JOIN notes n ON n.rowid = short_match.rowid
+    JOIN notebooks nb ON n.notebook_id = nb.id AND nb.user_id = n.user_id`;
+    candidateConditions.push(
+      searchContainsPredicate("COALESCE(n.search_text, n.content_markdown)", searchTitle),
+    );
+    candidateParams.unshift(shortSearchToken(searchTitle), userId, searchTitle);
+    candidateParams.push(searchTitle);
+  } else {
+    candidateConditions.push(
+      searchContainsPredicate("COALESCE(n.search_text, n.content_markdown)", searchTitle),
+    );
+    candidateParams.push(searchTitle);
+  }
+
+  const candidateSql = `
+    SELECT n.id, n.title, length(n.content_markdown) AS content_char_count,
+      nb.name AS notebook_name, n.version, n.updated_at
+    FROM ${candidateFrom}
+    WHERE ${candidateConditions.join(" AND ")}
+    ORDER BY n.updated_at DESC, n.id DESC
+    LIMIT ? OFFSET ?
+  `;
+  candidateParams.push(BACKLINK_CANDIDATE_LIMIT + 1, candidateOffset);
+  return {
+    searchTitle,
+    rows: database.query(candidateSql).all(...candidateParams) as BacklinkCandidateRow[],
+  };
+}
+
+function readBacklinkCandidateContent(
+  database: SqliteDatabase,
+  userId: string,
+  candidates: readonly BacklinkCandidateRow[],
+) {
+  const contentCandidateIds: string[] = [];
+  let plannedChars = 0;
+  for (const candidate of candidates.slice(0, BACKLINK_CANDIDATE_LIMIT)) {
+    if (candidate.content_char_count > BACKLINK_SCAN_CHAR_LIMIT - plannedChars) break;
+    contentCandidateIds.push(candidate.id);
+    plannedChars += candidate.content_char_count;
+  }
+  const contents = new Map<string, string>();
+  if (!contentCandidateIds.length) return contents;
+  const rows = database
+    .query(
+      `SELECT id, content_markdown FROM notes WHERE user_id = ? AND id IN (${contentCandidateIds.map(() => "?").join(", ")})`,
+    )
+    .all(userId, ...contentCandidateIds) as Array<{ id: string; content_markdown: string }>;
+  for (const row of rows) contents.set(row.id, row.content_markdown);
+  return contents;
+}
+
+function countUnlinkedMentions(
+  database: SqliteDatabase,
+  userId: string,
+  note: { id: string; title: string },
+) {
+  const { searchTitle, rows } = listBacklinkCandidates(database, userId, note, 0);
+  if (searchTitle.length < 2) return { count: 0, complete: true };
+  const contents = readBacklinkCandidateContent(database, userId, rows);
+  let scannedChars = 0;
+  let candidateCount = 0;
+  let count = 0;
+  for (const candidate of rows) {
+    candidateCount++;
+    if (candidateCount > BACKLINK_CANDIDATE_LIMIT) return { count, complete: false };
+    if (candidate.content_char_count > BACKLINK_SCAN_CHAR_LIMIT - scannedChars)
+      return { count, complete: false };
+    const sourceMarkdown = contents.get(candidate.id);
+    if (sourceMarkdown === undefined) continue;
+    scannedChars += sourceMarkdown.length;
+    if (scannedChars > BACKLINK_SCAN_CHAR_LIMIT) return { count, complete: false };
+    const remaining = BACKLINK_MENTION_LIMIT - count;
+    const mentions = countUnlinkedMentionsInMarkdown(
+      sourceMarkdown,
+      note.title,
+      Math.max(1, remaining),
+    );
+    if (remaining === 0) {
+      if (mentions.count > 0) return { count, complete: false };
+      continue;
+    }
+    count += Math.min(mentions.count, remaining);
+    if (mentions.count > remaining || !mentions.complete) return { count, complete: false };
+  }
+  return { count, complete: true };
 }
 
 export async function handleNoteBacklinksRoute(
@@ -96,27 +249,29 @@ export async function handleNoteBacklinksRoute(
     return json({ notes });
   }
 
-  if (resource === "notes" && id && subresource === "backlinks" && method === "GET") {
+  if (
+    resource === "notes" &&
+    id &&
+    (subresource === "backlinks" || subresource === "backlink-counts") &&
+    method === "GET"
+  ) {
     const note = getNote(database, user.id, id);
     if (!note) return jsonError(404, "NOTE_NOT_FOUND", "笔记不存在");
+    if (subresource === "backlink-counts") {
+      const unlinked = countUnlinkedMentions(database, user.id, note);
+      const payload: NoteBacklinkCountsResponse = {
+        counts: {
+          linkedReferences: linkedReferenceCount(database, user.id, note.id),
+          unlinkedMentions: unlinked.count,
+          unlinkedMentionsComplete: unlinked.complete,
+        },
+      };
+      return json(payload);
+    }
     let linkedOffset = 0;
     let candidateOffset = 0;
     let mentionOffset = 0;
-    const linkedReferenceCount = Number(
-      first<{ count: number }>(
-        database,
-        `
-        SELECT COUNT(*) AS count
-        FROM note_links nl
-        JOIN notes n ON nl.source_note_id = n.id AND n.user_id = nl.user_id
-        WHERE nl.user_id = ? AND nl.target_note_id = ? AND nl.source_note_id != ?
-          AND n.deleted_at IS NULL
-      `,
-        user.id,
-        note.id,
-        note.id,
-      )?.count ?? 0,
-    );
+    const linkedReferenceTotal = linkedReferenceCount(database, user.id, note.id);
     const cursorValue = url.searchParams.get("cursor");
     if (cursorValue) {
       try {
@@ -193,73 +348,8 @@ export async function handleNoteBacklinksRoute(
     const searchTitle = normalizeSearchWhitespace(note.title);
     let unlinkedMentionsComplete = true;
     if (candidateOffset >= 0 && searchTitle.length >= 2) {
-      const { ftsTokens } = parseSearchTerms(searchTitle);
-      const useFts = searchTitle.length >= 3 && ftsTokens.length > 0;
-      const useShortIndex = !useFts && Array.from(searchTitle).length <= 2;
-      let candidateFrom =
-        "notes n JOIN notebooks nb ON n.notebook_id = nb.id AND nb.user_id = n.user_id";
-      const candidateConditions = ["n.user_id = ?", "n.deleted_at IS NULL", "n.id != ?"];
-      const candidateParams: SqlValue[] = [user.id, note.id];
-
-      if (useFts) {
-        candidateFrom += " JOIN notes_fts ON notes_fts.rowid = n.rowid";
-        candidateConditions.push("notes_fts MATCH ?");
-        candidateParams.push(buildFtsMatchQuery(ftsTokens));
-      } else if (useShortIndex) {
-        candidateFrom = `(
-          SELECT rowid FROM notes_short_fts WHERE notes_short_fts MATCH ?
-          UNION
-          SELECT overflow_note.rowid FROM notes_short_overflow overflow
-          JOIN notes overflow_note ON overflow_note.id = overflow.note_id
-          WHERE overflow.user_id = ? AND search_contains(COALESCE(overflow_note.search_text, overflow_note.content_markdown), ?)
-        ) short_match
-        JOIN notes n ON n.rowid = short_match.rowid
-        JOIN notebooks nb ON n.notebook_id = nb.id AND nb.user_id = n.user_id`;
-        candidateConditions.push(
-          searchContainsPredicate("COALESCE(n.search_text, n.content_markdown)", searchTitle),
-        );
-        candidateParams.unshift(shortSearchToken(searchTitle), user.id, searchTitle);
-        candidateParams.push(searchTitle);
-      } else {
-        candidateConditions.push(
-          searchContainsPredicate("COALESCE(n.search_text, n.content_markdown)", searchTitle),
-        );
-        candidateParams.push(searchTitle);
-      }
-
-      const candidateSql = `
-        SELECT n.id, n.title, length(n.content_markdown) AS content_char_count,
-          nb.name AS notebook_name, n.version, n.updated_at
-        FROM ${candidateFrom}
-        WHERE ${candidateConditions.join(" AND ")}
-        ORDER BY n.updated_at DESC, n.id DESC
-        LIMIT ? OFFSET ?
-      `;
-      candidateParams.push(BACKLINK_CANDIDATE_LIMIT + 1, candidateOffset);
-      const candidateRows = database.query(candidateSql).all(...candidateParams) as Array<{
-        id: string;
-        title: string;
-        content_char_count: number;
-        notebook_name: string;
-        version: number;
-        updated_at: number;
-      }>;
-      const contentCandidateIds: string[] = [];
-      let plannedChars = 0;
-      for (const candidate of candidateRows.slice(0, BACKLINK_CANDIDATE_LIMIT)) {
-        if (candidate.content_char_count > BACKLINK_SCAN_CHAR_LIMIT - plannedChars) break;
-        contentCandidateIds.push(candidate.id);
-        plannedChars += candidate.content_char_count;
-      }
-      const candidateContent = new Map<string, string>();
-      if (contentCandidateIds.length) {
-        const rows = database
-          .query(
-            `SELECT id, content_markdown FROM notes WHERE user_id = ? AND id IN (${contentCandidateIds.map(() => "?").join(", ")})`,
-          )
-          .all(user.id, ...contentCandidateIds) as Array<{ id: string; content_markdown: string }>;
-        for (const row of rows) candidateContent.set(row.id, row.content_markdown);
-      }
+      const candidateRows = listBacklinkCandidates(database, user.id, note, candidateOffset).rows;
+      const candidateContent = readBacklinkCandidateContent(database, user.id, candidateRows);
       let candidateCount = 0;
       let candidateHasMore = false;
       let stoppedWithinCandidate = false;
@@ -341,7 +431,7 @@ export async function handleNoteBacklinksRoute(
       linkedReferences,
       unlinkedMentions,
       counts: {
-        linkedReferences: linkedReferenceCount,
+        linkedReferences: linkedReferenceTotal,
         unlinkedMentions: unlinkedMentions.length,
         unlinkedMentionsComplete,
       },

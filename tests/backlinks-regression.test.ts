@@ -68,6 +68,42 @@ test("backlinks find short titles containing spaces and punctuation", async () =
   });
 });
 
+test("backlink count endpoint omits result arrays and preserves truncation", async () => {
+  const target = await createNote("计数目标");
+  for (let index = 0; index < 3; index += 1)
+    await createNote(`引用 ${index}`, `[[${target.id}|计数目标]]`);
+  await createNote(
+    "大量提及",
+    Array.from({ length: BACKLINK_MENTION_LIMIT + 1 }, () => "计数目标").join("\n\n"),
+  );
+
+  const result = await request(`/api/notes/${target.id}/backlink-counts`);
+  expect(result.response.status).toBe(200);
+  expect(result.body).toEqual({
+    counts: {
+      linkedReferences: 3,
+      unlinkedMentions: BACKLINK_MENTION_LIMIT,
+      unlinkedMentionsComplete: false,
+    },
+  });
+});
+
+test("backlink count endpoint marks an exact mention boundary complete", async () => {
+  const target = await createNote("边界计数目标");
+  await createNote(
+    "边界提及",
+    Array.from({ length: BACKLINK_MENTION_LIMIT }, () => "边界计数目标").join("\n\n"),
+  );
+
+  const result = await request(`/api/notes/${target.id}/backlink-counts`);
+  expect(result.response.status).toBe(200);
+  expect(result.body.counts).toEqual({
+    linkedReferences: 0,
+    unlinkedMentions: BACKLINK_MENTION_LIMIT,
+    unlinkedMentionsComplete: true,
+  });
+});
+
 test.each(["版本  计划", "a\tb", "release  schedule"])(
   "finds a literal unlinked mention when the title contains unusual whitespace: %s",
   async (title) => {

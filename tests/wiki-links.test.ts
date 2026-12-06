@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  countUnlinkedMentionsInMarkdown,
   extractWikiLinks,
   findUnlinkedMentionsInMarkdown,
   linkMentionInMarkdown,
@@ -182,6 +183,22 @@ const code = "[[11111111-1111-4111-8111-111111111111|代码中的伪链接]]";
 
     const repeatedIntervals = Array.from({ length: 128 }, () => "Alpha\n`Alpha`\nAlpha").join("\n");
     expect(findUnlinkedMentionsInMarkdown(repeatedIntervals, "Alpha")).toHaveLength(256);
+  });
+
+  test("counts mentions without snippets and reports whether the cap was reached", () => {
+    const markdown = "Alpha\n\n`Alpha`\n\nAlpha\n\n[Alpha](https://example.com)\n\nAlpha";
+    expect(countUnlinkedMentionsInMarkdown(markdown, "Alpha", 10)).toEqual({
+      count: 3,
+      complete: true,
+    });
+    expect(countUnlinkedMentionsInMarkdown(markdown, "Alpha", 2)).toEqual({
+      count: 2,
+      complete: false,
+    });
+    expect(countUnlinkedMentionsInMarkdown("Alpha\n\nAlpha", "Alpha", 2)).toEqual({
+      count: 2,
+      complete: true,
+    });
   });
 
   test("converts unlinked mention to wiki-link", () => {

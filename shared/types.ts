@@ -166,16 +166,22 @@ export type UnlinkedMention = {
 
 export const IMAGE_MAX_BYTES = 25 * 1024 * 1024;
 
+export type NoteBacklinkCounts = {
+  linkedReferences: number;
+  unlinkedMentions: number;
+  unlinkedMentionsComplete: boolean;
+};
+
 export type NoteBacklinksResponse = {
   linkedReferences: NoteLinkSummary[];
   unlinkedMentions: UnlinkedMention[];
-  counts: {
-    linkedReferences: number;
-    unlinkedMentions: number;
-    unlinkedMentionsComplete: boolean;
-  };
+  counts: NoteBacklinkCounts;
   truncated: boolean;
   nextCursor?: string | null;
+};
+
+export type NoteBacklinkCountsResponse = {
+  counts: NoteBacklinkCounts;
 };
 
 export type KanbanStatus = "inbox" | "doing" | "done";
