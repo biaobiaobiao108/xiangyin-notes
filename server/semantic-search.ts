@@ -15,16 +15,18 @@ import {
   type WikiLinkText,
 } from "./semantic-chunks";
 import {
+  isDefinitionQuery,
   isExplicitWindowQuery,
   isOperationQuery,
   queryWindowActionMatchers,
-  relatedEvidenceMatches,
+  queryTerms,
   SEMANTIC_EVIDENCE_CANDIDATES,
   SEMANTIC_EVIDENCE_SCORE_GAP,
   selectSemanticEvidence,
   selectHeadingEvidence,
 } from "./semantic-evidence";
 import { fusePassages, passageTerms, removeQueryEcho, rerankPassages } from "./semantic-hybrid";
+import { findMcpContract } from "./mcp-contract";
 import {
   cachedQueryVector,
   cachedVectorRows,
@@ -1419,6 +1421,7 @@ export async function semanticSearch(
   const dimensionsChanged =
     activeConfig && indexedVectorSize(database, storage) !== vector.byteLength;
   return {
+    semanticAnswer: undefined,
     notes,
     total: matching,
     incomplete: pending > 0 || failed > 0 || dimensionsChanged || truncated,
@@ -1627,34 +1630,8 @@ function evidenceMatchesTargets(title: string, heading: string, targets: Set<str
 }
 
 const FIELD_QUERY =
-  /(?:什么|哪个|哪些)[^，。！？!?；;\n]{0,12}字段(?=$|[？?。，,；;\s]|是|为|需要|必须|要|名|用|存|表示|包含|控制|决定|影响)|字段(?:名|是什么)/u;
-const FIELD_TOPIC_QUERY = /(?:什么|哪个|哪些)\s*([^，。！？!?；;\n]{0,12}?)\s*字段/u;
-const FIELD_TOPIC_ALIASES: Record<string, string[]> = {
-  版本: ["version"],
-  密码: ["password", "passwd"],
-  标题: ["title"],
-  名称: ["name"],
-  路径: ["path"],
-  状态: ["status"],
-  数量: ["count"],
-  大小: ["size"],
-  类型: ["type"],
-  标识: ["id"],
-  编号: ["id"],
-  时间: ["time", "timestamp"],
-  内容: ["content", "markdown"],
-  上限: ["limit"],
-  偏移: ["offset"],
-  地址: ["url", "address"],
-  链接: ["url", "link"],
-  令牌: ["token"],
-  密钥: ["key", "secret"],
-  邮箱: ["email"],
-  用户名: ["username"],
-  排序: ["sort", "order"],
-  描述: ["description"],
-  备注: ["note", "comment"],
-};
+  /(?:什么|哪个|哪些)[^，。！？!?；;\n]{0,32}字段(?=$|[？?。，,；;\s]|是|为|需要|必须|要|名|用|存|表示|包含|控制|决定|影响)|字段(?:名|是什么)/u;
+const FIELD_TOPIC_QUERY = /(?:什么|哪个|哪些)\s*([^，。！？!?；;\n]{0,32}?)\s*字段/u;
 const FIELD_KEYWORD = /字段|参数|属性|变量|配置项|version|field|param|property/iu;
 const FIELD_IDENTIFIER =
   /\b[a-z][A-Za-z0-9]*[A-Z][A-Za-z0-9]*\b|\b[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+\b|\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b|--[a-z][\w-]*/u;
@@ -1724,9 +1701,7 @@ function fieldTopic(query: string) {
 function fieldTopicMatches(query: string, text: string) {
   const topic = fieldTopic(query);
   if (!topic) return true;
-  const body = text.normalize("NFKC").toLowerCase();
-  if (body.includes(topic)) return true;
-  return (FIELD_TOPIC_ALIASES[topic] ?? []).some((alias) => body.includes(alias));
+  return text.normalize("NFKC").toLowerCase().includes(topic);
 }
 
 function fieldQueryEcho(query: string, text: string) {
@@ -1749,10 +1724,56 @@ function fieldQueryEcho(query: string, text: string) {
   return [...forms].some((form) => form.length > 0 && body.includes(form));
 }
 
-function fieldEvidenceMatches(query: string, text: string, requireBinding: boolean) {
-  if (!hasFieldValue(text) || !fieldTopicMatches(query, text) || fieldQueryEcho(query, text))
-    return false;
-  return !requireBinding || hasBoundFieldValue(text) || relatedEvidenceMatches(query, text);
+const NEGATED_CLAUSE = /^(?:不是|不要|别|无需|不必|而非|并非)/u;
+const STRUCTURAL_VALUE =
+  /(?:[⌘⌥⇧⌃]|\b(?:ctrl|control|cmd|command|alt|option|shift|meta|fn)\b|f(?:[1-9]|1[0-2])\b|--?[a-z]|\b[A-Za-z_][\w.-]*\s*(?:=|:|→)|\b[A-Z][A-Z0-9_]{2,}\b)/iu;
+const TABLE_FIELD_TOKEN = /\b[A-Za-z_][A-Za-z0-9_.-]{1,}\b/u;
+
+function queryClauseTerms(query: string) {
+  const positive = new Set<string>();
+  const excluded = new Set<string>();
+  for (const clause of query
+    .split(/[，,。！？!?；;\n]+/u)
+    .map((part) => part.trim())
+    .filter(Boolean)) {
+    const target = NEGATED_CLAUSE.test(clause) ? excluded : positive;
+    for (const term of queryTerms(clause)) target.add(term);
+  }
+  return { positive: [...positive], excluded: [...excluded] };
+}
+
+function structuralValueBound(text: string, kind: string | undefined) {
+  if (kind === "table" || kind === "list")
+    return (
+      STRUCTURAL_VALUE.test(text) && (structuralParts(text).length >= 2 || /[:：→=]/u.test(text))
+    );
+  return false;
+}
+
+function structuralParts(text: string) {
+  return text.includes("|")
+    ? text
+        .split("|")
+        .map((cell) => cell.trim())
+        .filter(Boolean)
+    : text.trim().split(/\s+/u).filter(Boolean);
+}
+
+function operationCitationMatches(query: string, text: string, kind: string | undefined) {
+  if (!structuralValueBound(text, kind)) return false;
+  const body = text.normalize("NFKC").toLowerCase();
+  const { positive, excluded } = queryClauseTerms(query);
+  const hits = positive.filter((term) => body.includes(term));
+  if (hits.length < Math.min(2, positive.length)) return false;
+  return !excluded.some(
+    (term) => term.length >= 2 && !positive.includes(term) && body.includes(term),
+  );
+}
+
+function fieldCitationMatches(query: string, text: string, kind: string | undefined) {
+  if (!fieldTopicMatches(query, text) || fieldQueryEcho(query, text)) return false;
+  if (kind === "table") return structuralParts(text).length >= 2 && TABLE_FIELD_TOKEN.test(text);
+  return hasFieldValue(text) && (kind === "heading" || hasBoundFieldValue(text));
 }
 
 async function structuredSearchResults(
@@ -1874,8 +1895,10 @@ async function structuredSearchResults(
   `);
   const wikiText = wikiLinkTextForUser(database, userId);
   const notes: NoteSummary[] = [];
+  const contract = findMcpContract(query);
   const windowQuery = isExplicitWindowQuery(query);
   const operationQuery = isOperationQuery(query);
+  const citationOperationQuery = operationQuery && !isDefinitionQuery(query);
   const fieldQuery = !windowQuery && FIELD_QUERY.test(query);
   const actionMatchers = windowQuery ? (queryWindowActionMatchers(query) ?? []) : [];
   const targets = new Set(subjectTokens(query));
@@ -1899,6 +1922,14 @@ async function structuredSearchResults(
       relevance < 0.85 &&
       relevance - secondRelevance < 0.1;
     if (relevance === undefined || relevance < minimumScore || noAnswer || lexicalWeak) {
+      const heading: string[] = JSON.parse(primary.heading);
+      notes.push({
+        ...summary,
+        semanticEvidence: { version: 1, heading: heading.length ? heading : undefined },
+      });
+      continue;
+    }
+    if (contract) {
       const heading: string[] = JSON.parse(primary.heading);
       notes.push({
         ...summary,
@@ -2064,9 +2095,23 @@ async function structuredSearchResults(
       });
       continue;
     }
+    if (
+      !windowQuery &&
+      citationOperationQuery &&
+      (!chosenEvidence.semanticSnippet ||
+        !operationCitationMatches(query, chosenEvidence.semanticSnippet, chosenEvidence.kind))
+    ) {
+      const heading: string[] = JSON.parse(chosenPassage.heading);
+      notes.push({
+        ...summary,
+        semanticEvidence: { version: 1, heading: heading.length ? heading : undefined },
+      });
+      continue;
+    }
     if (fieldQuery) {
       const snippet = chosenEvidence.semanticSnippet;
-      const directAnswer = snippet !== undefined && fieldEvidenceMatches(query, snippet, true);
+      const directAnswer =
+        snippet !== undefined && fieldCitationMatches(query, snippet, chosenEvidence.kind);
       if (!directAnswer) {
         const headingPath: string[] = JSON.parse(chosenPassage.heading);
         const headingEvidence = selectHeadingEvidence(
@@ -2081,7 +2126,7 @@ async function structuredSearchResults(
         if (
           headingEvidence &&
           headingSnippet &&
-          fieldEvidenceMatches(query, headingSnippet, false)
+          fieldCitationMatches(query, headingSnippet, headingEvidence.kind)
         ) {
           chosenEvidence = headingEvidence;
         } else {
@@ -2126,10 +2171,10 @@ async function structuredSearchResults(
           windowQuery ||
           (fieldQuery
             ? additional.semanticSnippet !== undefined &&
-              fieldEvidenceMatches(query, additional.semanticSnippet, true)
-            : !operationQuery ||
+              fieldCitationMatches(query, additional.semanticSnippet, additional.kind)
+            : !citationOperationQuery ||
               (additional.semanticSnippet !== undefined &&
-                relatedEvidenceMatches(query, additional.semanticSnippet)));
+                operationCitationMatches(query, additional.semanticSnippet, additional.kind)));
         if (
           relatedAllowed &&
           (!windowQuery || !chosenDirect || additional.direct) &&
@@ -2178,6 +2223,15 @@ async function structuredSearchResults(
     `[semantic] 混合召回：向量 ${dense.length} 段，全文 ${lexical.length} 段（${lexicalStatus}），候选 ${passages.length} 段，重排 ${reranked ? `成功（${modelCandidates.length} 段）` : rerank.status}，拒答 ${noAnswer ? "是" : "否"}，用时 ${Math.round(performance.now() - startedAt)}ms`,
   );
   return {
+    semanticAnswer: contract
+      ? {
+          source: "mcp-contract" as const,
+          tool: contract.tool,
+          title: contract.title,
+          text: contract.text,
+          fields: contract.fields,
+        }
+      : undefined,
     notes: returned,
     total: new Set([...eligible.map(([id]) => id), ...lexical.map(({ id }) => id)]).size,
     reranked: Boolean(reranked),

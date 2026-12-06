@@ -40,10 +40,6 @@ const ELIDED_WINDOW =
   /(切换|切到|跳到)\s*(下一个|上一扇|上一个|下个)(?!\s*(?:窗口|窗格|分屏|单词|词|行|字符|标签页|页|文件|项目|目录|命令|会话))/gu;
 const OPERATION_QUERY =
   /(?:怎么|如何|怎样)[^。！？]{0,12}(?:打开|关闭|切换|移动|删除|移除|调整|设置|配置|更新|创建|新建|导入|导出|安装|重启|启动|停止|恢复|重命名|验证)/u;
-const ACTION_VERB =
-  /关闭|打开|切换|移动|删除|移除|调整|设置|配置|更新|创建|新建|导入|导出|安装|重启|启动|停止|恢复|重命名|覆盖|保存|读取|调用|验证/u;
-const NEGATED_CLAUSE = /^(?:不是|不要|别|无需|不必|而非|并非)/u;
-
 type WindowAction =
   | { kind: "next" }
   | { kind: "previous"; alsoNext: boolean }
@@ -273,7 +269,7 @@ const QUERY_FILLER = new Set([
   "操作",
 ]);
 
-function queryTerms(query: string, includeHanPairs = true) {
+export function queryTerms(query: string, includeHanPairs = true) {
   const words = WORD_SEGMENTER
     ? Array.from(WORD_SEGMENTER.segment(query))
         .filter((part) => part.isWordLike)
@@ -338,27 +334,6 @@ export function isOperationQuery(query: string) {
   return WINDOW.test(query) || OPERATION_QUERY.test(query);
 }
 
-export function relatedEvidenceMatches(query: string, text: string) {
-  const positive = new Set<string>();
-  const excluded = new Set<string>();
-  for (const clause of query
-    .split(/[，,。！？!?；;\n]+/u)
-    .map((part) => part.trim())
-    .filter(Boolean)) {
-    const target = NEGATED_CLAUSE.test(clause) ? excluded : positive;
-    for (const term of queryTerms(clause)) target.add(term);
-  }
-  const verbs = [...positive].filter((term) => ACTION_VERB.test(term));
-  if (!verbs.length) return true;
-  const body = text.normalize("NFKC").toLowerCase();
-  if (!verbs.some((verb) => body.includes(verb))) return false;
-  const objects = [...positive].filter((term) => term.length >= 2 && !ACTION_VERB.test(term));
-  if (objects.length && !objects.some((term) => body.includes(term))) return false;
-  return ![...excluded].some(
-    (term) => term.length >= 2 && !positive.has(term) && body.includes(term),
-  );
-}
-
 function answerIntent(query: string): AnswerIntent | undefined {
   const explicit = explicitAnswerIntent(query);
   if (explicit) return explicit;
@@ -413,6 +388,13 @@ function answerIntent(query: string): AnswerIntent | undefined {
       return onTopic(text) && INSTRUCTION.test(text);
     },
   };
+}
+
+export function isDefinitionQuery(query: string) {
+  return (
+    answerIntent(normalizeSemanticText(query).normalize("NFKC").toLowerCase())?.kind ===
+    "definition"
+  );
 }
 
 function queryEvidence(query: string, structured = false) {
@@ -814,6 +796,7 @@ export function selectSemanticEvidence(
 ): {
   semanticEvidence: SemanticEvidence;
   semanticSnippet?: string;
+  kind?: Span["kind"];
   ordinal?: number;
   direct?: boolean;
   fallback?: "unaligned" | "empty" | "preview";
@@ -877,6 +860,7 @@ export function selectSemanticEvidence(
     if (structured)
       return {
         ...presentation(source, selected.passage),
+        kind: selected.passage.span.kind,
         ordinal: selected.ordinal,
         direct: false,
       };
@@ -884,6 +868,7 @@ export function selectSemanticEvidence(
     if (nearby)
       return {
         ...presentation(source, nearby),
+        kind: nearby.span.kind,
         ordinal: selected.ordinal,
         direct: nearby.answersQuery,
       };
@@ -894,11 +879,13 @@ export function selectSemanticEvidence(
       semanticSnippet: preview,
       semanticEvidence: { version: 1 },
       fallback: "preview",
+      kind: selected.passage.span.kind,
       ordinal: selected.ordinal,
       direct: false,
     };
   return {
     ...presentation(source, selected.passage),
+    kind: selected.passage.span.kind,
     ordinal: selected.ordinal,
     direct: selected.passage.answersQuery,
   };

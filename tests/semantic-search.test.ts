@@ -1748,7 +1748,7 @@ test("field queries only cite a passage that contains the requested field", asyn
         "",
         "## 更新说明",
         "",
-        "更新笔记需要 `expectedVersion` 字段。",
+        "更新笔记需要 `expectedVersion` 字段，值为版本号。",
         "",
         "## 保存",
         "",
@@ -1806,7 +1806,15 @@ test("field queries only cite a passage that contains the requested field", asyn
       "u",
       "b",
       "MCP 密码字段",
-      ["# MCP 密码字段", "", "## 认证", "", "更新已有笔记需要 `password` 字段。"].join("\n"),
+      [
+        "# MCP 密码字段",
+        "",
+        "## 认证",
+        "",
+        "| 字段 | 说明 |",
+        "| --- | --- |",
+        "| `password` | 登录密码，更新已有笔记时必填 |",
+      ].join("\n"),
     );
     const credentials = createNote(
       database,
@@ -1814,6 +1822,20 @@ test("field queries only cite a passage that contains the requested field", asyn
       "b",
       "凭据说明",
       ["# 凭据说明", "", "## 配置", "", "凭据由服务端环境变量管理，具体值不在文档中。"].join("\n"),
+    );
+    const expectedOnly = createNote(
+      database,
+      "u",
+      "b",
+      "仅含字段名",
+      ["# 仅含字段名", "", "## 更新", "", "更新笔记需要 `expectedVersion` 字段。"].join("\n"),
+    );
+    const passwordOnly = createNote(
+      database,
+      "u",
+      "b",
+      "仅含英文密码",
+      ["# 仅含英文密码", "", "## 认证", "", "更新已有笔记需要 `password` 字段。"].join("\n"),
     );
     const env = {
       XIANGYING_EMBEDDING_URL: String(provider.url),
@@ -1835,6 +1857,9 @@ test("field queries only cite a passage that contains the requested field", asyn
     expect(result.notes?.find((entry) => entry.id === tool)?.semanticSnippet).toBeUndefined();
     expect(result.notes?.find((entry) => entry.id === heading)?.semanticSnippet).toBeUndefined();
     expect(result.notes?.find((entry) => entry.id === audit)?.semanticSnippet).toBeUndefined();
+    expect(
+      result.notes?.find((entry) => entry.id === expectedOnly)?.semanticSnippet,
+    ).toBeUndefined();
     expect(result.notes?.find((entry) => entry.id === field)?.semanticSnippet).toContain(
       "expectedVersion",
     );
@@ -1843,17 +1868,41 @@ test("field queries only cite a passage that contains the requested field", asyn
         (entry) => entry.snippet.includes("save_note"),
       ),
     ).toBe(false);
-    const headingResult = result.notes?.find((entry) => entry.id === headingAnswer);
+    expect(
+      result.notes?.find((entry) => entry.id === headingAnswer)?.semanticSnippet,
+    ).toBeUndefined();
+    const exactHeading = await semanticSearch(database, env, "u", {
+      query: "发布流程需要什么 expectedVersion 字段",
+    });
+    const headingResult = exactHeading.notes?.find((entry) => entry.id === headingAnswer);
     expect(headingResult?.semanticSnippet).toBe("3. save_note upsert 需要 expectedVersion");
     expect(headingResult?.semanticEvidence?.anchor).toMatchObject({
       kind: "text",
       quote: "3. save_note upsert 需要 expectedVersion",
     });
+    const contractResult = await semanticSearch(database, env, "u", {
+      query: "save_note upsert 需要什么 expectedVersion 字段",
+    });
+    expect(contractResult.semanticAnswer).toMatchObject({
+      source: "mcp-contract",
+      tool: "save_note",
+    });
+    expect(contractResult.notes?.every((entry) => entry.semanticSnippet === undefined)).toBe(true);
 
     const passwordResult = await semanticSearch(database, env, "u", {
       query: "覆盖已有笔记需要什么密码字段",
     });
-    for (const id of [prose, field, tool, heading, headingAnswer, audit, credentials]) {
+    for (const id of [
+      prose,
+      field,
+      tool,
+      heading,
+      headingAnswer,
+      audit,
+      credentials,
+      expectedOnly,
+      passwordOnly,
+    ]) {
       expect(
         passwordResult.notes?.find((entry) => entry.id === id)?.semanticSnippet,
       ).toBeUndefined();
