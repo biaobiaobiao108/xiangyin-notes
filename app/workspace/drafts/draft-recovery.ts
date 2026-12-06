@@ -19,8 +19,6 @@ import {
   LOCAL_STORAGE_DRAFT_MAX_BYTES,
   beginDraftOperation,
   beginRecoveryRead,
-  clearDraftStorageState,
-  clearIndexedDrafts,
   deleteIndexedDraft,
   invalidateRecoveryReads,
   knownRecovery,
@@ -398,20 +396,4 @@ function clearDraftRecord(
       if (removed && operation.isCurrent()) rememberRecovery(key, "indexed", null);
     })
     .finally(operation.finish);
-}
-
-export function clearAllDraftRecoveries() {
-  if (typeof window === "undefined") return;
-  clearDraftStorageState();
-  recoveredKeys.clear();
-  try {
-    const keys: string[] = [];
-    for (let index = 0; index < window.localStorage.length; index += 1) {
-      const key = window.localStorage.key(index);
-      if (key?.startsWith(DRAFT_RECOVERY_KEY_PREFIX) || key?.startsWith(MISSING_DRAFT_INDEX_PREFIX))
-        keys.push(key);
-    }
-    for (const key of keys) window.localStorage.removeItem(key);
-  } catch {}
-  void clearIndexedDrafts();
 }

@@ -69,16 +69,18 @@ export function useWorkspaceExport({
         notifyError("整库内容超过 ZIP 导出大小限制，请使用数据库备份");
         return;
       }
+      if (response.status === 429) {
+        notifyWarning("已有两份整库导出等待下载，请稍后重试");
+        return;
+      }
       if (!response.ok) throw new Error(`Export check failed: ${response.status}`);
+      const snapshotToken = response.headers.get("X-Xiangyin-Export-Token");
+      if (!snapshotToken) throw new Error("Export snapshot token missing");
       const missingAssets = Number(response.headers.get("X-Xiangyin-Missing-Assets"));
       if (missingAssets > 0)
         notifyWarning(`整库导出中有 ${missingAssets} 个附件缺失或无法读取，详情见压缩包说明。`);
-      const snapshotToken = response.headers.get("X-Xiangyin-Export-Token");
-      const downloadUrl = snapshotToken
-        ? `${exportUrl}&snapshot=${encodeURIComponent(snapshotToken)}`
-        : exportUrl;
       const a = document.createElement("a");
-      a.href = downloadUrl;
+      a.href = `${exportUrl}&snapshot=${encodeURIComponent(snapshotToken)}`;
       document.body.appendChild(a);
       a.click();
       a.remove();

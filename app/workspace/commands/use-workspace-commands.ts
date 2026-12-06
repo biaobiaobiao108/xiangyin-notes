@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef } from "react";
 import { api } from "../../api";
 import type { CommandId } from "../../command-menu";
 import { copyPlainText } from "../../ui/clipboard";
-import { clearAllDraftRecoveries } from "../drafts/draft-recovery";
 import {
   dispatchWorkspaceCommand,
   type UseWorkspaceCommandsOptions,
@@ -72,7 +71,6 @@ export function useWorkspaceCommands(options: UseWorkspaceCommandsOptions) {
       current.notifyError("退出登录失败，请检查网络后重试");
       return;
     }
-    clearAllDraftRecoveries();
     current.navigate(`/login${window.location.search}`, { replace: true });
   }, []);
 

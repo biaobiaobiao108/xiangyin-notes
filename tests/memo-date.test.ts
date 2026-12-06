@@ -38,6 +38,20 @@ describe("memo date helpers", () => {
     expect(timelineDateLabel("2025-12-31", now)).toContain("2025年");
   });
 
+  test("uses calendar days across spring and autumn clock changes", () => {
+    const script = `
+      import { timelineDateLabel } from "./app/memos/memo-date";
+      console.log(timelineDateLabel("2026-03-08", new Date(2026, 2, 9, 0, 30).getTime()));
+      console.log(timelineDateLabel("2026-10-31", new Date(2026, 10, 1, 23, 30).getTime()));
+    `;
+    const result = Bun.spawnSync([process.execPath, "--no-env-file", "-e", script], {
+      cwd: import.meta.dir + "/..",
+      env: { ...process.env, TZ: "America/Los_Angeles" },
+    });
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout.toString().trim().split("\n")).toEqual(["昨天", "昨天"]);
+  });
+
   test("keeps the current clock when creating a memo for another day", () => {
     const now = new Date(2026, 10, 13, 15, 42, 9, 123).getTime();
     expect(selectedDayCreateTime("2026-11-13", now)).toBe(now);

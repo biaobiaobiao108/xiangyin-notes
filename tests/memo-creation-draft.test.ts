@@ -107,3 +107,47 @@ test("does not take over another tab's open draft when this tab's pointer is sta
       .markdown,
   ).toBe("乙");
 });
+
+test("an open draft recovered by a fresh tab does not resurface after editing and submitting", () => {
+  const localStorage = draftStorage();
+  const original = { localStorage, sessionStorage: draftStorage() };
+  beginMemoCreationDraft("owner", original).write("退出前的草稿");
+
+  const recoveryTab = { localStorage, sessionStorage: draftStorage() };
+  const recovered = beginMemoCreationDraft("owner", recoveryTab);
+  expect(recovered.initial.markdown).toBe("退出前的草稿");
+  recovered.write("恢复后编辑");
+  recovered.setClosed(true);
+
+  const afterReload = beginMemoCreationDraft("owner", recoveryTab);
+  expect(afterReload.initial.markdown).toBe("恢复后编辑");
+  const submission = { id: "recovered", markdown: "恢复后编辑" };
+  afterReload.write(submission.markdown, submission);
+  afterReload.complete(submission);
+
+  expect(
+    beginMemoCreationDraft("owner", { localStorage, sessionStorage: draftStorage() }).initial
+      .markdown,
+  ).toBe("");
+  expect(beginMemoCreationDraft("owner", original).initial.markdown).toBe("退出前的草稿");
+});
+
+test("fallback recovery leaves a more recent edit by the original tab available", () => {
+  const localStorage = draftStorage();
+  const original = { localStorage, sessionStorage: draftStorage() };
+  const originalDraft = beginMemoCreationDraft("owner", original);
+  originalDraft.write("最初的草稿");
+  const recovered = beginMemoCreationDraft("owner", {
+    localStorage,
+    sessionStorage: draftStorage(),
+  });
+  originalDraft.write("原标签页有了新的修改");
+
+  const submission = { id: "recovered", markdown: "恢复后编辑" };
+  recovered.write(submission.markdown, submission);
+  recovered.complete(submission);
+  expect(
+    beginMemoCreationDraft("owner", { localStorage, sessionStorage: draftStorage() }).initial
+      .markdown,
+  ).toBe("原标签页有了新的修改");
+});

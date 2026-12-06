@@ -196,7 +196,6 @@ export const NoteListRow = memo(function NoteListRow({
               note={note}
               previewClass="note-row-preview"
               emptyClass="note-row-preview"
-              emptyText="还没有内容，开始写下第一句话。"
             />
             <NoteRowMeta note={note} showNotebook={showNotebook} />
           </span>

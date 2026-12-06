@@ -522,7 +522,6 @@ const NoteCardItem = memo(function NoteCardItem({
             note={note}
             previewClass="note-card-preview-text"
             emptyClass="note-card-preview-empty"
-            emptyText="无正文内容"
           />
 
           <div className="note-card-footer">

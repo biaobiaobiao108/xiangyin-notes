@@ -14,6 +14,7 @@ type DraftRecord = {
   submission?: MemoSubmission;
   updatedAt: number;
   closed?: boolean;
+  recoveredElsewhere?: boolean;
 };
 
 function parseDraft(serialized: string): DraftRecord {
@@ -25,7 +26,12 @@ function parseDraft(serialized: string): DraftRecord {
       const record = JSON.parse(serialized);
       if (typeof record.markdown === "string") {
         const updatedAt = Number.isSafeInteger(record.updatedAt) ? record.updatedAt : 0;
-        const draft = { markdown: record.markdown, updatedAt, closed: record.closed === true };
+        const draft = {
+          markdown: record.markdown,
+          updatedAt,
+          closed: record.closed === true,
+          recoveredElsewhere: record.recoveredElsewhere === true,
+        };
         if (record.format === DRAFT_FORMAT) return draft;
         if (
           typeof record.id === "string" &&
@@ -42,6 +48,21 @@ function parseDraft(serialized: string): DraftRecord {
     }
   }
   return { markdown: serialized, updatedAt: 0 };
+}
+
+function serializeDraft({
+  markdown,
+  submission,
+  updatedAt,
+  closed,
+  recoveredElsewhere,
+}: DraftRecord) {
+  const state = { updatedAt, closed, recoveredElsewhere: recoveredElsewhere || undefined };
+  return JSON.stringify(
+    submission
+      ? { format: SUBMISSION_FORMAT, ...submission, ...state }
+      : { format: DRAFT_FORMAT, markdown, ...state },
+  );
 }
 
 export function beginMemoCreationDraft(
@@ -76,7 +97,7 @@ export function beginMemoCreationDraft(
         const candidate = storage.localStorage.key(index);
         if (!candidate?.startsWith(prefix)) continue;
         const draft = read(candidate);
-        if (!draft) continue;
+        if (!draft || draft.recoveredElsewhere) continue;
         // A tab whose own record was just cleared must not take over another
         // tab's still-open draft. A brand-new tab keeps the existing recovery
         // behavior for drafts left by a crashed tab.
@@ -90,10 +111,17 @@ export function beginMemoCreationDraft(
 
   let closed = false;
   const initial: DraftRecord = recovered ?? { markdown: "", updatedAt: 0 };
-  function clearRecovered() {
+  function clearRecovered(preserveOwner = false) {
     if (!recovered) return;
-    if (storage.localStorage.getItem(recovered.key) === recovered.serialized)
-      storage.localStorage.removeItem(recovered.key);
+    if (storage.localStorage.getItem(recovered.key) === recovered.serialized) {
+      if (preserveOwner) {
+        // Only skip this copy in fallback scans. A live tab may still own it.
+        storage.localStorage.setItem(
+          recovered.key,
+          serializeDraft({ ...recovered, recoveredElsewhere: true }),
+        );
+      } else storage.localStorage.removeItem(recovered.key);
+    }
     recovered = undefined;
   }
 
@@ -111,25 +139,22 @@ export function beginMemoCreationDraft(
       closed = value;
       const current = read(key);
       if (current && Boolean(current.closed) !== closed) {
-        storage.localStorage.setItem(
-          key,
-          JSON.stringify({ ...JSON.parse(current.serialized), closed }),
-        );
+        storage.localStorage.setItem(key, serializeDraft({ ...current, closed }));
       }
     },
     write(markdown: string, submission?: MemoSubmission) {
       if (markdown) {
-        const updatedAt = Date.now();
-        const record = submission
-          ? { format: SUBMISSION_FORMAT, ...submission, updatedAt, closed }
-          : { format: DRAFT_FORMAT, markdown, updatedAt, closed };
-        storage.localStorage.setItem(key, JSON.stringify(record));
+        storage.localStorage.setItem(
+          key,
+          serializeDraft({ markdown, submission, updatedAt: Date.now(), closed }),
+        );
       } else {
         storage.localStorage.removeItem(key);
       }
       rememberSession();
       // A duplicated tab can inherit a pointer to a draft whose editor is still open.
       if (recovered?.closed || recovered?.key === legacyKey) clearRecovered();
+      else if (recovered && recovered.key !== previousKey) clearRecovered(true);
     },
     complete(submission: MemoSubmission) {
       storage.localStorage.removeItem(key);

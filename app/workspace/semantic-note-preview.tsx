@@ -4,12 +4,10 @@ export function SemanticNotePreview({
   note,
   previewClass,
   emptyClass,
-  emptyText,
 }: {
   note: NoteSummary;
   previewClass: string;
   emptyClass: string;
-  emptyText: string;
 }) {
   const evidence = note.semanticEvidence;
   const heading = evidence?.heading?.join(" / ");
@@ -18,7 +16,7 @@ export function SemanticNotePreview({
     return text ? (
       <span className={previewClass}>{text}</span>
     ) : (
-      <span className={emptyClass}>{emptyText}</span>
+      <span className={emptyClass}>暂无摘要</span>
     );
   }
   if (!heading && !text) return null;

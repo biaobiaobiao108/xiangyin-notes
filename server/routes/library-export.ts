@@ -142,14 +142,10 @@ export function closePendingLibraryExports() {
 }
 
 function rememberPendingLibraryExport(userId: string, prepared: PreparedLibraryExport) {
-  const userEntries = [...pendingLibraryExports.entries()].filter(
-    ([, entry]) => entry.userId === userId,
-  );
-  while (userEntries.length >= LIBRARY_EXPORT_MAX_PENDING_PER_USER) {
-    const [oldToken, entry] = userEntries.shift()!;
-    pendingLibraryExports.delete(oldToken);
-    closePendingLibraryExport(entry);
-  }
+  const pendingCount = [...pendingLibraryExports.values()].filter(
+    (entry) => entry.userId === userId,
+  ).length;
+  if (pendingCount >= LIBRARY_EXPORT_MAX_PENDING_PER_USER) return null;
   const token = crypto.randomUUID();
   const timer = setTimeout(() => {
     const entry = pendingLibraryExports.get(token);
@@ -474,21 +470,29 @@ async function prepareLibraryExport(
 
 export async function handleLibraryExport(ctx: RouteContext, user: UserRow): Promise<Response> {
   const token = ctx.url.searchParams.get("snapshot");
-  if (ctx.method === "GET" && token) {
+  if (ctx.method === "GET" && token !== null) {
     const prepared = takePendingLibraryExport(token, user.id);
-    if (prepared) {
-      try {
-        return prepared.createResponse();
-      } catch (error) {
-        prepared.close();
-        throw error;
-      }
+    if (!prepared)
+      return jsonError(410, "EXPORT_SNAPSHOT_UNAVAILABLE", "导出快照已失效，请重新发起整库导出", {
+        "Cache-Control": "no-store",
+      });
+    try {
+      return prepared.createResponse();
+    } catch (error) {
+      prepared.close();
+      throw error;
     }
   }
   const prepared = await prepareLibraryExport(ctx, user);
   if (prepared instanceof Response) return prepared;
   if (ctx.method === "HEAD") {
     const token = rememberPendingLibraryExport(user.id, prepared);
+    if (!token) {
+      prepared.close();
+      return jsonError(429, "EXPORT_SNAPSHOT_LIMIT", "已有两份整库导出等待下载，请稍后重试", {
+        "Cache-Control": "no-store",
+      });
+    }
     return new Response(null, {
       status: 200,
       headers: { ...prepared.headers, "X-Xiangyin-Export-Token": token },

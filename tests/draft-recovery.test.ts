@@ -72,7 +72,6 @@ test("older IndexedDB completions cannot remove, overwrite or restore a newer re
     readOwnedNoteDraft,
     DRAFT_RECOVERY_KEY_PREFIX,
     clearDraftRecovery,
-    clearAllDraftRecoveries,
     draftRecoveryStorageKey,
   } = await import("../app/workspace/drafts/draft-recovery");
   const windowDescriptor = Object.getOwnPropertyDescriptor(globalThis, "window");
@@ -103,9 +102,6 @@ test("older IndexedDB completions cannot remove, overwrite or restore a newer re
               queueMicrotask(() =>
                 (transaction as unknown as IDBTransaction).oncomplete?.({} as Event),
               );
-            },
-            clear() {
-              indexed.clear();
             },
             get(key: string) {
               const request = { result: indexed.get(key), onsuccess: null as (() => void) | null };
@@ -206,7 +202,7 @@ test("older IndexedDB completions cannot remove, overwrite or restore a newer re
 
     writeDraftRecovery("owner", large);
     await flush();
-    clearAllDraftRecoveries();
+    clearDraftRecovery("owner", draft.id);
     writeDraftRecovery("owner", draft);
     completeWrite(true);
     await flush();
@@ -349,12 +345,8 @@ test("older IndexedDB completions cannot remove, overwrite or restore a newer re
 });
 
 test("keeps missing draft metadata until it is saved or cleared", async () => {
-  const {
-    listMissingDraftNotes,
-    rememberMissingDraft,
-    clearMissingDraft,
-    clearAllDraftRecoveries,
-  } = await import("../app/workspace/drafts/draft-recovery");
+  const { listMissingDraftNotes, rememberMissingDraft, clearMissingDraft } =
+    await import("../app/workspace/drafts/draft-recovery");
   const windowDescriptor = Object.getOwnPropertyDescriptor(globalThis, "window");
   const local = new Map<string, string>();
   Object.defineProperty(globalThis, "window", {
@@ -392,10 +384,6 @@ test("keeps missing draft metadata until it is saved or cleared", async () => {
     expect(updated[0]?.updatedAt).toBe(first[0]?.updatedAt);
 
     clearMissingDraft("owner", draft.id);
-    expect(listMissingDraftNotes("owner")).toEqual([]);
-
-    rememberMissingDraft("owner", draft);
-    clearAllDraftRecoveries();
     expect(listMissingDraftNotes("owner")).toEqual([]);
   } finally {
     if (windowDescriptor) Object.defineProperty(globalThis, "window", windowDescriptor);

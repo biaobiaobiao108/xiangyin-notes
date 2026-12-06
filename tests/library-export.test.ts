@@ -213,7 +213,7 @@ test("exports only saved references and reports both missing attachment files an
   }
 });
 
-test("reuses the HEAD snapshot for the following download", async () => {
+test("reuses the HEAD snapshot at capacity and never downloads a replacement for a spent token", async () => {
   const root = await mkdtemp(join(tmpdir(), "xiangyin-export-snapshot-"));
   const database = await openDatabase(join(root, "library.sqlite"));
   try {
@@ -247,11 +247,21 @@ test("reuses the HEAD snapshot for the following download", async () => {
     expect(typeof token).toBe("string");
     database.query("UPDATE notes SET content_markdown = 'after' WHERE id = ?").run(noteId);
 
+    expect((await exportLibrary("HEAD"))?.status).toBe(200);
+    const rejected = (await exportLibrary("HEAD"))!;
+    expect(rejected.status).toBe(429);
+    expect(rejected.headers.has("X-Xiangyin-Export-Token")).toBe(false);
+
     const response = (await exportLibrary("GET", token!))!;
     const entries = readZipEntries(new Uint8Array(await response.arrayBuffer()));
     const metadata = JSON.parse(new TextDecoder().decode(entries.get("metadata.json")));
     const file = metadata.notes.find((note: { id: string }) => note.id === noteId).file;
     expect(new TextDecoder().decode(entries.get(file))).toBe("before");
+
+    const spent = (await exportLibrary("GET", token!))!;
+    expect(spent.status).toBe(410);
+    expect(await spent.json()).toMatchObject({ error: { code: "EXPORT_SNAPSHOT_UNAVAILABLE" } });
+    expect((await exportLibrary("HEAD"))?.status).toBe(200);
 
     const fresh = (await exportLibrary("GET"))!;
     const freshEntries = readZipEntries(new Uint8Array(await fresh.arrayBuffer()));

@@ -1,4 +1,3 @@
-const DAY_MS = 24 * 60 * 60 * 1000;
 const WEEKDAY_LABELS = ["一", "二", "三", "四", "五", "六", "日"] as const;
 
 export function localDateKey(value: number | Date) {
@@ -86,12 +85,15 @@ export function weekdayLabels() {
 }
 
 export function timelineDateLabel(key: string, now = Date.now()) {
-  const today = localDateKey(now);
-  if (key === today) return "今天";
-  if (key === localDateKey(now - DAY_MS)) return "昨天";
+  const today = new Date(now);
+  if (key === localDateKey(today)) return "今天";
+  const year = today.getFullYear();
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+  if (key === localDateKey(yesterday)) return "昨天";
   const date = parseLocalDate(key);
   if (!date) return key;
-  const includeYear = date.getFullYear() !== new Date(now).getFullYear();
+  const includeYear = date.getFullYear() !== year;
   return new Intl.DateTimeFormat("zh-CN", {
     ...(includeYear ? { year: "numeric" } : {}),
     month: "long",

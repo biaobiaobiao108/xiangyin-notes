@@ -253,20 +253,3 @@ export async function deleteIndexedDraft(
     }
   });
 }
-
-export function clearDraftStorageState() {
-  for (const read of [...pendingRecoveryReads.values()].flatMap((reads) => [...reads])) {
-    read.invalidated = true;
-  }
-  pendingOperations.clear();
-  knownRecoveries.clear();
-}
-
-export async function clearIndexedDrafts() {
-  const database = await openDraftDatabase();
-  if (!database) return;
-  try {
-    const transaction = database.transaction(DRAFT_STORE_NAME, "readwrite");
-    transaction.objectStore(DRAFT_STORE_NAME).clear();
-  } catch {}
-}
