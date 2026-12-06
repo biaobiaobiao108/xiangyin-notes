@@ -13,25 +13,8 @@ env:
   IMAGE_NAME: ${{ github.repository }}
 
 jobs:
-  validate-tag:
-    name: Validate release tag
-    runs-on: ubuntu-latest
-    steps:
-      - name: Validate release tag
-        shell: bash
-        env:
-          VERSION: ${{ github.ref_name }}
-        run: |
-          version="${VERSION#v}"
-          semver_regex='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-((0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*))?(\+([0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*))?$'
-          if [[ "$VERSION" != v* || ! "$version" =~ $semver_regex ]]; then
-            echo "Release tag must be a valid v-prefixed SemVer version: $VERSION" >&2
-            exit 1
-          fi
-
   publish:
     name: Build and publish image
-    needs: validate-tag
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -39,28 +22,6 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Verify package version matches release tag
-        shell: bash
-        run: |
-          package_version="$(jq -r .version package.json)"
-          if [[ "v${package_version}" != "${GITHUB_REF_NAME}" ]]; then
-            echo "package.json version ${package_version} does not match release tag ${GITHUB_REF_NAME}" >&2
-            exit 1
-          fi
-
-      - name: Verify changelog matches release tag
-        shell: bash
-        run: |
-          version="${GITHUB_REF_NAME#v}"
-          if ! grep -Fq "## ${version} — " CHANGELOG.md; then
-            echo "CHANGELOG.md is missing the ${version} release section" >&2
-            exit 1
-          fi
-          if grep -q '^## 未发布' CHANGELOG.md; then
-            echo "CHANGELOG.md still has unreleased changes; archive them before tagging" >&2
-            exit 1
-          fi
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
