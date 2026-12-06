@@ -87,6 +87,14 @@ function hasIgnoredAncestor(element: HTMLElement, root: HTMLElement): boolean {
   return false;
 }
 
+function lineBoxCenter(element: HTMLElement, top: number): number {
+  const style = getComputedStyle(element);
+  const paddingTop = Number.parseFloat(style.paddingTop) || 0;
+  const fontSize = Number.parseFloat(style.fontSize) || 16;
+  const lineHeight = Number.parseFloat(style.lineHeight) || fontSize * 1.5;
+  return top + paddingTop + lineHeight / 2;
+}
+
 function firstLineCenter(element: HTMLElement): number {
   const rect = element.getBoundingClientRect();
   if (element.tagName === "HR" && rect.height > 0) {
@@ -118,9 +126,13 @@ function firstLineCenter(element: HTMLElement): number {
   let anchorNode = walker.nextNode();
   while (anchorNode) {
     if (anchorNode.nodeType === NODE_ELEMENT) {
-      const anchorRect = (anchorNode as Element).getBoundingClientRect();
+      const anchor = anchorNode as Element;
+      const anchorRect = anchor.getBoundingClientRect();
       if (anchorRect.height > 0) {
-        return anchorRect.top + Math.min(14, anchorRect.height / 2);
+        const halfHeight = anchorRect.height / 2;
+        return (
+          anchorRect.top + (anchor.tagName === "BUTTON" ? halfHeight : Math.min(14, halfHeight))
+        );
       }
     } else {
       try {
@@ -138,7 +150,16 @@ function firstLineCenter(element: HTMLElement): number {
     anchorNode = walker.nextNode();
   }
 
-  for (const media of element.querySelectorAll<HTMLElement>("img, input, pre, table, hr")) {
+  const firstTableParagraph = element
+    .querySelector("table")
+    ?.querySelector("tr")
+    ?.querySelector<HTMLElement>("p");
+  if (firstTableParagraph && !hasIgnoredAncestor(firstTableParagraph, element)) {
+    const paragraphRect = firstTableParagraph.getBoundingClientRect();
+    if (paragraphRect.height > 0) return lineBoxCenter(firstTableParagraph, paragraphRect.top);
+  }
+
+  for (const media of element.querySelectorAll<HTMLElement>("img, pre, table, hr")) {
     if (hasIgnoredAncestor(media, element)) continue;
     const mediaRect = media.getBoundingClientRect();
     if (mediaRect.height > 0) {
@@ -146,20 +167,18 @@ function firstLineCenter(element: HTMLElement): number {
     }
   }
 
-  const style = getComputedStyle(element);
-  const paddingTop = Number.parseFloat(style.paddingTop) || 0;
-  const fontSize = Number.parseFloat(style.fontSize) || 16;
-  const lineHeightRaw = style.lineHeight;
-  const lineHeight =
-    lineHeightRaw === "normal"
-      ? fontSize * 1.5
-      : Number.parseFloat(lineHeightRaw) || fontSize * 1.5;
-  return rect.top + paddingTop + lineHeight / 2;
+  return lineBoxCenter(element, rect.top);
 }
 
 export function blockHandleCenter(block: BlockTarget, scroll: HTMLElement | null): number {
   if (!block.dom) return 0;
-  const center = firstLineCenter(block.dom);
+  const checkboxRect =
+    block.node.type.name === "taskItem"
+      ? block.dom.querySelector(":scope > label > input")?.getBoundingClientRect()
+      : undefined;
+  const center = checkboxRect?.height
+    ? checkboxRect.top + checkboxRect.height / 2
+    : firstLineCenter(block.dom);
   if (!scroll) return center;
   const scrollRect = scroll.getBoundingClientRect();
   const inset = HANDLE_HEIGHT / 2 + 4;
@@ -198,11 +217,9 @@ export function blockAtHandleGutter(editor: Editor, y: number): BlockTarget | nu
 
   const listRoot = target.closest<HTMLElement>("li, ul, ol");
   if (listRoot) {
-    if (listRoot.tagName === "LI") {
-      return getDraggableBlockFromElement(editor, listRoot, { x: rect.left + 6, y });
-    }
-    const items = Array.from(listRoot.querySelectorAll<HTMLElement>("li"));
-    let listItem: HTMLElement | null = null;
+    // The hit line can cross a parent task item to the left of its indented children.
+    const items = listRoot.querySelectorAll<HTMLElement>("li");
+    let listItem = listRoot.tagName === "LI" ? listRoot : null;
     let listItemDepth = -1;
     let listItemHeight = Number.POSITIVE_INFINITY;
     for (const item of items) {

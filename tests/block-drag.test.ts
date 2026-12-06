@@ -650,9 +650,13 @@ describe("multi-block operations", () => {
     }
   });
 
-  test("positions drag handle at top diagram image instead of mermaid controls or inert source", () => {
+  test("anchors drag handles to visible controls, text, and media", () => {
+    const editor = createTestEditor("正文\n\n- [ ] 待办");
+    const paragraphBlock = topLevelBlock(editor, 0);
+    const taskBlock = listItemBlock(topLevelBlock(editor, 1), 0);
     const originalDocument = globalThis.document;
     const originalNodeFilter = globalThis.NodeFilter;
+    const originalGetComputedStyle = globalThis.getComputedStyle;
     try {
       class MockNode {
         nodeType = 0;
@@ -723,7 +727,13 @@ describe("multi-block operations", () => {
         getBoundingClientRect() {
           return this.rect;
         }
-        querySelector(selector: string) {
+        querySelector(selector: string): MockElement | null {
+          if (selector === ":scope > label > input") {
+            const label = this.children.find(
+              (child) => child instanceof MockElement && child.tagName === "LABEL",
+            );
+            return label instanceof MockElement ? label.querySelector("input") : null;
+          }
           return this.querySelectorAll(selector)[0] ?? null;
         }
         querySelectorAll(selector: string) {
@@ -796,6 +806,14 @@ describe("multi-block operations", () => {
           };
         },
       };
+      (globalThis as unknown as { getComputedStyle: unknown }).getComputedStyle = () => ({
+        paddingTop: "0px",
+        fontSize: "16px",
+        lineHeight: "28px",
+      });
+
+      const centerFor = (dom: MockElement, block = paragraphBlock) =>
+        blockHandleCenter({ ...block, dom: dom as unknown as HTMLElement }, null);
 
       const buildMermaidBlock = ({
         showSource,
@@ -870,26 +888,17 @@ describe("multi-block operations", () => {
 
       const diagramOnly = buildMermaidBlock({ showSource: false, withSizeButton: false });
       visitedNodes.length = 0;
-      expect(
-        blockHandleCenter({ dom: diagramOnly as unknown as HTMLElement } as BlockTarget, null),
-      ).toBe(123);
+      expect(centerFor(diagramOnly)).toBe(123);
       // Verify inert .mermaid-source subtree was pruned without visiting its inner text nodes
       expect(visitedNodes.some((node) => node instanceof MockText)).toBe(false);
 
       const diagramWithSizeButton = buildMermaidBlock({ showSource: false, withSizeButton: true });
       visitedNodes.length = 0;
-      expect(
-        blockHandleCenter(
-          { dom: diagramWithSizeButton as unknown as HTMLElement } as BlockTarget,
-          null,
-        ),
-      ).toBe(123);
+      expect(centerFor(diagramWithSizeButton)).toBe(123);
       expect(visitedNodes.some((node) => node instanceof MockText)).toBe(false);
 
       const sourceEditing = buildMermaidBlock({ showSource: true, withSizeButton: true });
-      expect(
-        blockHandleCenter({ dom: sourceEditing as unknown as HTMLElement } as BlockTarget, null),
-      ).toBe(121.5);
+      expect(centerFor(sourceEditing)).toBe(121.5);
 
       // Regular code blocks (with or without language badge) align with their top toolbar row
       const buildCodeBlock = (withLanguage: boolean) =>
@@ -924,24 +933,27 @@ describe("multi-block operations", () => {
             }),
           ],
         });
-      expect(
-        blockHandleCenter(
-          { dom: buildCodeBlock(true) as unknown as HTMLElement } as BlockTarget,
-          null,
-        ),
-      ).toBe(223);
-      expect(
-        blockHandleCenter(
-          { dom: buildCodeBlock(false) as unknown as HTMLElement } as BlockTarget,
-          null,
-        ),
-      ).toBe(223);
+      expect(centerFor(buildCodeBlock(true))).toBe(224);
+      expect(centerFor(buildCodeBlock(false))).toBe(224);
+
+      const taskItem = new MockElement("li", {
+        children: [
+          new MockElement("label", {
+            children: [
+              new MockElement("input", { top: 257, height: 16 }),
+              new MockElement("span", { children: [new MockText("标记为已完成：待办", 270)] }),
+            ],
+          }),
+          new MockElement("div", {
+            children: [new MockElement("p", { children: [new MockText("待办", 256)] })],
+          }),
+        ],
+      });
+      expect(centerFor(taskItem, taskBlock)).toBe(265);
 
       // Horizontal rule centers vertically on the rule line itself
       const hrBlock = new MockElement("hr", { top: 300, height: 1 });
-      expect(
-        blockHandleCenter({ dom: hrBlock as unknown as HTMLElement } as BlockTarget, null),
-      ).toBe(300.5);
+      expect(centerFor(hrBlock)).toBe(300.5);
 
       // Unloaded external image placeholder aligns to the top of its frame, not centered hint text
       const unloadedImage = new MockElement("div", {
@@ -965,9 +977,7 @@ describe("multi-block operations", () => {
           }),
         ],
       });
-      expect(
-        blockHandleCenter({ dom: unloadedImage as unknown as HTMLElement } as BlockTarget, null),
-      ).toBe(414);
+      expect(centerFor(unloadedImage)).toBe(414);
 
       // Table with empty header row stays aligned to the top/first row instead of jumping to row 2
       const tableWithEmptyHeader = new MockElement("div", {
@@ -984,7 +994,11 @@ describe("multi-block operations", () => {
                   new MockElement("tr", {
                     top: 500,
                     height: 45,
-                    children: [new MockElement("th", { children: [new MockElement("p")] })],
+                    children: [
+                      new MockElement("th", {
+                        children: [new MockElement("p", { top: 510, height: 28 })],
+                      }),
+                    ],
                   }),
                   new MockElement("tr", {
                     top: 545,
@@ -1005,15 +1019,13 @@ describe("multi-block operations", () => {
           }),
         ],
       });
-      expect(
-        blockHandleCenter(
-          { dom: tableWithEmptyHeader as unknown as HTMLElement } as BlockTarget,
-          null,
-        ),
-      ).toBe(514);
+      expect(centerFor(tableWithEmptyHeader)).toBe(524);
     } finally {
       (globalThis as unknown as { document: unknown }).document = originalDocument;
       (globalThis as unknown as { NodeFilter: unknown }).NodeFilter = originalNodeFilter;
+      (globalThis as unknown as { getComputedStyle: unknown }).getComputedStyle =
+        originalGetComputedStyle;
+      editor.destroy();
     }
   });
 });
