@@ -1646,6 +1646,27 @@ const GENERIC_HEADING_PHRASES = new Set([
   "changelog",
 ]);
 
+const GENERIC_HEADING_SUFFIXES = new Set([
+  "guide",
+  "tutorial",
+  "manual",
+  "reference",
+  "overview",
+  "notes",
+  "documentation",
+  "docs",
+]);
+
+function isGenericHeadingPhrase(value: string) {
+  if (GENERIC_HEADING_PHRASES.has(value)) return true;
+  const separator = value.lastIndexOf(" ");
+  if (separator <= 0) return false;
+  return (
+    GENERIC_HEADING_SUFFIXES.has(value.slice(separator + 1)) &&
+    GENERIC_HEADING_PHRASES.has(value.slice(0, separator))
+  );
+}
+
 function subjectTokens(text: string) {
   const tokens = text.normalize("NFKC").match(/\b[A-Za-z][A-Za-z0-9.+-]{2,}\b/g) ?? [];
   return [
@@ -1672,7 +1693,7 @@ function headingSubjects(heading: string) {
     const owners = new Set<string>();
     for (const segment of segments) {
       const normalized = normalizedHeadingSegment(segment);
-      if (!normalized || GENERIC_HEADING_PHRASES.has(normalized)) continue;
+      if (!normalized || isGenericHeadingPhrase(normalized)) continue;
       for (const subject of subjectTokens(normalized)) {
         if (!GENERIC_HEADING.has(subject)) owners.add(subject);
       }

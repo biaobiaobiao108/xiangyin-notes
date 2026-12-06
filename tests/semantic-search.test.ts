@@ -2308,6 +2308,82 @@ test("generic section phrases keep single-title subject fallback", async () => {
   }
 });
 
+test("generic section suffixes keep single-title subject fallback", async () => {
+  const provider = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      if (new URL(request.url).pathname === "/rerank") {
+        const { texts } = (await request.json()) as { texts: string[] };
+        return Response.json(texts.map((_, index) => ({ index, score: 0.99 })));
+      }
+      const body = (await request.json()) as { input: string | string[] };
+      const texts = Array.isArray(body.input) ? body.input : [body.input];
+      return Response.json({
+        data: texts.map((_, index) => ({ index, embedding: [1, 0] })),
+      });
+    },
+  });
+  const database = await openDatabase(":memory:");
+  try {
+    database.exec(`INSERT INTO users (id, username, password_hash, password_salt, created_at) VALUES ('u', 'u', 'h', 's', 1);
+      INSERT INTO notebooks (id, user_id, name, created_at, updated_at) VALUES ('b', 'u', 'B', 1, 1);`);
+    const suffixes = [
+      "Quick Start Guide",
+      "Getting Started Guide",
+      "Configuration Guide",
+      "Advanced Guide",
+    ].map((heading, index) =>
+      createNote(
+        database,
+        "u",
+        "b",
+        `Rex 手册 ${index}`,
+        `## ${heading}\n\nCtrl+w → q 关闭当前窗口。`,
+      ),
+    );
+    const configured = createNote(
+      database,
+      "u",
+      "b",
+      "Rex Configuration Guide",
+      "## Rex Configuration Guide\n\nCtrl+w → q 关闭当前窗口。",
+    );
+    const multi = createNote(
+      database,
+      "u",
+      "b",
+      "Rex 与 Helix Quick Guide",
+      "## Quick Start Guide\n\nCtrl+w → q 关闭 Rex 窗口。",
+    );
+    const env = {
+      XIANGYING_EMBEDDING_URL: String(provider.url),
+      XIANGYING_EMBEDDING_MODEL: "fixture",
+      XIANGYING_SEMANTIC_MODE: "hybrid",
+      XIANGYING_RERANK_URL: new URL("/rerank", provider.url).href,
+      XIANGYING_RERANK_MIN_SCORE: "0.5",
+    };
+    const structured = structuredSemanticConfig(semanticConfig(env)!);
+    const embed = async (input: string | string[]) =>
+      (Array.isArray(input) ? input : [input]).map(() => Float32Array.of(1, 0));
+    while (await indexOneSemanticNote(database, structured, new Set(), embed)) {}
+    expect(activateStructuredIndex(database, structured)).toBe(true);
+
+    const result = await semanticSearch(database, env, "u", {
+      query: "Rex 如何关闭窗口",
+    });
+    for (const id of [...suffixes, configured]) {
+      expect(result.notes?.find((entry) => entry.id === id)?.semanticSnippet).toBe(
+        "Ctrl+w → q 关闭当前窗口。",
+      );
+    }
+    expect(result.notes?.find((entry) => entry.id === multi)?.semanticSnippet).toBeUndefined();
+  } finally {
+    database.close();
+    await provider.stop(true);
+  }
+});
+
 test("structured config hash tracks short chunk merging", () => {
   const config = semanticConfig({
     XIANGYING_EMBEDDING_URL: "https://example.test/v1/embeddings",
