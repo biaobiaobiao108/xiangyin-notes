@@ -115,7 +115,65 @@ function memoEntryBytes(
   return total;
 }
 
-export async function handleLibraryExport(ctx: RouteContext, user: UserRow): Promise<Response> {
+type PreparedLibraryExport = {
+  headers: Record<string, string>;
+  createResponse(): Response;
+  close(): void;
+};
+
+type PendingLibraryExport = {
+  userId: string;
+  prepared: PreparedLibraryExport;
+  timer: ReturnType<typeof setTimeout>;
+};
+
+export const LIBRARY_EXPORT_TOKEN_TTL_MS = 2 * 60 * 1000;
+export const LIBRARY_EXPORT_MAX_PENDING_PER_USER = 2;
+const pendingLibraryExports = new Map<string, PendingLibraryExport>();
+
+function closePendingLibraryExport(entry: PendingLibraryExport) {
+  clearTimeout(entry.timer);
+  entry.prepared.close();
+}
+
+export function closePendingLibraryExports() {
+  for (const entry of pendingLibraryExports.values()) closePendingLibraryExport(entry);
+  pendingLibraryExports.clear();
+}
+
+function rememberPendingLibraryExport(userId: string, prepared: PreparedLibraryExport) {
+  const userEntries = [...pendingLibraryExports.entries()].filter(
+    ([, entry]) => entry.userId === userId,
+  );
+  while (userEntries.length >= LIBRARY_EXPORT_MAX_PENDING_PER_USER) {
+    const [oldToken, entry] = userEntries.shift()!;
+    pendingLibraryExports.delete(oldToken);
+    closePendingLibraryExport(entry);
+  }
+  const token = crypto.randomUUID();
+  const timer = setTimeout(() => {
+    const entry = pendingLibraryExports.get(token);
+    if (!entry) return;
+    pendingLibraryExports.delete(token);
+    entry.prepared.close();
+  }, LIBRARY_EXPORT_TOKEN_TTL_MS);
+  (timer as { unref?: () => void }).unref?.();
+  pendingLibraryExports.set(token, { userId, prepared, timer });
+  return token;
+}
+
+function takePendingLibraryExport(token: string, userId: string) {
+  const entry = pendingLibraryExports.get(token);
+  if (!entry || entry.userId !== userId) return null;
+  pendingLibraryExports.delete(token);
+  clearTimeout(entry.timer);
+  return entry.prepared;
+}
+
+async function prepareLibraryExport(
+  ctx: RouteContext,
+  user: UserRow,
+): Promise<PreparedLibraryExport | Response> {
   const timeZone = ctx.url.searchParams.get("timeZone") || "UTC";
   let formatter: Intl.DateTimeFormat;
   try {
@@ -145,7 +203,7 @@ export async function handleLibraryExport(ctx: RouteContext, user: UserRow): Pro
     releaseAssets?.();
     if (stageContent) database.close();
   };
-  let streamOwnsSnapshot = false;
+  let handedOff = false;
   try {
     if (stageContent) {
       database.exec("PRAGMA busy_timeout = 5000");
@@ -336,76 +394,110 @@ export async function handleLibraryExport(ctx: RouteContext, user: UserRow): Pro
       );
     if (entriesCount >= 0xffff || exportSize >= 0xffffffff)
       return jsonError(413, "EXPORT_TOO_LARGE", "整库内容超过 ZIP 导出大小限制，请使用数据库备份");
-    const headers = {
+    const headers: Record<string, string> = {
       "Cache-Control": "no-store",
       "X-Xiangyin-Missing-Assets": String(missingAssets.length),
     };
-    if (ctx.method === "HEAD") return new Response(null, { status: 200, headers });
-    async function* entries(): AsyncGenerator<ZipStreamEntry> {
-      yield textEntry("说明.txt", readme + missingAssetNotice);
-      yield textEntry("metadata.json", metadata);
-      for (const folder of folders.values()) yield textEntry(`${folder}/`, "");
-      for (let index = 0; index < noteEntries.length; index++) {
-        const note = notes[index]!;
-        const body = noteBody ? noteBody.get(note.id)!.content_markdown : note.content_markdown;
-        const content = portableMarkdown(body, assetNames, "../../附件");
-        note.content_markdown = "";
-        yield textEntry(noteEntries[index]!.file, content);
+    let responseCreated = false;
+    const createResponse = () => {
+      if (responseCreated || snapshotClosed) throw new Error("library-export-snapshot-unavailable");
+      responseCreated = true;
+      async function* entries(): AsyncGenerator<ZipStreamEntry> {
+        yield textEntry("说明.txt", readme + missingAssetNotice);
+        yield textEntry("metadata.json", metadata);
+        for (const folder of folders.values()) yield textEntry(`${folder}/`, "");
+        for (let index = 0; index < noteEntries.length; index++) {
+          const note = notes[index]!;
+          const body = noteBody ? noteBody.get(note.id)!.content_markdown : note.content_markdown;
+          const content = portableMarkdown(body, assetNames, "../../附件");
+          note.content_markdown = "";
+          yield textEntry(noteEntries[index]!.file, content);
+        }
+        for (const [month, items] of memoMonths) {
+          yield {
+            name: `随记/${month}.md`,
+            stream: async function* () {
+              yield encoder.encode(`# ${month} 随记\n\n`);
+              for (let index = 0; index < items.length; index++) {
+                const item = items[index]!;
+                const body = memoBody ? memoBody.get(item.id)!.content_markdown : item.content;
+                yield encoder.encode(
+                  `${index ? "\n---\n\n" : ""}## ${item.time}\n\n${portableMarkdown(body, assetNames, "../附件")}\n`,
+                );
+                item.content = "";
+              }
+            },
+          };
+        }
+        for (const file of files)
+          yield { name: `附件/${file.name}`, stream: () => Bun.file(file.path).stream() };
       }
-      for (const [month, items] of memoMonths) {
-        yield {
-          name: `随记/${month}.md`,
-          stream: async function* () {
-            yield encoder.encode(`# ${month} 随记\n\n`);
-            for (let index = 0; index < items.length; index++) {
-              const item = items[index]!;
-              const body = memoBody ? memoBody.get(item.id)!.content_markdown : item.content;
-              yield encoder.encode(
-                `${index ? "\n---\n\n" : ""}## ${item.time}\n\n${portableMarkdown(body, assetNames, "../附件")}\n`,
-              );
-              item.content = "";
+      const reader = createZipReadableStream(entries()).getReader();
+      const body = new ReadableStream<Uint8Array>(
+        {
+          async pull(controller) {
+            try {
+              const chunk = await reader.read();
+              if (chunk.done) {
+                closeSnapshot();
+                controller.close();
+              } else controller.enqueue(chunk.value);
+            } catch (error) {
+              closeSnapshot();
+              controller.error(error);
             }
           },
-        };
-      }
-      for (const file of files)
-        yield { name: `附件/${file.name}`, stream: () => Bun.file(file.path).stream() };
-    }
-    const reader = createZipReadableStream(entries()).getReader();
-    const body = new ReadableStream<Uint8Array>(
-      {
-        async pull(controller) {
-          try {
-            const chunk = await reader.read();
-            if (chunk.done) {
+          async cancel(reason) {
+            try {
+              await reader.cancel(reason);
+            } finally {
               closeSnapshot();
-              controller.close();
-            } else controller.enqueue(chunk.value);
-          } catch (error) {
-            closeSnapshot();
-            controller.error(error);
-          }
+            }
+          },
         },
-        async cancel(reason) {
-          try {
-            await reader.cancel(reason);
-          } finally {
-            closeSnapshot();
-          }
+        { highWaterMark: 0 },
+      );
+      return new Response(body, {
+        headers: {
+          ...headers,
+          "Content-Type": "application/zip",
+          "Content-Disposition": `attachment; filename="xiangyin-library-${new Date().toISOString().slice(0, 10)}.zip"`,
         },
-      },
-      { highWaterMark: 0 },
-    );
-    const response = new Response(body, {
-      headers: {
-        ...headers,
-        "Content-Type": "application/zip",
-        "Content-Disposition": `attachment; filename="xiangyin-library-${new Date().toISOString().slice(0, 10)}.zip"`,
-      },
-    });
-    streamOwnsSnapshot = true;
-    return response;
+      });
+    };
+    handedOff = true;
+    return { headers, createResponse, close: closeSnapshot };
   } finally {
-    if (!streamOwnsSnapshot) closeSnapshot();
+    if (!handedOff) closeSnapshot();
+  }
+}
+
+export async function handleLibraryExport(ctx: RouteContext, user: UserRow): Promise<Response> {
+  const token = ctx.url.searchParams.get("snapshot");
+  if (ctx.method === "GET" && token) {
+    const prepared = takePendingLibraryExport(token, user.id);
+    if (prepared) {
+      try {
+        return prepared.createResponse();
+      } catch (error) {
+        prepared.close();
+        throw error;
+      }
+    }
+  }
+  const prepared = await prepareLibraryExport(ctx, user);
+  if (prepared instanceof Response) return prepared;
+  if (ctx.method === "HEAD") {
+    const token = rememberPendingLibraryExport(user.id, prepared);
+    return new Response(null, {
+      status: 200,
+      headers: { ...prepared.headers, "X-Xiangyin-Export-Token": token },
+    });
+  }
+  try {
+    return prepared.createResponse();
+  } catch (error) {
+    prepared.close();
+    throw error;
   }
 }

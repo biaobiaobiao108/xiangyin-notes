@@ -6,6 +6,7 @@ import { inflateRawSync } from "node:zlib";
 import { openDatabase } from "../server/db";
 import { ensureEnvironmentUser } from "../server/routes/auth";
 import { handleExportRoute } from "../server/routes/export";
+import { closePendingLibraryExports } from "../server/routes/library-export";
 import { createNote } from "../server/routes/notes";
 import { removeAssetFiles, retryPendingAssetDeletions } from "../server/routes/assets";
 
@@ -130,12 +131,14 @@ test("exports only saved references and reports both missing attachment files an
         "INSERT INTO image_assets (id,user_id,storage_path,original_name,mime_type,byte_size,width,height,created_at) VALUES (?,?,?,'unpublished.png','image/png',11,1,1,1)",
       )
       .run(unpublishedId, user.id, unpublishedPath);
-    const exportLibrary = (method: "GET" | "HEAD") => {
-      const request = new Request("http://localhost/api/export/library", { method });
+    const exportLibrary = (method: "GET" | "HEAD", snapshot?: string) => {
+      const url = new URL("http://localhost/api/export/library");
+      if (snapshot) url.searchParams.set("snapshot", snapshot);
+      const request = new Request(url, { method });
       return handleExportRoute(
         {
           request,
-          url: new URL(request.url),
+          url,
           method,
           segments: ["export", "library"],
           options: { database, assetRoot: root },
@@ -144,8 +147,11 @@ test("exports only saved references and reports both missing attachment files an
       );
     };
 
-    expect((await exportLibrary("HEAD"))?.status).toBe(200);
-    const exported = (await exportLibrary("GET"))!;
+    const head = (await exportLibrary("HEAD"))!;
+    expect(head.status).toBe(200);
+    const token = head.headers.get("X-Xiangyin-Export-Token");
+    expect(typeof token).toBe("string");
+    const exported = (await exportLibrary("GET", token!))!;
     expect(exported.status).toBe(200);
     const entries = readZipEntries(new Uint8Array(await exported.arrayBuffer()));
     const metadata = JSON.parse(new TextDecoder().decode(entries.get("metadata.json")));
@@ -162,7 +168,9 @@ test("exports only saved references and reports both missing attachment files an
       const head = (await exportLibrary("HEAD"))!;
       expect(head.status).toBe(200);
       expect(head.headers.get("X-Xiangyin-Missing-Assets")).toBe("1");
-      const response = (await exportLibrary("GET"))!;
+      const token = head.headers.get("X-Xiangyin-Export-Token");
+      expect(typeof token).toBe("string");
+      const response = (await exportLibrary("GET", token!))!;
       expect(response.status).toBe(200);
       expect(response.headers.get("X-Xiangyin-Missing-Assets")).toBe("1");
       const archive = readZipEntries(new Uint8Array(await response.arrayBuffer()));
@@ -187,8 +195,11 @@ test("exports only saved references and reports both missing attachment files an
     // A sparse file exercises the ZIP32 boundary without generating a multi-GiB archive.
     const fittingSize = 0xffffffff - originalZipSize + 11 - 256;
     await truncate(path, fittingSize);
-    expect((await exportLibrary("HEAD"))?.status).toBe(200);
-    const fitting = (await exportLibrary("GET"))!;
+    const fittingHead = (await exportLibrary("HEAD"))!;
+    expect(fittingHead.status).toBe(200);
+    const fittingToken = fittingHead.headers.get("X-Xiangyin-Export-Token");
+    expect(typeof fittingToken).toBe("string");
+    const fitting = (await exportLibrary("GET", fittingToken!))!;
     expect(fitting.status).toBe(200);
     await fitting.body?.cancel();
 
@@ -196,6 +207,59 @@ test("exports only saved references and reports both missing attachment files an
     expect((await exportLibrary("HEAD"))?.status).toBe(413);
     expect((await exportLibrary("GET"))?.status).toBe(413);
   } finally {
+    closePendingLibraryExports();
+    database.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("reuses the HEAD snapshot for the following download", async () => {
+  const root = await mkdtemp(join(tmpdir(), "xiangyin-export-snapshot-"));
+  const database = await openDatabase(join(root, "library.sqlite"));
+  try {
+    const user = await ensureEnvironmentUser(database, {
+      username: "owner",
+      password: "test-password",
+    });
+    const inbox = database
+      .query<{ id: string }, [string]>(
+        "SELECT id FROM notebooks WHERE user_id = ? AND is_system = 1",
+      )
+      .get(user.id)!;
+    const noteId = createNote(database, user.id, inbox.id, "快照", "before");
+    const exportLibrary = (method: "GET" | "HEAD", snapshot?: string) => {
+      const url = new URL("http://localhost/api/export/library");
+      if (snapshot) url.searchParams.set("snapshot", snapshot);
+      const request = new Request(url, { method });
+      return handleExportRoute(
+        {
+          request,
+          url,
+          method,
+          segments: ["export", "library"],
+          options: { database, assetRoot: root },
+        },
+        user,
+      );
+    };
+    const head = (await exportLibrary("HEAD"))!;
+    const token = head.headers.get("X-Xiangyin-Export-Token");
+    expect(typeof token).toBe("string");
+    database.query("UPDATE notes SET content_markdown = 'after' WHERE id = ?").run(noteId);
+
+    const response = (await exportLibrary("GET", token!))!;
+    const entries = readZipEntries(new Uint8Array(await response.arrayBuffer()));
+    const metadata = JSON.parse(new TextDecoder().decode(entries.get("metadata.json")));
+    const file = metadata.notes.find((note: { id: string }) => note.id === noteId).file;
+    expect(new TextDecoder().decode(entries.get(file))).toBe("before");
+
+    const fresh = (await exportLibrary("GET"))!;
+    const freshEntries = readZipEntries(new Uint8Array(await fresh.arrayBuffer()));
+    const freshMetadata = JSON.parse(new TextDecoder().decode(freshEntries.get("metadata.json")));
+    const freshFile = freshMetadata.notes.find((note: { id: string }) => note.id === noteId).file;
+    expect(new TextDecoder().decode(freshEntries.get(freshFile))).toBe("after");
+  } finally {
+    closePendingLibraryExports();
     database.close();
     await rm(root, { recursive: true, force: true });
   }
@@ -370,6 +434,7 @@ test("library export includes owned notes, trash, memos, attachments and metadat
     const badTimeZone = await handleExportRoute({ ...ctx, url: badUrl }, user);
     expect(badTimeZone?.status).toBe(400);
   } finally {
+    closePendingLibraryExports();
     database.close();
     await rm(root, { recursive: true, force: true });
   }

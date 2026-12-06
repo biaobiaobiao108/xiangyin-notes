@@ -73,8 +73,12 @@ export function useWorkspaceExport({
       const missingAssets = Number(response.headers.get("X-Xiangyin-Missing-Assets"));
       if (missingAssets > 0)
         notifyWarning(`整库导出中有 ${missingAssets} 个附件缺失或无法读取，详情见压缩包说明。`);
+      const snapshotToken = response.headers.get("X-Xiangyin-Export-Token");
+      const downloadUrl = snapshotToken
+        ? `${exportUrl}&snapshot=${encodeURIComponent(snapshotToken)}`
+        : exportUrl;
       const a = document.createElement("a");
-      a.href = exportUrl;
+      a.href = downloadUrl;
       document.body.appendChild(a);
       a.click();
       a.remove();
