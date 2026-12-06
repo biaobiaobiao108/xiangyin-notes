@@ -18,6 +18,8 @@ export type User = {
   username: string;
 };
 
+export type WorkspaceSession = { configured: false } | { configured: true; user: User };
+
 export type Notebook = {
   id: string;
   name: string;

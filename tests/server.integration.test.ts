@@ -3283,6 +3283,39 @@ describe("Bun Server API", () => {
     expect(expired.response.status).toBe(401);
   });
 
+  test("bootstraps the workspace with the current session and renews its expiry", async () => {
+    const path = "/api/bootstrap?session=1";
+    const unconfigured = await request(path, {}, undefined, {});
+    expect(unconfigured.response.status).toBe(200);
+    expect(unconfigured.body).toEqual({ configured: false });
+    expect(unconfigured.cookie).toBeUndefined();
+
+    const signedOut = await request(path);
+    expect(signedOut.response.status).toBe(401);
+    expect(signedOut.body?.error.code).toBe("UNAUTHENTICATED");
+    expect(signedOut.cookie).toBeUndefined();
+
+    const login = await request("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ username: "owner", password: environment.XIANGYING_PASSWORD }),
+    });
+    expect(login.response.status).toBe(200);
+    const nearExpiry = Math.floor(Date.now() / 1000) + 60;
+    database.query("UPDATE sessions SET expires_at = ?").run(nearExpiry);
+    const active = await request(path, {}, login.cookie);
+    expect(active.response.status).toBe(200);
+    expect(active.body).toEqual({ configured: true, user: login.body?.user });
+    expect(active.cookie).toBe(login.cookie);
+    expect(active.response.headers.get("Cache-Control")).toBe("no-store");
+    const refreshed = database
+      .query<{ expires_at: number }, []>("SELECT expires_at FROM sessions")
+      .get();
+    expect(refreshed?.expires_at ?? 0).toBeGreaterThan(nearExpiry);
+
+    database.query("UPDATE sessions SET expires_at = 0").run();
+    expect((await request(path, {}, login.cookie)).response.status).toBe(401);
+  });
+
   test("revokes existing sessions when the environment password changes", async () => {
     const login = await request("/api/auth/login", {
       method: "POST",
@@ -3482,6 +3515,28 @@ describe("Bun Server API", () => {
     const me = await request("/api/me", {}, bootstrap.cookie, devEnvironment);
     expect(me.response.status).toBe(200);
     expect(me.body?.user.username).toBe("owner");
+  });
+
+  test("creates and returns the development workspace session in one request", async () => {
+    const devEnvironment = {
+      ...environment,
+      NODE_ENV: "development",
+      XIANGYING_DEV_AUTO_LOGIN: "true",
+    };
+    const path = "/api/bootstrap?session=1";
+    const bootstrap = await request(path, {}, undefined, devEnvironment);
+    expect(bootstrap.response.status).toBe(200);
+    expect(bootstrap.body?.configured).toBe(true);
+    expect(bootstrap.body?.user.username).toBe("owner");
+    expect(bootstrap.cookie).toMatch(/^xiangying_session=/);
+
+    const reload = await request(path, {}, bootstrap.cookie, devEnvironment);
+    expect(reload.body).toEqual(bootstrap.body);
+    expect(reload.cookie).toBe(bootstrap.cookie);
+    expect(database.query("SELECT COUNT(*) AS count FROM sessions").get()).toEqual({ count: 1 });
+    expect((await request("/api/bootstrap", {}, reload.cookie, devEnvironment)).body).toEqual({
+      configured: true,
+    });
   });
 
   test("exports only the selected note as Markdown with a safe UTF-8 filename", async () => {

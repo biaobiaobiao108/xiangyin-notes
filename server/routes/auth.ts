@@ -524,6 +524,47 @@ export function isResponse(value: UserRow | Response): value is Response {
   return value instanceof Response;
 }
 
+async function handleSessionRequest(ctx: RouteContext) {
+  const { request, url, options } = ctx;
+  const { database, environment = {}, clientAddress, realtime } = options;
+  const bootstrap = url.pathname === "/api/bootstrap";
+  const includeSession = !bootstrap || url.searchParams.get("session") === "1";
+  const headers = new Headers();
+  let user: UserRow | null = null;
+  if (bootstrap) {
+    const credentials = getAuthCredentials(environment);
+    if (!credentials) return json({ configured: false });
+    if (environment.NODE_ENV === "development" && environment.XIANGYING_DEV_AUTO_LOGIN === "true") {
+      user = await getCurrentUser(database, environment, request, realtime);
+      if (!user) {
+        user = await ensureEnvironmentUser(database, credentials, realtime);
+        const session = createOpaqueToken();
+        const createdAt = now();
+        database
+          .query(
+            "INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
+          )
+          .run(await digestHex(session), user.id, createdAt, createdAt + SESSION_TTL);
+        pruneUserSessions(database, user.id);
+        setSessionCookie(headers, request, session, environment, SESSION_COOKIE_TTL, clientAddress);
+        return json(
+          includeSession ? { configured: true, user } : { configured: true },
+          200,
+          headers,
+        );
+      }
+    }
+    if (!includeSession) return json({ configured: true });
+  }
+
+  const current = user ?? (await requireUser(database, environment, request, realtime));
+  if (isResponse(current)) return current;
+  const session = cookieValue(request.headers.get("Cookie"), SESSION_COOKIE);
+  if (session)
+    setSessionCookie(headers, request, session, environment, SESSION_COOKIE_TTL, clientAddress);
+  return json(bootstrap ? { configured: true, user: current } : { user: current }, 200, headers);
+}
+
 export async function handleAuthRoute(ctx: RouteContext): Promise<Response | null> {
   const { request, url, method, options } = ctx;
   const { database, environment = {}, clientAddress } = options;
@@ -538,29 +579,8 @@ export async function handleAuthRoute(ctx: RouteContext): Promise<Response | nul
     });
   }
 
-  if (method === "GET" && url.pathname === "/api/bootstrap") {
-    const credentials = getAuthCredentials(environment);
-    if (
-      credentials &&
-      environment.NODE_ENV === "development" &&
-      environment.XIANGYING_DEV_AUTO_LOGIN === "true" &&
-      !(await getCurrentUser(database, environment, request, options.realtime))
-    ) {
-      const user = await ensureEnvironmentUser(database, credentials, options.realtime);
-      const session = createOpaqueToken();
-      const createdAt = now();
-      database
-        .query(
-          "INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
-        )
-        .run(await digestHex(session), user.id, createdAt, createdAt + SESSION_TTL);
-      pruneUserSessions(database, user.id);
-      const headers = new Headers();
-      setSessionCookie(headers, request, session, environment, SESSION_COOKIE_TTL, clientAddress);
-      return json({ configured: true }, 200, headers);
-    }
-    return json({ configured: Boolean(credentials) });
-  }
+  if (method === "GET" && (url.pathname === "/api/bootstrap" || url.pathname === "/api/me"))
+    return handleSessionRequest(ctx);
 
   if (method === "POST" && url.pathname === "/api/setup") {
     return getAuthCredentials(environment)
@@ -653,16 +673,6 @@ export async function handleAuthRoute(ctx: RouteContext): Promise<Response | nul
     setSessionCookie(headers, request, "", environment, 0, clientAddress);
     headers.set("Clear-Site-Data", '"cookies"');
     return json({ ok: true }, 200, headers);
-  }
-
-  if (method === "GET" && url.pathname === "/api/me") {
-    const user = await requireUser(database, environment, request, options.realtime);
-    if (isResponse(user)) return user;
-    const headers = new Headers();
-    const session = cookieValue(request.headers.get("Cookie"), SESSION_COOKIE);
-    if (session)
-      setSessionCookie(headers, request, session, environment, SESSION_COOKIE_TTL, clientAddress);
-    return json({ user }, 200, headers);
   }
 
   return null;

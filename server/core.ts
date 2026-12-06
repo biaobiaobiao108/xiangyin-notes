@@ -16,10 +16,8 @@ export {
   noteImageSources,
   PRIVATE_ASSET_SOURCE_PATTERN,
   rewriteMarkdownAssetDestinations,
-  syncNoteAssetReferences,
   thumbnailFromNoteRow,
   toImageAsset,
-  validNoteAssetReferences,
   validNoteImageSource,
   validNoteLinkDestination,
 } from "./note-assets";

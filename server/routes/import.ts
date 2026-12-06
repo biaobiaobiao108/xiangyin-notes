@@ -13,10 +13,10 @@ import {
   type RouteContext,
   type SqliteDatabase,
   toNote,
-  validNoteAssetReferences,
   validText,
 } from "../core";
 import { requireApiToken } from "../api-token";
+import { extractNoteAssetReferences, noteContentIssue } from "../note-assets";
 import { cleanupExpiredRateLimits, getAuthCredentials, ensureEnvironmentUser } from "./auth";
 import { createNote } from "./notes";
 import { publishWorkspaceChange } from "../realtime";
@@ -213,7 +213,8 @@ export async function handleImportRoute(ctx: RouteContext): Promise<Response | n
           user.id,
         );
         if (!inbox) return jsonError(500, "NO_INBOX", "找不到收件箱");
-        if (!validNoteAssetReferences(database, user.id, null, contentMarkdown))
+        const assetReferences = extractNoteAssetReferences(contentMarkdown);
+        if (noteContentIssue(database, user.id, null, assetReferences))
           return jsonError(400, "INVALID_ASSET", "图片引用无效、不受支持或附件当前不可用");
         const noteId = createNote(
           database,
@@ -222,6 +223,7 @@ export async function handleImportRoute(ctx: RouteContext): Promise<Response | n
           formatImportTitle(Math.floor(Date.now() / 1000)),
           contentMarkdown,
           requestedId,
+          assetReferences,
         );
         if (contentHash) recordImportRequest(database, user.id, "note", noteId, contentHash);
         const note = getNote(database, user.id, noteId);

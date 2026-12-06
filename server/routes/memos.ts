@@ -12,7 +12,11 @@ import {
   toFullNote,
   type UserRow,
 } from "../core";
-import { noteContentIssue, type NoteContentIssue } from "../note-assets";
+import {
+  extractNoteAssetReferences,
+  noteContentIssue,
+  type NoteContentIssue,
+} from "../note-assets";
 import { createNote } from "./note-mutations";
 import { publishWorkspaceChange } from "../realtime";
 import { searchableTextFromMarkdown } from "../search-text";
@@ -266,9 +270,18 @@ export function handleMemosRoute(
           user.id,
         );
         if (!inbox) return { kind: "no_inbox" as const };
-        const contentIssue = noteContentIssue(database, user.id, null, current.content_markdown);
+        const assetReferences = extractNoteAssetReferences(current.content_markdown);
+        const contentIssue = noteContentIssue(database, user.id, null, assetReferences);
         if (contentIssue) return { kind: "invalid_content" as const, issue: contentIssue };
-        const noteId = createNote(database, user.id, inbox.id, "", current.content_markdown);
+        const noteId = createNote(
+          database,
+          user.id,
+          inbox.id,
+          "",
+          current.content_markdown,
+          undefined,
+          assetReferences,
+        );
         const deleted = database
           .query("DELETE FROM memos WHERE id = ? AND user_id = ? AND version = ?")
           .run(memoId, user.id, current.version);

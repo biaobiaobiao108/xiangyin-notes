@@ -23,29 +23,20 @@ export function useWorkspaceSession() {
     let disposed = false;
     setConnectionError(null);
     void api
-      .bootstrap()
-      .then(async (status) => {
-        if (!status.configured) {
+      .workspaceSession()
+      .then((session) => {
+        if (disposed) return;
+        if (!session.configured) {
           navigate(`/setup${window.location.search}`, { replace: true });
           return;
         }
-        try {
-          const session = await api.me();
-          if (!disposed) {
-            setUser(session.user);
-            setReady(true);
-          }
-        } catch (error) {
-          if (disposed) return;
-          if (error instanceof ApiError && error.status === 401)
-            navigate(`/login${window.location.search}`, { replace: true });
-          else setConnectionError("无法连接服务器，请检查网络或服务是否仍在运行。");
-        }
+        setUser(session.user);
+        setReady(true);
       })
       .catch((error) => {
         if (disposed) return;
         if (error instanceof ApiError) {
-          if (error.status === 401) navigate(`/login${window.location.search}`, { replace: true });
+          if (error.status === 401) handleUnauthorized();
           else setConnectionError("服务器暂时无法响应，请稍后重试。");
         } else {
           setConnectionError("无法连接服务器，请检查网络或服务是否仍在运行。");
@@ -54,7 +45,7 @@ export function useWorkspaceSession() {
     return () => {
       disposed = true;
     };
-  }, [navigate, retryToken]);
+  }, [handleUnauthorized, navigate, retryToken]);
 
   return { ready, user, handleUnauthorized, connectionError, retry };
 }

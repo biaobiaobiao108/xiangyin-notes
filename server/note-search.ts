@@ -24,6 +24,7 @@ export function shortSearchToken(term: string) {
 
 export function buildShortSearchTokens(title: string, contentMarkdown: string) {
   const terms = new Set<string>();
+  const encodings = new Map<string, string>();
   let truncated = false;
   for (const [text, limit] of [
     [title, Number.POSITIVE_INFINITY],
@@ -40,7 +41,11 @@ export function buildShortSearchTokens(title: string, contentMarkdown: string) {
         truncated = true;
         break;
       }
-      const encoded = encodeCharacter(character);
+      let encoded = encodings.get(character);
+      if (encoded === undefined) {
+        encoded = encodeCharacter(character);
+        encodings.set(character, encoded);
+      }
       terms.add(`u${encoded}`);
       if (previous) terms.add(`b${previous}${encoded}`);
       previous = encoded;

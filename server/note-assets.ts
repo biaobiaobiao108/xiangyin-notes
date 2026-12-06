@@ -92,7 +92,7 @@ export function rewriteMarkdownAssetDestinations(
   return parts.join("") + markdown.slice(offset);
 }
 
-function extractNoteAssetReferences(markdown: string) {
+export function extractNoteAssetReferences(markdown: string) {
   const imageSources: string[] = [];
   const linkDestinations: string[] = [];
   const assetIds = new Set<string>();
@@ -115,6 +115,8 @@ function extractNoteAssetReferences(markdown: string) {
     imageAssetIds: [...imageAssetIds],
   };
 }
+
+export type NoteAssetReferences = ReturnType<typeof extractNoteAssetReferences>;
 
 export function noteImageSources(markdown: string) {
   return extractNoteAssetReferences(markdown).imageSources;
@@ -162,9 +164,8 @@ export function noteContentIssue(
   database: SqliteDatabase,
   userId: string,
   noteId: string | null,
-  contentMarkdown: string,
+  references: NoteAssetReferences,
 ): NoteContentIssue | null {
-  const references = extractNoteAssetReferences(contentMarkdown);
   if (references.imageSources.some((source) => !validNoteImageSource(source)))
     return "unsupported-image";
   if (references.linkDestinations.some((destination) => !validNoteLinkDestination(destination)))
@@ -188,22 +189,12 @@ export function noteContentIssue(
   return null;
 }
 
-export function validNoteAssetReferences(
-  database: SqliteDatabase,
-  userId: string,
-  noteId: string | null,
-  contentMarkdown: string,
-) {
-  return noteContentIssue(database, userId, noteId, contentMarkdown) === null;
-}
-
 export function syncNoteAssetReferences(
   database: SqliteDatabase,
   userId: string,
   noteId: string,
-  contentMarkdown: string,
+  references: NoteAssetReferences,
 ) {
-  const references = extractNoteAssetReferences(contentMarkdown);
   const ids = references.assetIds;
   const imageDocumentOrder = new Map(references.imageAssetIds.map((id, index) => [id, index]));
   const currentAssets = database

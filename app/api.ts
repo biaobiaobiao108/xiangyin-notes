@@ -15,6 +15,7 @@ import type {
   Memo,
   MemoFacets,
   SemanticSearchResponse,
+  WorkspaceSession,
 } from "../shared/types";
 import { normalizeNoteId } from "../shared/note-id";
 import { createUuid } from "./uuid";
@@ -63,6 +64,7 @@ async function request<T>(path: string, init: RequestInit = {}) {
 
 export const api = {
   bootstrap: () => request<{ configured: boolean }>("/api/bootstrap"),
+  workspaceSession: () => request<WorkspaceSession>("/api/bootstrap?session=1"),
   login: (payload: { username: string; password: string }) =>
     request<{ user: User }>("/api/auth/login", { method: "POST", body: JSON.stringify(payload) }),
   logout: () => request<{ ok: true }>("/api/auth/logout", { method: "POST" }),

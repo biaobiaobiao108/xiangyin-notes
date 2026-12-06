@@ -2,11 +2,15 @@ import {
   InvalidNoteAssetsError,
   type NoteRow,
   now,
-  syncNoteAssetReferences,
   syncNoteTags,
   type SqliteDatabase,
   type SqlValue,
 } from "../core";
+import {
+  extractNoteAssetReferences,
+  syncNoteAssetReferences,
+  type NoteAssetReferences,
+} from "../note-assets";
 import { syncNoteLinks } from "../note-links";
 import { normalizeNoteId } from "../../shared/note-id";
 import { extractMarkdownTasks } from "../../shared/tasks";
@@ -116,6 +120,7 @@ export function createNote(
   title: string,
   contentMarkdown: string,
   requestedId?: string,
+  assetReferences?: NoteAssetReferences,
 ) {
   const id = normalizeNoteId(requestedId ?? crypto.randomUUID());
   const createdAt = now();
@@ -137,7 +142,14 @@ export function createNote(
         createdAt,
         createdAt,
       );
-    if (!syncNoteAssetReferences(database, userId, id, contentMarkdown))
+    if (
+      !syncNoteAssetReferences(
+        database,
+        userId,
+        id,
+        assetReferences ?? extractNoteAssetReferences(contentMarkdown),
+      )
+    )
       throw new Error("invalid-note-assets");
     syncNoteTags(database, userId, id, contentMarkdown);
     syncNoteShortSearchTerms(database, userId, id, title, searchText);
@@ -158,6 +170,7 @@ export function updateNoteInTransaction(
   notebookId: string,
   isFavorite: number,
   deletedAt: number | null,
+  assetReferences?: NoteAssetReferences,
 ) {
   const titleChanged = current.title !== title;
   const contentChanged = current.content_markdown !== contentMarkdown;
@@ -204,7 +217,15 @@ export function updateNoteInTransaction(
   if (titleChanged) syncNoteTitleShortSearchTerms(database, userId, current.id, title);
   if (titleChanged || contentChanged)
     syncNoteShortSearchTerms(database, userId, current.id, title, searchText!);
-  if (contentChanged && !syncNoteAssetReferences(database, userId, current.id, contentMarkdown))
+  if (
+    contentChanged &&
+    !syncNoteAssetReferences(
+      database,
+      userId,
+      current.id,
+      assetReferences ?? extractNoteAssetReferences(contentMarkdown),
+    )
+  )
     throw new InvalidNoteAssetsError();
   if (contentChanged || notebookChanged || deletedChanged) {
     syncNoteTasks(
