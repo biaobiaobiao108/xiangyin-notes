@@ -27,6 +27,7 @@ import {
   selectHeadingEvidence,
 } from "./semantic-evidence";
 import { selectContrastEvidence, selectRareTermEvidence } from "./semantic-evidence-policy";
+import { evidenceMatchesTargets, subjectTargets, subjectTokens } from "./semantic-subjects";
 import { fusePassages, passageTerms, removeQueryEcho, rerankPassages } from "./semantic-hybrid";
 import {
   cachedQueryVector,
@@ -1501,229 +1502,12 @@ function structuredLexicalCandidates(
     .all(config.hash, terms.join(" OR "), ...scopeParams);
 }
 
-const SUBJECT_STOP = new Set([
-  "how",
-  "what",
-  "which",
-  "where",
-  "when",
-  "why",
-  "who",
-  "can",
-  "could",
-  "should",
-  "would",
-  "the",
-  "and",
-  "for",
-  "with",
-  "from",
-  "into",
-  "this",
-  "that",
-  "these",
-  "those",
-  "ctrl",
-  "control",
-  "cmd",
-  "command",
-  "alt",
-  "option",
-  "shift",
-  "meta",
-  "fn",
-  "tab",
-  "tabs",
-  "esc",
-  "enter",
-  "space",
-  "arrow",
-  "return",
-  "backspace",
-  "delete",
-  "home",
-  "end",
-  "page",
-  "close",
-  "closed",
-  "closing",
-  "open",
-  "reopen",
-  "restore",
-  "move",
-  "focus",
-  "switch",
-  "next",
-  "previous",
-  "prev",
-  "current",
-  "window",
-  "windows",
-  "pane",
-  "panes",
-  "split",
-  "terminal",
-  "editor",
-  "shell",
-  "screen",
-  "mode",
-  "key",
-  "keys",
-  "shortcut",
-  "shortcuts",
-  "layout",
-  "buffer",
-  "session",
-  "sessions",
-  "config",
-  "settings",
-  "file",
-  "files",
-  "note",
-  "notes",
-  "search",
-  "query",
-  "index",
-  "remove",
-  "keep",
-  "only",
-  "all",
-  "left",
-  "right",
-  "up",
-  "down",
-  "mac",
-  "macos",
-  "macbook",
-  "imac",
-  "iphone",
-  "ipad",
-  "ios",
-  "android",
-  "linux",
-  "pc",
-]);
-
-const GENERIC_HEADING = new Set([
-  "overview",
-  "introduction",
-  "intro",
-  "setup",
-  "installation",
-  "install",
-  "usage",
-  "example",
-  "examples",
-  "troubleshooting",
-  "faq",
-  "guide",
-  "reference",
-  "notes",
-  "changelog",
-]);
-
-const GENERIC_HEADING_PHRASES = new Set([
-  "quick start",
-  "getting started",
-  "configuration",
-  "advanced",
-  "basic usage",
-  "advanced usage",
-  "common usage",
-  "common operations",
-  "setup guide",
-  "user guide",
-  "overview",
-  "introduction",
-  "setup",
-  "installation",
-  "usage",
-  "examples",
-  "troubleshooting",
-  "faq",
-  "reference",
-  "notes",
-  "changelog",
-]);
-
-const GENERIC_HEADING_SUFFIXES = new Set([
-  "guide",
-  "tutorial",
-  "manual",
-  "reference",
-  "overview",
-  "notes",
-  "documentation",
-  "docs",
-]);
-
-function isGenericHeadingPhrase(value: string) {
-  if (GENERIC_HEADING_PHRASES.has(value)) return true;
-  const separator = value.lastIndexOf(" ");
-  if (separator <= 0) return false;
-  return (
-    GENERIC_HEADING_SUFFIXES.has(value.slice(separator + 1)) &&
-    GENERIC_HEADING_PHRASES.has(value.slice(0, separator))
-  );
-}
-
-function subjectTokens(text: string) {
-  const tokens = text.normalize("NFKC").match(/\b[A-Za-z][A-Za-z0-9.+-]{2,}\b/g) ?? [];
-  return [
-    ...new Set(
-      tokens.map((token) => token.toLowerCase()).filter((token) => !SUBJECT_STOP.has(token)),
-    ),
-  ];
-}
-
-function normalizedHeadingSegment(value: string) {
-  return value
-    .normalize("NFKC")
-    .toLowerCase()
-    .replace(/^\s*\d+(?:\.\d+)*[.、)]?\s*/u, "")
-    .replace(/[`*_~#>|：:]+/gu, " ")
-    .replace(/\s+/gu, " ")
-    .trim();
-}
-
-function headingSubjects(heading: string) {
-  try {
-    const path = JSON.parse(heading);
-    const segments = Array.isArray(path) ? path.map(String) : [String(path)];
-    const owners = new Set<string>();
-    for (const segment of segments) {
-      const normalized = normalizedHeadingSegment(segment);
-      if (!normalized || isGenericHeadingPhrase(normalized)) continue;
-      for (const subject of subjectTokens(normalized)) {
-        if (!GENERIC_HEADING.has(subject)) owners.add(subject);
-      }
-    }
-    return owners;
-  } catch {
-    return new Set<string>();
-  }
-}
-
-function evidenceMatchesTargets(title: string, heading: string, targets: Set<string>) {
-  if (!targets.size) return true;
-  const owners = headingSubjects(heading);
-  if (owners.size) return [...owners].some((owner) => targets.has(owner));
-  const [primary, ...rest] = subjectTokens(title).filter(
-    (subject) => !GENERIC_HEADING.has(subject),
-  );
-  return rest.length === 0 && primary !== undefined && targets.has(primary);
-}
-
 const FIELD_QUERY =
   /(?:什么|哪个|哪些)[^，。！？!?；;\n]{0,32}字段(?=$|[？?。，,；;\s]|是|为|需要|必须|要|名|用|存|表示|包含|控制|决定|影响)|字段(?:名|是什么)/u;
 const FIELD_TOPIC_QUERY = /(?:什么|哪个|哪些)\s*([^，。！？!?；;\n]{0,32}?)\s*字段/u;
-const FIELD_KEYWORD = /字段|参数|属性|变量|配置项|version|field|param|property/iu;
+const FIELD_KEYWORD = /字段|参数|属性|变量|配置项|\b(?:field|param|property)\b/iu;
 const FIELD_IDENTIFIER =
-  /\b[a-z][A-Za-z0-9]*[A-Z][A-Za-z0-9]*\b|\b[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+\b|\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b|--[a-z][\w-]*/u;
-const SNAKE_FIELD =
-  /\b[a-z][a-z0-9]*(?:_[a-z0-9]+)*_(?:version|id|at|name|path|markdown|title|limit|offset|status|count|size|type|key|value)\b/u;
-const FIELD_NAME =
-  /(?:Version|Id|Ids|ID|IDs|At|Name|Names|Path|Paths|Markdown|Title|Titles|Limit|Offset|Status|Count|Size|Type|Key|Value)$/u;
+  /\b[a-z][A-Za-z0-9]*[A-Z][A-Za-z0-9]*\b|\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b|\b[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+\b|\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b|--[a-z][\w-]*/u;
 const FIELD_BOUND_AFTER =
   /^\s*(?:这个|该|此)?(?:字段|参数|属性|变量|配置项|field|param|property)(?![A-Za-z0-9_])/iu;
 const FIELD_BOUND_AFTER_IS =
@@ -1746,7 +1530,6 @@ function fieldTokens(text: string) {
 
 function boundFieldToken({ token, before, after }: ReturnType<typeof fieldTokens>[number]) {
   if (!token) return false;
-  if (SNAKE_FIELD.test(token)) return true;
   if (
     FIELD_BOUND_AFTER.test(after) ||
     FIELD_BOUND_AFTER_IS.test(after) ||
@@ -1764,12 +1547,10 @@ function hasBoundFieldValue(text: string) {
 
 function hasFieldValue(text: string) {
   const body = text.normalize("NFKC");
-  if (!FIELD_KEYWORD.test(body)) return false;
-  return fieldTokens(body).some(
-    (field) =>
-      Boolean(field.token) &&
-      (FIELD_NAME.test(field.token) || SNAKE_FIELD.test(field.token) || boundFieldToken(field)),
-  );
+  const fields = fieldTokens(body);
+  if (fields.some((field) => Boolean(field.token) && FIELD_IDENTIFIER.test(field.token)))
+    return true;
+  return FIELD_KEYWORD.test(body) && fields.some(boundFieldToken);
 }
 
 function fieldTopic(query: string) {
@@ -2005,7 +1786,23 @@ async function structuredSearchResults(
   const citationOperationQuery = operationQuery && !isDefinitionQuery(query);
   const fieldQuery = !windowQuery && FIELD_QUERY.test(query);
   const actionMatchers = windowQuery ? (queryWindowActionMatchers(query) ?? []) : [];
-  const targets = new Set(subjectTokens(query));
+  const candidateIds = [...byNote.keys()];
+  const candidateTitles = candidateIds.length
+    ? database
+        .query<{ id: string; title: string }, string[]>(
+          `SELECT n.id, n.title FROM notes n
+           WHERE n.id IN (${candidateIds.map(() => "?").join(", ")}) AND ${visible}`,
+        )
+        .all(...candidateIds, ...scopeParams)
+    : [];
+  const titleById = new Map(candidateTitles.map(({ id, title }) => [id, title]));
+  const targets = subjectTargets(
+    query,
+    candidateIds.flatMap((id) => {
+      const title = titleById.get(id);
+      return title ? [{ title }] : [];
+    }),
+  );
   const evidencePool = Math.min(byNote.size, SEMANTIC_SEARCH_LIMIT);
   for (const [id, matches] of byNote) {
     if (notes.length === evidencePool) break;

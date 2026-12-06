@@ -470,6 +470,27 @@ describe("semantic evidence", () => {
     expect(result.semanticSnippet).toBe("按 Alt+h 聚焦左侧窗口。");
   });
 
+  test("does not reject a real answer because the note is labelled as a test record", () => {
+    const config = { ...fixed, chunkSize: 512 };
+    const source = projectSemanticSource(
+      ["## 测试记录", "测试记录：Ctrl+w → q 关闭当前窗口。", "测试记录：已通过，不能回归。"].join(
+        "\n",
+      ),
+      wikiText,
+      true,
+    );
+    const [chunk] = semanticChunks("窗口操作", source.text, config);
+    const result = selectSemanticEvidence(
+      "窗口操作",
+      source,
+      config,
+      [{ ordinal: 0, score: 1, text: chunk.text }],
+      "如何关闭当前窗口",
+    );
+    expect(result.direct).toBe(true);
+    expect(result.semanticSnippet).toContain("Ctrl+w → q 关闭当前窗口");
+  });
+
   test.each([
     ["", "", true],
     ["### 其他窗口说明\n\n", "", false],
