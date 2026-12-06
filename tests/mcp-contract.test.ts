@@ -1,14 +1,31 @@
 import { expect, test } from "bun:test";
-import { findMcpContract, MCP_CONTRACTS } from "../server/mcp-contract";
+import { findMcpContracts, MCP_CONTRACTS } from "../server/mcp-contract";
 
-test("MCP contract lookups only match registered tool names", () => {
-  expect(findMcpContract("save_note upsert 需要什么 expectedVersion 字段")?.tool).toBe("save_note");
-  expect(findMcpContract("update_note 覆盖正文要带什么版本字段")?.tool).toBe("update_note");
-  expect(findMcpContract("batch_update_notes 的 expectedVersion 是必填吗")?.tool).toBe(
-    "batch_update_notes",
-  );
-  expect(findMcpContract("覆盖已有笔记需要什么版本字段")).toBeUndefined();
-  expect(findMcpContract("Rex 怎么关闭窗格")).toBeUndefined();
+const toolNames = (query: string, topic?: string) =>
+  findMcpContracts(query, topic).map(({ tool }) => tool);
+
+test("MCP contract lookups require the asked field and operation", () => {
+  expect(toolNames("save_note upsert 需要什么 expectedVersion 字段", "expectedversion")).toEqual([
+    "save_note",
+  ]);
+  expect(toolNames("update_note 覆盖正文要带什么版本字段", "版本")).toEqual(["update_note"]);
+  expect(toolNames("save_note 和 manage_notes 的版本字段分别是否必填", "版本").sort()).toEqual([
+    "manage_notes",
+    "save_note",
+  ]);
+  expect(toolNames("manage_notes 的 expectedVersion 是必填吗")).toEqual(["manage_notes"]);
+  expect(toolNames("save_note 的 allowDuplicateTitle 是干什么的")).toEqual([]);
+  expect(toolNames("save_note 要提供什么密码字段", "密码")).toEqual([]);
+  expect(toolNames("batch_update_notes 的 expectedVersion 是必填吗")).toEqual([]);
+  expect(toolNames("Rex 怎么关闭窗格")).toEqual([]);
+});
+
+test("MCP contracts without a tool name require one unambiguous operation", () => {
+  expect(toolNames("象映 MCP 更新已存在的笔记需要提供什么版本字段", "版本")).toEqual(["save_note"]);
+  expect(toolNames("批量更新笔记需要什么版本字段", "版本")).toEqual(["manage_notes"]);
+  expect(toolNames("替换片段需要什么版本字段", "版本")).toEqual(["replace_in_note"]);
+  expect(toolNames("更新笔记需要什么版本字段", "版本")).toEqual([]);
+  expect(toolNames("覆盖已有笔记需要什么版本字段", "版本")).toEqual(["save_note"]);
 });
 
 test("save_note contract separates create and upsert requirements", () => {
@@ -20,7 +37,7 @@ test("save_note contract separates create and upsert requirements", () => {
 });
 
 test("batch and local edit contracts keep expectedVersion optional", () => {
-  for (const tool of ["batch_update_notes", "replace_in_note", "replace_note_section"]) {
+  for (const tool of ["manage_notes", "replace_in_note", "replace_note_section"]) {
     const contract = MCP_CONTRACTS.find((entry) => entry.tool === tool);
     expect(contract?.fields.find(({ name }) => name === "expectedVersion")?.requiredWhen).toBe(
       "可选",

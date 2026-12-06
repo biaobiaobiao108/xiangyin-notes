@@ -26,7 +26,7 @@ import {
   selectHeadingEvidence,
 } from "./semantic-evidence";
 import { fusePassages, passageTerms, removeQueryEcho, rerankPassages } from "./semantic-hybrid";
-import { findMcpContract } from "./mcp-contract";
+import { findMcpContracts } from "./mcp-contract";
 import {
   cachedQueryVector,
   cachedVectorRows,
@@ -1422,6 +1422,7 @@ export async function semanticSearch(
     activeConfig && indexedVectorSize(database, storage) !== vector.byteLength;
   return {
     semanticAnswer: undefined,
+    semanticAnswers: undefined,
     notes,
     total: matching,
     incomplete: pending > 0 || failed > 0 || dimensionsChanged || truncated,
@@ -1632,6 +1633,8 @@ function evidenceMatchesTargets(title: string, heading: string, targets: Set<str
 const FIELD_QUERY =
   /(?:什么|哪个|哪些)[^，。！？!?；;\n]{0,32}字段(?=$|[？?。，,；;\s]|是|为|需要|必须|要|名|用|存|表示|包含|控制|决定|影响)|字段(?:名|是什么)/u;
 const FIELD_TOPIC_QUERY = /(?:什么|哪个|哪些)\s*([^，。！？!?；;\n]{0,32}?)\s*字段/u;
+const FIELD_TOPIC_LABEL =
+  /(?:^|[\s的])([A-Za-z_][\w.-]*|\p{Script=Han}{1,16})\s*字段(?=$|[？?。，,；;\s]|是|为|需要|必须|要|名|用|分别|是否)/u;
 const FIELD_KEYWORD = /字段|参数|属性|变量|配置项|version|field|param|property/iu;
 const FIELD_IDENTIFIER =
   /\b[a-z][A-Za-z0-9]*[A-Z][A-Za-z0-9]*\b|\b[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+\b|\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b|--[a-z][\w-]*/u;
@@ -1688,7 +1691,8 @@ function hasFieldValue(text: string) {
 }
 
 function fieldTopic(query: string) {
-  const match = FIELD_TOPIC_QUERY.exec(query.normalize("NFKC"));
+  const normalized = query.normalize("NFKC");
+  const match = FIELD_TOPIC_QUERY.exec(normalized) ?? FIELD_TOPIC_LABEL.exec(normalized);
   if (!match) return;
   const topic = match[1]
     .trim()
@@ -1895,7 +1899,7 @@ async function structuredSearchResults(
   `);
   const wikiText = wikiLinkTextForUser(database, userId);
   const notes: NoteSummary[] = [];
-  const contract = findMcpContract(query);
+  const contracts = findMcpContracts(query, fieldTopic(query));
   const windowQuery = isExplicitWindowQuery(query);
   const operationQuery = isOperationQuery(query);
   const citationOperationQuery = operationQuery && !isDefinitionQuery(query);
@@ -1929,7 +1933,7 @@ async function structuredSearchResults(
       });
       continue;
     }
-    if (contract) {
+    if (contracts.length) {
       const heading: string[] = JSON.parse(primary.heading);
       notes.push({
         ...summary,
@@ -2223,14 +2227,24 @@ async function structuredSearchResults(
     `[semantic] 混合召回：向量 ${dense.length} 段，全文 ${lexical.length} 段（${lexicalStatus}），候选 ${passages.length} 段，重排 ${reranked ? `成功（${modelCandidates.length} 段）` : rerank.status}，拒答 ${noAnswer ? "是" : "否"}，用时 ${Math.round(performance.now() - startedAt)}ms`,
   );
   return {
-    semanticAnswer: contract
-      ? {
+    semanticAnswer:
+      contracts.length === 1
+        ? {
+            source: "mcp-contract" as const,
+            tool: contracts[0]!.tool,
+            title: contracts[0]!.title,
+            text: contracts[0]!.text,
+            fields: contracts[0]!.fields,
+          }
+        : undefined,
+    semanticAnswers: contracts.length
+      ? contracts.map((contract) => ({
           source: "mcp-contract" as const,
           tool: contract.tool,
           title: contract.title,
           text: contract.text,
           fields: contract.fields,
-        }
+        }))
       : undefined,
     notes: returned,
     total: new Set([...eligible.map(([id]) => id), ...lexical.map(({ id }) => id)]).size,

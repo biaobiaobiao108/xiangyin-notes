@@ -87,6 +87,7 @@ export type Note = NoteSummary & {
 
 export type SemanticSearchResponse = {
   semanticAnswer?: SemanticAnswer;
+  semanticAnswers?: SemanticAnswer[];
   reranked?: boolean;
   rerankStatus?: "success" | "disabled" | "invalid" | "timeout" | "http_error";
   lexicalStatus?: "success" | "error";

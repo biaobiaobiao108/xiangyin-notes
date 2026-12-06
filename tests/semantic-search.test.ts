@@ -1706,21 +1706,23 @@ test("field queries only cite a passage that contains the requested field", asyn
             index,
             score: text.includes("password")
               ? 0.999
-              : text.includes("审计记录")
-                ? 0.997
-                : text.includes("更新笔记需要") && text.includes("expectedVersion")
-                  ? 0.998
-                  : text.includes("凭据由服务端")
-                    ? 0.996
-                    : text.includes("save_note")
-                      ? 0.995
-                      : text.includes("semanticHeading")
-                        ? 0.993
-                        : text.includes("合理成本")
-                          ? 0.99
-                          : text.includes("expectedVersion")
-                            ? 0.98
-                            : 0.05,
+              : text.includes("allowDuplicateTitle")
+                ? 0.9995
+                : text.includes("审计记录")
+                  ? 0.997
+                  : text.includes("更新笔记需要") && text.includes("expectedVersion")
+                    ? 0.998
+                    : text.includes("凭据由服务端")
+                      ? 0.996
+                      : text.includes("save_note")
+                        ? 0.995
+                        : text.includes("semanticHeading")
+                          ? 0.993
+                          : text.includes("合理成本")
+                            ? 0.99
+                            : text.includes("expectedVersion")
+                              ? 0.98
+                              : 0.05,
           })),
         );
       }
@@ -1837,6 +1839,19 @@ test("field queries only cite a passage that contains the requested field", asyn
       "仅含英文密码",
       ["# 仅含英文密码", "", "## 认证", "", "更新已有笔记需要 `password` 字段。"].join("\n"),
     );
+    const duplicateField = createNote(
+      database,
+      "u",
+      "b",
+      "MCP 重名字段",
+      [
+        "# MCP 重名字段",
+        "",
+        "## 保存",
+        "",
+        "`save_note` 的 `allowDuplicateTitle` 控制 mode=create 时是否允许同笔记本同名笔记。",
+      ].join("\n"),
+    );
     const env = {
       XIANGYING_EMBEDDING_URL: String(provider.url),
       XIANGYING_EMBEDDING_MODEL: "fixture",
@@ -1888,6 +1903,44 @@ test("field queries only cite a passage that contains the requested field", asyn
       tool: "save_note",
     });
     expect(contractResult.notes?.every((entry) => entry.semanticSnippet === undefined)).toBe(true);
+
+    const multipleContracts = await semanticSearch(database, env, "u", {
+      query: "save_note 和 manage_notes 的版本字段分别是否必填",
+    });
+    expect(multipleContracts.semanticAnswer).toBeUndefined();
+    expect(multipleContracts.semanticAnswers?.map(({ tool }) => tool)).toEqual([
+      "save_note",
+      "manage_notes",
+    ]);
+    expect(multipleContracts.notes?.every((entry) => entry.semanticSnippet === undefined)).toBe(
+      true,
+    );
+
+    const inferredContract = await semanticSearch(database, env, "u", {
+      query: "象映 MCP 更新已存在的笔记需要提供什么版本字段",
+    });
+    expect(inferredContract.semanticAnswer).toMatchObject({ tool: "save_note" });
+    expect(inferredContract.notes?.every((entry) => entry.semanticSnippet === undefined)).toBe(
+      true,
+    );
+
+    const otherField = await semanticSearch(database, env, "u", {
+      query: "save_note 的 allowDuplicateTitle 是干什么的",
+    });
+    expect(otherField.semanticAnswer).toBeUndefined();
+    expect(otherField.semanticAnswers).toBeUndefined();
+    expect(
+      otherField.notes?.find((entry) => entry.id === duplicateField)?.semanticSnippet,
+    ).toContain("allowDuplicateTitle");
+
+    const missingField = await semanticSearch(database, env, "u", {
+      query: "save_note 要提供什么密码字段",
+    });
+    expect(missingField.semanticAnswer).toBeUndefined();
+    expect(missingField.semanticAnswers).toBeUndefined();
+    expect(missingField.notes?.find((entry) => entry.id === password)?.semanticSnippet).toContain(
+      "password",
+    );
 
     const passwordResult = await semanticSearch(database, env, "u", {
       query: "覆盖已有笔记需要什么密码字段",
