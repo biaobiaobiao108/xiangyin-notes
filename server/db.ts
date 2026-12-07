@@ -15,6 +15,7 @@ import { importContentHash, recordImportRequest } from "./import-idempotency";
 
 const DEFAULT_DATABASE_PATH = "./data/xiangying-notes.sqlite";
 const DEFAULT_SCHEMA_PATH = "./database/schema.sql";
+const DEFAULT_CACHE_SIZE_KIB = 20_000;
 const BASELINE_SCHEMA_VERSION = 1;
 
 export const MIN_SUPPORTED_SCHEMA_VERSION = BASELINE_SCHEMA_VERSION;
@@ -649,6 +650,15 @@ export function databasePathFromEnv(env: Record<string, string | undefined> = Bu
   return env.DATABASE_PATH?.trim() || DEFAULT_DATABASE_PATH;
 }
 
+function databaseCacheSizeKiB() {
+  const value = Bun.env.XIANGYING_SQLITE_CACHE_KIB?.trim();
+  if (!value) return DEFAULT_CACHE_SIZE_KIB;
+  const size = Number(value);
+  if (!/^\d+$/.test(value) || size < 1 || size > 2_147_483_647)
+    throw new Error("XIANGYING_SQLITE_CACHE_KIB 必须为 1 到 2147483647 的整数");
+  return size;
+}
+
 function readSchemaVersion(database: SqliteDatabase) {
   const row = database.query("PRAGMA user_version").get() as
     { user_version: number } | null | undefined;
@@ -958,6 +968,7 @@ export async function openDatabase(
   databasePath = databasePathFromEnv(),
   options: DatabaseInitializationOptions = {},
 ) {
+  const cacheSizeKiB = databaseCacheSizeKiB();
   const resolvedPath = databasePath === ":memory:" ? databasePath : resolve(databasePath);
   if (resolvedPath !== ":memory:") await mkdir(dirname(resolvedPath), { recursive: true });
 
@@ -967,7 +978,7 @@ export async function openDatabase(
     database.exec(`
       PRAGMA foreign_keys = ON;
       PRAGMA synchronous = NORMAL;
-      PRAGMA cache_size = -20000;
+      PRAGMA cache_size = -${cacheSizeKiB};
       PRAGMA temp_store = MEMORY;
     `);
     await initializeDatabase(database, options);

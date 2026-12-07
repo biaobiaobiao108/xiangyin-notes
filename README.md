@@ -222,6 +222,8 @@ docker run -d --name xiangying-notes --restart unless-stopped -p 3000:3000 --env
 
 schema 基线为 v1，后续结构变更通过 `server/db.ts` 中登记的连续迁移完成；空数据库会按迁移流程初始化，受支持的旧版本会逐步升级。非空但版本未标记或不受支持的数据库不会被自动接管。新库的初始化与迁移在同一个事务中完成，已有库升级会逐步提交事务。旧版在首次初始化途中留下的库，经核对结构且确认没有账号数据后可继续初始化。版本未知、迁移失败或 schema 漂移时，服务会停止启动，原数据库不会被重建。遇到启动错误时先保留数据卷并查看日志，可用 `bun run db:check <数据库路径>` 只读检查结构。不要删除或重建 `xiangying-notes-data` 数据卷来处理迁移错误。
 
+SQLite 页缓存默认上限为 20000 KiB。可在 `.env` 中设置 `XIANGYING_SQLITE_CACHE_KIB=8192` 并重建容器以降低上限。缓存按需分配，调小后应比较常用搜索的延迟。删除该变量并重建容器即可恢复默认值。
+
 如果通过 HTTPS 反向代理从公网访问，请把 `PUBLIC_URL` 设置为实际访问的 HTTPS 根地址，并根据代理情况启用 `TRUST_PROXY=true` 和 `COOKIE_SECURE=true`。启用 `TRUST_PROXY` 时还要通过 `TRUSTED_PROXY_ADDRESSES` 配置应用实际看到的反向代理 IP（逗号分隔）；应用只信任这些代理转发的客户端 IP。反向代理应覆盖 `X-Forwarded-For` / `X-Real-IP`，并阻止公网绕过代理直连应用。仅在本机或局域网使用 HTTP 时，`COOKIE_SECURE` 保持默认的 `false`。
 
 ### 备份与恢复

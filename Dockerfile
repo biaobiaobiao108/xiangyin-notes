@@ -30,6 +30,12 @@ USER bun
 EXPOSE 3000
 VOLUME ["/data"]
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=30m --retries=3 CMD ["bun", "-e", "const port = Number.parseInt(Bun.env.PORT ?? '3000', 10) || 3000; fetch('http://127.0.0.1:' + port + '/api/health').then((response) => process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1))"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30m --retries=3 CMD \
+    port="${PORT:-3000}"; \
+    port="${port#"${port%%[![:space:]]*}"}"; \
+    port="${port#+}"; \
+    port="${port%%[!0-9]*}"; \
+    port="${port#"${port%%[!0]*}"}"; \
+    exec wget -q -Y off -O /dev/null "http://127.0.0.1:${port:-3000}/api/health"
 
 CMD ["bun", "dist/server/index.js"]
