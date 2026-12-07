@@ -353,8 +353,8 @@ export type ReadBodyResult =
 
 export async function readBodyBytes(request: Request, maxBytes: number): Promise<ReadBodyResult> {
   const contentLengthHeader = request.headers.get("Content-Length");
-  if (contentLengthHeader !== null) {
-    const contentLength = Number(contentLengthHeader);
+  const contentLength = contentLengthHeader === null ? null : Number(contentLengthHeader);
+  if (contentLength !== null) {
     if (!Number.isInteger(contentLength) || contentLength < 0)
       return { ok: false, reason: "invalid" };
     if (contentLength > maxBytes) return { ok: false, reason: "too-large" };
@@ -363,11 +363,13 @@ export async function readBodyBytes(request: Request, maxBytes: number): Promise
   const reader = request.body?.getReader();
   if (!reader) return { ok: true, bytes: new Uint8Array() };
   const chunks: Uint8Array[] = [];
+  let buffer: Uint8Array | undefined;
   let total = 0;
   try {
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
+      const offset = total;
       total += value.byteLength;
       if (total > maxBytes) {
         try {
@@ -377,9 +379,20 @@ export async function readBodyBytes(request: Request, maxBytes: number): Promise
         }
         return { ok: false, reason: "too-large" };
       }
-      chunks.push(value);
+      if (contentLength !== null && total <= contentLength) {
+        buffer ??= new Uint8Array(contentLength);
+        buffer.set(value, offset);
+      } else {
+        if (buffer) {
+          chunks.push(buffer.subarray(0, offset));
+          buffer = undefined;
+        }
+        chunks.push(value);
+      }
     }
 
+    if (buffer)
+      return { ok: true, bytes: total === buffer.length ? buffer : buffer.slice(0, total) };
     const bytes = new Uint8Array(total);
     let offset = 0;
     for (const chunk of chunks) {

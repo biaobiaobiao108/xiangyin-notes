@@ -452,7 +452,7 @@ function decodeLegacyVectorRows(
   const result: CachedVectorRow[] = [];
   for (const { ordinal, embedding } of rows) {
     if (embedding.byteLength !== dimensions * Float32Array.BYTES_PER_ELEMENT) continue;
-    const values = new Float32Array(toFloat32(embedding));
+    const values = toFloat32(embedding);
     result.push({ ordinal, values, invNorm: float32InvNorm(values) });
   }
   return result;
@@ -479,13 +479,17 @@ function decodeStructuredVectorRows(
     ) {
       result.push({
         ordinal: row.ordinal,
-        values: new Int8Array(row.embedding_q8),
+        values: new Int8Array(
+          row.embedding_q8.buffer,
+          row.embedding_q8.byteOffset,
+          row.embedding_q8.byteLength,
+        ),
         invNorm: row.embedding_inv_norm,
       });
       continue;
     }
     if (row.embedding.byteLength !== dimensions * Float32Array.BYTES_PER_ELEMENT) continue;
-    const values = new Float32Array(toFloat32(row.embedding));
+    const values = toFloat32(row.embedding);
     result.push({ ordinal: row.ordinal, values, invNorm: float32InvNorm(values) });
   }
   return result;

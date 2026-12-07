@@ -224,6 +224,8 @@ schema 基线为 v1，后续结构变更通过 `server/db.ts` 中登记的连续
 
 SQLite 页缓存默认上限为 20000 KiB。可在 `.env` 中设置 `XIANGYING_SQLITE_CACHE_KIB=8192` 并重建容器以降低上限。缓存按需分配，调小后应比较常用搜索的延迟。删除该变量并重建容器即可恢复默认值。
 
+SQLite 文件映射默认关闭。Linux 本地数据卷可设置 `XIANGYING_SQLITE_MMAP_MIB=128`，按需映射数据库文件的前 128 MiB。设为 `0` 或删除变量后重建容器即可关闭，无需迁移数据库。
+
 如果通过 HTTPS 反向代理从公网访问，请把 `PUBLIC_URL` 设置为实际访问的 HTTPS 根地址，并根据代理情况启用 `TRUST_PROXY=true` 和 `COOKIE_SECURE=true`。启用 `TRUST_PROXY` 时还要通过 `TRUSTED_PROXY_ADDRESSES` 配置应用实际看到的反向代理 IP（逗号分隔）；应用只信任这些代理转发的客户端 IP。反向代理应覆盖 `X-Forwarded-For` / `X-Real-IP`，并阻止公网绕过代理直连应用。仅在本机或局域网使用 HTTP 时，`COOKIE_SECURE` 保持默认的 `false`。
 
 ### 备份与恢复

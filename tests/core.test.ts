@@ -10,6 +10,7 @@ import {
   noteImageSources,
   PASSWORD_ITERATIONS,
   rateLimitClientAddress,
+  readBodyBytes,
   readJson,
   validNoteLinkDestination,
 } from "../server/core";
@@ -130,6 +131,30 @@ describe("security helpers", () => {
     setSessionCookie(headers4, httpsReq, "token123", { COOKIE_SECURE: "false" });
     expect(headers4.get("Set-Cookie")).not.toContain("; Secure");
   });
+});
+
+describe("bounded request body reads", () => {
+  test.each([undefined, 2, 5, 8])(
+    "preserves streamed bytes with Content-Length %s",
+    async (contentLength) => {
+      const request = new Request("http://example.test", {
+        method: "POST",
+        headers:
+          contentLength === undefined ? undefined : { "Content-Length": String(contentLength) },
+        body: new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(Uint8Array.of(1, 2));
+            controller.enqueue(Uint8Array.of(3, 4, 5));
+            controller.close();
+          },
+        }),
+      });
+
+      const result = await readBodyBytes(request, 8);
+      expect(result).toEqual({ ok: true, bytes: Uint8Array.of(1, 2, 3, 4, 5) });
+      if (result.ok) expect(result.bytes.buffer.byteLength).toBe(5);
+    },
+  );
 });
 
 describe("Markdown asset references", () => {

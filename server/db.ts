@@ -659,6 +659,15 @@ function databaseCacheSizeKiB() {
   return size;
 }
 
+function databaseMmapSizeBytes() {
+  const value = Bun.env.XIANGYING_SQLITE_MMAP_MIB?.trim();
+  if (!value) return 0;
+  const bytes = Number(value) * 1024 * 1024;
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(bytes))
+    throw new Error("XIANGYING_SQLITE_MMAP_MIB 必须为可转换为字节的非负整数");
+  return bytes;
+}
+
 function readSchemaVersion(database: SqliteDatabase) {
   const row = database.query("PRAGMA user_version").get() as
     { user_version: number } | null | undefined;
@@ -969,6 +978,7 @@ export async function openDatabase(
   options: DatabaseInitializationOptions = {},
 ) {
   const cacheSizeKiB = databaseCacheSizeKiB();
+  const mmapSizeBytes = databaseMmapSizeBytes();
   const resolvedPath = databasePath === ":memory:" ? databasePath : resolve(databasePath);
   if (resolvedPath !== ":memory:") await mkdir(dirname(resolvedPath), { recursive: true });
 
@@ -1003,6 +1013,8 @@ export async function openDatabase(
       rebuildSearchIndexes(database);
     }
     database.exec("PRAGMA journal_mode = WAL;");
+    if (mmapSizeBytes > 0 && resolvedPath !== ":memory:")
+      database.exec(`PRAGMA mmap_size = ${mmapSizeBytes};`);
     return database;
   } catch (error) {
     database.close();
