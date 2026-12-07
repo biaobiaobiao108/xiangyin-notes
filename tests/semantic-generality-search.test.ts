@@ -63,6 +63,45 @@ test("weak vector candidates can win across languages and repeated queries share
   }
 });
 
+test("cached vector rankings expire when the same note revision is reindexed", async () => {
+  const provider = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: () => Response.json({ data: [{ index: 0, embedding: [1, 0] }] }),
+  });
+  const database = await openDatabase(":memory:");
+  try {
+    database.exec(`INSERT INTO users (id, username, password_hash, password_salt, created_at) VALUES ('u', 'u', 'h', 's', 1);
+      INSERT INTO notebooks (id, user_id, name, created_at, updated_at) VALUES ('b', 'u', 'B', 1, 1);`);
+    const id = createNote(database, "u", "b", "颜色清单", "红色、橙色、黄色。");
+    const env = {
+      XIANGYING_EMBEDDING_URL: String(provider.url),
+      XIANGYING_EMBEDDING_MODEL: "fixture",
+      XIANGYING_SEMANTIC_MODE: "hybrid",
+    };
+    const config = structuredSemanticConfig(semanticConfig(env)!);
+    await indexOneSemanticNote(database, config, new Set(), async () => [Float32Array.of(1, 0)]);
+    expect(activateStructuredIndex(database, config)).toBe(true);
+    const input = { query: "Color palette" };
+    expect((await semanticSearch(database, env, "u", input)).notes?.map((note) => note.id)).toEqual(
+      [id],
+    );
+    expect((await semanticSearch(database, env, "u", input)).notes?.map((note) => note.id)).toEqual(
+      [id],
+    );
+
+    database.transaction(() => {
+      database.query("DELETE FROM semantic_structured_index WHERE note_id = ?").run(id);
+      database.query("INSERT INTO semantic_structured_jobs (note_id) VALUES (?)").run(id);
+    })();
+    await indexOneSemanticNote(database, config, new Set(), async () => [Float32Array.of(0, 1)]);
+    expect((await semanticSearch(database, env, "u", input)).notes).toEqual([]);
+  } finally {
+    database.close();
+    await provider.stop(true);
+  }
+});
+
 test("structured search answers cross-domain questions through the production path", async () => {
   let expected = "";
   const provider = Bun.serve({

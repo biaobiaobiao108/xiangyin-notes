@@ -43,6 +43,7 @@ import {
   cachedVectorRows,
   clearSemanticCaches,
   clearVectorRowsForNote,
+  semanticVectorRevision,
   storeVectorRows,
   waitForShared,
   type CachedVectorRow,
@@ -61,6 +62,8 @@ const MAX_SEMANTIC_INDEX_ATTEMPTS = 8;
 const DEFAULT_MAX_SCAN_CHUNKS = 250_000;
 const SEMANTIC_VECTOR_BATCH_NOTES = 64;
 const SEMANTIC_VECTOR_BATCH_BYTES = 512 * 1024;
+const STRUCTURED_SCAN_CACHE_LIMIT = 8;
+const STRUCTURED_SCAN_CACHE_MAX_NOTES = 4_096;
 export const STRUCTURED_ACTIVE_KEY = "semantic-structured-active";
 
 const LEGACY_STORAGE = {
@@ -93,6 +96,25 @@ type SearchInput = {
 };
 type ScoredChunk = { score: number; ordinal: number };
 type ScoredNote = ScoredChunk & { revision: number; shortlist: ScoredChunk[] };
+
+type ScanCache = {
+  revision: number;
+  dataVersion: number;
+  entries: Map<string, Map<string, ScoredNote>>;
+};
+const structuredScanCaches = new WeakMap<SqliteDatabase, ScanCache>();
+
+function structuredScanCache(database: SqliteDatabase) {
+  const revision = semanticVectorRevision();
+  const dataVersion = database.query<{ data_version: number }, []>("PRAGMA data_version").get()!
+    .data_version;
+  const previous = structuredScanCaches.get(database);
+  if (previous?.revision === revision && previous.dataVersion === dataVersion)
+    return previous.entries;
+  const entries = new Map<string, Map<string, ScoredNote>>();
+  structuredScanCaches.set(database, { revision, dataVersion, entries });
+  return entries;
+}
 
 function rankScoredNotes(
   [leftId, left]: [string, ScoredNote],
@@ -1473,13 +1495,36 @@ export async function semanticSearch(
   );
   const scopeParams = [config.hash, userId, ...(input.notebookId ? [input.notebookId] : [])];
   const candidates = readCandidates.all(...scopeParams);
-  const scores = new Map<string, ScoredNote>();
   const lexicalNotes = new Set(lexical.map(({ id }) => id));
+  const scanCache =
+    structured &&
+    candidates.length > 0 &&
+    candidates.length <= STRUCTURED_SCAN_CACHE_MAX_NOTES &&
+    config.queryCacheSize > 0
+      ? structuredScanCache(database)
+      : undefined;
+  const scanKey = scanCache
+    ? new Bun.CryptoHasher("sha256")
+        .update(
+          JSON.stringify([
+            scopeParams,
+            input.view,
+            config.encoding,
+            config.maxScanChunks,
+            candidates,
+            [...lexicalNotes],
+          ]),
+        )
+        .update(new Uint8Array(vector.buffer, vector.byteOffset, vector.byteLength))
+        .digest("hex")
+    : undefined;
+  const cachedScores = scanKey ? scanCache?.get(scanKey) : undefined;
+  const scores = cachedScores ?? new Map<string, ScoredNote>();
   let scanned = 0;
   let truncated = false;
   let yielded = false;
   let sliceStartedAt = performance.now();
-  let candidateIndex = 0;
+  let candidateIndex = cachedScores ? candidates.length : 0;
   candidateLoop: while (candidateIndex < candidates.length) {
     const batch = readCandidateVectorBatch(
       database,
@@ -1552,16 +1597,34 @@ export async function semanticSearch(
       if (truncated) break candidateLoop;
     }
   }
+  let sameCandidates = true;
   if (yielded) {
     // A write may invalidate an already scored note while the scan is suspended.
     const current = new Map(
       readCandidates.all(...scopeParams).map(({ id, revision }) => [id, revision]),
     );
     for (const [id, match] of scores) if (current.get(id) !== match.revision) scores.delete(id);
+    sameCandidates =
+      current.size === candidates.length &&
+      candidates.every(({ id, revision }) => current.get(id) === revision);
   }
 
   if (structured) {
     const dimensionsChanged = indexedVectorSize(database, storage) !== vector.byteLength;
+    if (
+      scanCache &&
+      scanKey &&
+      !truncated &&
+      !dimensionsChanged &&
+      sameCandidates &&
+      (cachedScores || structuredScanCache(database) === scanCache)
+    ) {
+      scanCache.delete(scanKey);
+      const oldest = scanCache.keys().next().value;
+      if (scanCache.size >= STRUCTURED_SCAN_CACHE_LIMIT && oldest !== undefined)
+        scanCache.delete(oldest);
+      scanCache.set(scanKey, scores);
+    }
     return structuredSearchResults(
       database,
       config,

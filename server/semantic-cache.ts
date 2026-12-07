@@ -11,6 +11,11 @@ const queryCache = new Map<string, QueryEntry>();
 const queryInFlight = new Map<string, Promise<Float32Array>>();
 const vectorCache = new Map<string, VectorEntry>();
 let vectorBytes = 0;
+let vectorRevision = 0;
+
+export function semanticVectorRevision() {
+  return vectorRevision;
+}
 
 export function waitForShared<T>(promise: Promise<T>, signal?: AbortSignal) {
   if (!signal) return promise;
@@ -100,9 +105,11 @@ export function clearSemanticCaches() {
   queryInFlight.clear();
   vectorCache.clear();
   vectorBytes = 0;
+  vectorRevision++;
 }
 
 export function clearVectorRowsForNote(noteId: string) {
+  vectorRevision++;
   const marker = `:${noteId}:`;
   for (const key of vectorCache.keys()) {
     if (!key.includes(marker)) continue;
