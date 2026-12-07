@@ -233,6 +233,10 @@ export function isDefinitionQuery(query: string) {
   );
 }
 
+export function isAnswerQuery(query: string) {
+  return Boolean(answerIntent(normalizeSemanticText(query).normalize("NFKC").toLowerCase()));
+}
+
 export function procedureEvidenceAnswers(
   query: string,
   text: string,

@@ -15,6 +15,65 @@ import {
   type SchemaMigration,
 } from "../server/db";
 import { buildShortSearchTokens, shortSearchToken } from "../server/note-search";
+import { createNote } from "../server/routes/note-mutations";
+import { passageTerms } from "../server/semantic-hybrid";
+
+test("upgrades structured search terms from stored UTF-16 spans and preserves vectors", async () => {
+  const database = await createExpectedSchemaDatabase(22);
+  try {
+    database.exec(`
+      INSERT INTO users (id, username, password_hash, password_salt, created_at)
+      VALUES ('u', 'u', 'h', 's', 1);
+      INSERT INTO notebooks (id, user_id, name, created_at, updated_at)
+      VALUES ('b', 'u', 'B', 1, 1);
+    `);
+    const id = createNote(database, "u", "b", "标题独用词", "🧪 检查实际向量");
+    database
+      .query(
+        `
+      INSERT INTO semantic_structured_index (note_id, version, config_hash)
+      VALUES (?, 1, 'test')
+    `,
+      )
+      .run(id);
+    const body = "🧪 检查实际向量";
+    const text = "标题独用词\n独立小节名\n" + body;
+    database
+      .query(
+        `
+      INSERT INTO semantic_structured_chunks
+        (note_id, ordinal, text, embedding, start_offset, end_offset, heading, terms,
+         embedding_q8, embedding_inv_norm)
+      VALUES (?, 0, ?, X'', 0, ?, '["独立小节名"]', ?, X'0102', 0.5)
+    `,
+      )
+      .run(id, text, body.length, passageTerms(text).join(" "));
+    applyMigrations(database);
+    const find = database.query(
+      "SELECT rowid FROM semantic_structured_fts WHERE semantic_structured_fts MATCH ?",
+    );
+    expect(find.get(passageTerms("标题独用词").join(" OR "))).toBeNull();
+    expect(find.get(passageTerms("独立小节名").join(" OR "))).toBeNull();
+    expect(find.get(passageTerms("实际向量").join(" OR "))).not.toBeNull();
+    expect(
+      database
+        .query(
+          `
+      SELECT text, hex(embedding_q8) AS vector, embedding_inv_norm, terms
+      FROM semantic_structured_chunks WHERE note_id = ?
+    `,
+        )
+        .get(id),
+    ).toEqual({
+      text,
+      vector: "0102",
+      embedding_inv_norm: 0.5,
+      terms: passageTerms(body).join(" "),
+    });
+  } finally {
+    database.close();
+  }
+});
 
 test("rejects populated databases below the supported schema version", async () => {
   const database = await createExpectedSchemaDatabase(7);

@@ -54,11 +54,14 @@ test("int8 search reads quantized structured vectors and caches the query", asyn
     expect(stored?.inv).toBeGreaterThan(0);
 
     requests.length = 0;
-    const first = await semanticSearch(database, env, "u", { query: "苹果" });
+    const exact = await semanticSearch(database, env, "u", { query: "苹果" });
+    expect(exact.notes?.[0]?.id).toBe(note);
+    expect(requests).toHaveLength(0);
+    const first = await semanticSearch(database, env, "u", { query: "苹果 香蕉" });
     expect(first.notes?.[0]?.id).toBe(note);
     expect(first.notes?.[0]?.semanticScore).toBeCloseTo(1, 5);
     expect(requests.length).toBe(1);
-    const second = await semanticSearch(database, env, "u", { query: "苹果" });
+    const second = await semanticSearch(database, env, "u", { query: "苹果 香蕉" });
     expect(second.notes?.[0]?.id).toBe(note);
     expect(requests.length).toBe(1);
 
@@ -74,7 +77,7 @@ test("int8 search reads quantized structured vectors and caches the query", asyn
 
     clearSemanticCaches();
     failed = true;
-    const degraded = await semanticSearch(database, env, "u", { query: "苹果" });
+    const degraded = await semanticSearch(database, env, "u", { query: "苹果 香蕉" });
     expect(degraded).toMatchObject({
       degraded: true,
       degradedReason: "embedding_error",

@@ -1241,7 +1241,15 @@ test("structured search builds beside the live index and reranks actual source p
     ).toEqual([review]);
 
     failRerank = true;
-    const fallback = await semanticSearch(database, env, "u", { query });
+    const cached = await semanticSearch(database, env, "u", { query });
+    expect(cached.reranked).toBe(true);
+    expect(seen).toHaveLength(1);
+    const fallback = await semanticSearch(
+      database,
+      { ...env, XIANGYING_RERANK_TIMEOUT_MS: "751" },
+      "u",
+      { query },
+    );
     expect(fallback).toMatchObject({ reranked: false });
     expect(fallback.notes?.find(({ id }) => id === guide)).toMatchObject({
       semanticEvidence: { version: 1, heading: ["导出"] },
@@ -1279,7 +1287,11 @@ test("structured search builds beside the live index and reranks actual source p
       database.query("UPDATE notes SET deleted_at = 1 WHERE id = ?").run(guide);
     };
     expect(
-      (await semanticSearch(database, env, "u", { query })).notes?.some(({ id }) => id === guide),
+      (
+        await semanticSearch(database, { ...env, XIANGYING_RERANK_TIMEOUT_MS: "751" }, "u", {
+          query,
+        })
+      ).notes?.some(({ id }) => id === guide),
     ).toBe(false);
     expect(
       database.query("SELECT 1 FROM semantic_structured_chunks WHERE note_id = ?").get(guide),
@@ -1287,7 +1299,8 @@ test("structured search builds beside the live index and reranks actual source p
     const lookup = database.query(
       "SELECT 1 FROM semantic_structured_fts WHERE semantic_structured_fts MATCH ?",
     );
-    const term = passageTerms("测试记录").join(" OR ");
+    expect(lookup.get(passageTerms("测试记录").join(" OR "))).toBeNull();
+    const term = passageTerms("请见用户手册").join(" OR ");
     expect(lookup.get(term)).not.toBeNull();
     clearStructuredSemanticIndex(database);
     expect(lookup.get(term)).toBeNull();

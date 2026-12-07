@@ -15,6 +15,7 @@ import {
   type WikiLinkText,
 } from "./semantic-chunks";
 import {
+  isAnswerQuery,
   isDefinitionQuery,
   isExplicitWindowQuery,
   isOperationQuery,
@@ -29,7 +30,14 @@ import {
 } from "./semantic-evidence";
 import { selectContrastEvidence, selectRareTermEvidence } from "./semantic-evidence-policy";
 import { evidenceMatchesTargets, subjectTargets, subjectTokens } from "./semantic-subjects";
-import { fusePassages, passageTerms, removeQueryEcho, rerankPassages } from "./semantic-hybrid";
+import {
+  cachedRerankPassages,
+  fusePassages,
+  passageTerms,
+  removeQueryEcho,
+  SEMANTIC_PASSAGE_POOL,
+  structuredPassageBody,
+} from "./semantic-hybrid";
 import {
   cachedQueryVector,
   cachedVectorRows,
@@ -42,6 +50,7 @@ import {
 import { dotFloat32, dotInt8, quantizeVector, toFloat32 } from "./semantic-vector";
 import type { NoteSummary } from "../shared/types";
 import { normalizeNoteId } from "../shared/note-id";
+import { normalizeSearchTitle } from "./search-text";
 
 export const SEMANTIC_SEARCH_LIMIT = 10;
 export const SEMANTIC_INDEX_CONFIG_KEY = "semantic-index-config";
@@ -84,6 +93,13 @@ type SearchInput = {
 };
 type ScoredChunk = { score: number; ordinal: number };
 type ScoredNote = ScoredChunk & { revision: number; shortlist: ScoredChunk[] };
+
+function rankScoredNotes(
+  [leftId, left]: [string, ScoredNote],
+  [rightId, right]: [string, ScoredNote],
+) {
+  return right.score - left.score || leftId.localeCompare(rightId);
+}
 type Config = {
   url: string;
   model: string;
@@ -1092,7 +1108,9 @@ export async function indexOneSemanticNote(
     });
     if (prepared.some((vector) => !vector)) return true;
     const lexicalTerms = structured
-      ? chunks.map(({ text }) => passageTerms(text.slice(config.documentPrefix.length)).join(" "))
+      ? chunks.map(({ text, start, end }) =>
+          passageTerms(structuredPassageBody(text, start, end)).join(" "),
+        )
       : [];
     database
       .transaction(() => {
@@ -1353,6 +1371,32 @@ export async function semanticSearch(
     Math.min(requestedLimit ?? SEMANTIC_SEARCH_LIMIT, SEMANTIC_SEARCH_LIMIT),
   );
   const structured = useStructured(config);
+  if (structured && !isAnswerQuery(query) && !isOperationQuery(query) && !FIELD_QUERY.test(query)) {
+    const { visible, scopeParams } = structuredSearchScope(userId, input);
+    const exact = database
+      .query<NoteRow & { tags_json: string }, string[]>(
+        `
+        SELECT ${NOTE_LIST_SELECT}
+        FROM ${NOTE_FROM} WHERE ${visible} AND n.title_normalized = ? LIMIT 2
+      `,
+      )
+      .all(...scopeParams, normalizeSearchTitle(query));
+    if (exact.length === 1) {
+      const row = exact[0]!;
+      return {
+        notes: [toNote(row, parseIndexedTags(row.tags_json))],
+        total: 1,
+        reranked: false,
+        rerankStatus: "disabled" as const,
+        lexicalStatus: "success" as const,
+        degraded: false,
+        incomplete: false,
+        pending: 0,
+        failed: 0,
+        truncated: false,
+      };
+    }
+  }
   let vector: Float32Array;
   let lexical: Array<{ id: string; ordinal: number }> = [];
   let lexicalStatus: "success" | "error" = "success";
@@ -1430,6 +1474,7 @@ export async function semanticSearch(
   const scopeParams = [config.hash, userId, ...(input.notebookId ? [input.notebookId] : [])];
   const candidates = readCandidates.all(...scopeParams);
   const scores = new Map<string, ScoredNote>();
+  const lexicalNotes = new Set(lexical.map(({ id }) => id));
   let scanned = 0;
   let truncated = false;
   let yielded = false;
@@ -1498,6 +1543,11 @@ export async function semanticSearch(
                   bestScore - item.score <= SEMANTIC_EVIDENCE_SCORE_GAP,
               ),
         });
+      }
+      if (structured && scores.size > SEMANTIC_PASSAGE_POOL * 2 + lexicalNotes.size) {
+        for (const [noteId] of [...scores].sort(rankScoredNotes).slice(SEMANTIC_PASSAGE_POOL)) {
+          if (!lexicalNotes.has(noteId)) scores.delete(noteId);
+        }
       }
       if (truncated) break candidateLoop;
     }
@@ -1671,7 +1721,7 @@ function rerankBudget(
 ) {
   const maximum = Number(env.XIANGYING_RERANK_MAX_CANDIDATES ?? "24");
   const confident = Number(env.XIANGYING_RERANK_CONFIDENT_CANDIDATES ?? "24");
-  const max = Number.isInteger(maximum) && maximum > 0 ? Math.min(maximum, 48) : 24;
+  const max = Number.isInteger(maximum) && maximum > 0 ? Math.min(maximum, 24) : 24;
   const short = Number.isInteger(confident) && confident > 0 ? Math.min(confident, max) : 12;
   if (passages.length <= short) return passages.length;
   const top = passages[0];
@@ -1705,9 +1755,7 @@ function structuredLexicalCandidates(
   input: SearchInput,
   query: string,
 ) {
-  const scope = `${input.notebookId ? " AND n.notebook_id = ?" : ""}${input.view === "favorites" ? " AND n.is_favorite = 1" : ""}${input.view === "inbox" ? " AND EXISTS (SELECT 1 FROM notebooks b WHERE b.id = n.notebook_id AND b.is_system = 1)" : ""}`;
-  const scopeParams = [userId, ...(input.notebookId ? [input.notebookId] : [])];
-  const visible = `n.user_id = ? AND n.deleted_at IS NULL${scope}`;
+  const { scopeParams, visible } = structuredSearchScope(userId, input);
   const terms = passageTerms(query).slice(0, 32);
   if (!terms.length) return [];
   return database
@@ -1724,10 +1772,18 @@ function structuredLexicalCandidates(
       ), ranked AS (
         SELECT *, ROW_NUMBER() OVER (PARTITION BY id ORDER BY score, ordinal) AS position FROM hits
       )
-      SELECT id, ordinal FROM ranked WHERE position <= 3 ORDER BY score, id, ordinal LIMIT 48
+      SELECT id, ordinal FROM ranked WHERE position <= 3
+      ORDER BY position, score, id, ordinal LIMIT ${SEMANTIC_PASSAGE_POOL}
     `,
     )
     .all(config.hash, terms.join(" OR "), ...scopeParams);
+}
+
+function structuredSearchScope(userId: string, input: SearchInput) {
+  const scope = `${input.notebookId ? " AND n.notebook_id = ?" : ""}${input.view === "favorites" ? " AND n.is_favorite = 1" : ""}${input.view === "inbox" ? " AND EXISTS (SELECT 1 FROM notebooks b WHERE b.id = n.notebook_id AND b.is_system = 1)" : ""}`;
+  const scopeParams = [userId, ...(input.notebookId ? [input.notebookId] : [])];
+  const visible = `n.user_id = ? AND n.deleted_at IS NULL${scope}`;
+  return { scopeParams, visible };
 }
 
 const FIELD_QUERY =
@@ -1907,20 +1963,20 @@ async function structuredSearchResults(
   lexicalStatus: "success" | "error",
 ) {
   const startedAt = performance.now();
-  const scope = `${input.notebookId ? " AND n.notebook_id = ?" : ""}${input.view === "favorites" ? " AND n.is_favorite = 1" : ""}${input.view === "inbox" ? " AND EXISTS (SELECT 1 FROM notebooks b WHERE b.id = n.notebook_id AND b.is_system = 1)" : ""}`;
-  const scopeParams = [userId, ...(input.notebookId ? [input.notebookId] : [])];
-  const visible = `n.user_id = ? AND n.deleted_at IS NULL${scope}`;
-  const eligible = [...scores.entries()].filter(([, note]) => note.score >= config.minScore);
-  const dense = eligible
-    .sort(
-      ([leftId, left], [rightId, right]) =>
-        right.score - left.score || leftId.localeCompare(rightId),
-    )
-    .slice(0, 48)
-    .flatMap(([id, note]) => note.shortlist.slice(0, 3).map((chunk) => ({ id, ...chunk })))
-    .sort((left, right) => right.score - left.score)
-    .slice(0, 48);
-  const candidates = fusePassages(dense, lexical);
+  const { scopeParams, visible } = structuredSearchScope(userId, input);
+  const operationQuery = isOperationQuery(query);
+  const denseNotes = [...scores].sort(rankScoredNotes).slice(0, SEMANTIC_PASSAGE_POOL);
+  const dense = [
+    ...denseNotes.map(([id, note]) => ({ id, ordinal: note.ordinal })),
+    ...denseNotes.flatMap(([id, note]) =>
+      note.shortlist
+        .filter(({ ordinal }) => ordinal !== note.ordinal)
+        .slice(0, 2)
+        .map(({ ordinal }) => ({ id, ordinal })),
+    ),
+  ];
+  const candidates = fusePassages(dense, lexical, operationQuery ? 3 : 2);
+  const lexicalNotes = new Set(lexical.map(({ id }) => id));
   const readPassage = database.query<
     {
       version: number;
@@ -1953,13 +2009,18 @@ async function structuredSearchResults(
       : [];
   });
   const budget = rerankBudget(env, query, passages, dense, lexical);
-  const modelCandidates = passages.slice(0, budget).filter(({ rerankText }) => rerankText);
-  const rerank = await rerankPassages(
+  const modelCandidates = passages.filter(({ rerankText }) => rerankText).slice(0, budget);
+  const rerank = await cachedRerankPassages(
+    database,
     env,
+    userId,
     query,
     modelCandidates.map(({ rerankText }) => rerankText),
     input.signal,
-  );
+  ).catch((error: unknown) => {
+    if (input.signal?.aborted) return { status: "invalid" as const, scores: undefined };
+    throw error;
+  });
   if (input.signal?.aborted)
     return { error: { code: "SEMANTIC_SEARCH_CANCELLED", message: "语义搜索已取消" } };
   const reranked = rerank.scores;
@@ -1993,28 +2054,12 @@ async function structuredSearchResults(
     topRelevance === undefined ||
     topRelevance < minimumScore ||
     (margin > 0 && topRelevance < 0.85 && topRelevance - secondRelevance < margin);
-  const byNote = new Map<string, typeof ordered>();
-  for (const passage of ordered) {
-    const matches = byNote.get(passage.id);
-    if (matches) matches.push(passage);
-    else byNote.set(passage.id, [passage]);
-  }
-  const read = database.query<
-    NoteRow & { tags_json: string; evidence_markdown: string },
-    (string | number)[]
-  >(`
-    SELECT ${NOTE_LIST_SELECT}, n.content_markdown AS evidence_markdown FROM ${NOTE_FROM}
-    JOIN semantic_structured_index i ON i.note_id = n.id AND i.version = n.semantic_revision AND i.config_hash = ?
-    WHERE n.id = ? AND n.semantic_revision = ? AND ${visible}
-  `);
-  const wikiText = wikiLinkTextForUser(database, userId);
-  const notes: NoteSummary[] = [];
   const windowQuery = isExplicitWindowQuery(query);
-  const operationQuery = isOperationQuery(query);
   const citationOperationQuery = operationQuery && !isDefinitionQuery(query);
   const fieldQuery = !windowQuery && FIELD_QUERY.test(query);
   const actionMatchers = windowQuery ? (queryWindowActionMatchers(query) ?? []) : [];
-  const candidateIds = [...byNote.keys()];
+  const candidateIds =
+    reranked && (!noAnswer || windowQuery) ? [...new Set(ordered.map(({ id }) => id))] : [];
   const candidateTitles = candidateIds.length
     ? database
         .query<{ id: string; title: string }, string[]>(
@@ -2024,18 +2069,44 @@ async function structuredSearchResults(
         .all(...candidateIds, ...scopeParams)
     : [];
   const titleById = new Map(candidateTitles.map(({ id, title }) => [id, title]));
-  const targets = subjectTargets(
-    query,
-    candidateIds.flatMap((id) => {
-      const title = titleById.get(id);
-      return title ? [{ title }] : [];
-    }),
-  );
+  const targets = subjectTargets(query, candidateTitles);
+  const byNote = new Map<string, typeof ordered>();
+  for (const passage of ordered) {
+    const matches = byNote.get(passage.id);
+    const title = titleById.get(passage.id);
+    if (matches) matches.push(passage);
+    else if (
+      reranked
+        ? (!noAnswer && passage.relevance !== undefined && passage.relevance >= minimumScore) ||
+          (windowQuery &&
+            targets.size > 0 &&
+            title &&
+            passage.heading !== "[]" &&
+            evidenceMatchesTargets(title, passage.heading, targets))
+        : lexicalNotes.has(passage.id) ||
+          (scores.get(passage.id)?.score ?? -Infinity) >= config.minScore
+    ) {
+      byNote.set(passage.id, [passage]);
+    }
+  }
+  const read = database.query<
+    NoteRow & { tags_json: string; evidence_markdown: string | null },
+    (string | number)[]
+  >(`
+    SELECT ${NOTE_LIST_SELECT}, CASE WHEN ? THEN n.content_markdown END AS evidence_markdown
+    FROM ${NOTE_FROM}
+    JOIN semantic_structured_index i ON i.note_id = n.id AND i.version = n.semantic_revision AND i.config_hash = ?
+    WHERE n.id = ? AND n.semantic_revision = ? AND ${visible}
+  `);
+  let wikiText: WikiLinkText | undefined;
+  const notes: NoteSummary[] = [];
   const evidencePool = Math.min(byNote.size, SEMANTIC_SEARCH_LIMIT);
   for (const [id, matches] of byNote) {
     if (notes.length === evidencePool) break;
     const primary = matches[0];
-    const row = read.get(config.hash, id, primary.version, ...scopeParams);
+    const needsEvidence =
+      !noAnswer && primary.relevance !== undefined && primary.relevance >= minimumScore;
+    const row = read.get(Number(needsEvidence), config.hash, id, primary.version, ...scopeParams);
     if (!row) continue;
     const vectorMatch = scores.get(id);
     const summary = {
@@ -2043,14 +2114,7 @@ async function structuredSearchResults(
       semanticScore: vectorMatch?.revision === primary.version ? vectorMatch.score : undefined,
       semanticPosition: primary.ordinal / (primary.last_ordinal + 1),
     };
-    const relevance = primary.relevance;
-    const lexicalOnly = vectorMatch?.revision !== primary.version;
-    const lexicalWeak =
-      lexicalOnly &&
-      relevance !== undefined &&
-      relevance < 0.85 &&
-      relevance - secondRelevance < 0.1;
-    if (relevance === undefined || relevance < minimumScore || noAnswer || lexicalWeak) {
+    if (row.evidence_markdown === null) {
       const heading: string[] = JSON.parse(primary.heading);
       notes.push({
         ...summary,
@@ -2059,6 +2123,7 @@ async function structuredSearchResults(
       });
       continue;
     }
+    wikiText ??= wikiLinkTextForUser(database, userId);
     const source = projectSemanticSource(row.evidence_markdown, wikiText, true);
     type EvidencePassage = {
       ordinal: number;
@@ -2467,7 +2532,7 @@ async function structuredSearchResults(
   );
   return {
     notes: returned,
-    total: new Set([...eligible.map(([id]) => id), ...lexical.map(({ id }) => id)]).size,
+    total: byNote.size,
     reranked: Boolean(reranked),
     rerankStatus: rerank.status,
     lexicalStatus,

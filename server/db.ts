@@ -12,6 +12,7 @@ import { rebuildMemoShortSearchIndex } from "./memo-search";
 import { indexNoteLinks, syncNoteLinks } from "./note-links";
 import { searchContains, searchableTextFromMarkdown, searchSnippet } from "./search-text";
 import { importContentHash, recordImportRequest } from "./import-idempotency";
+import { passageTerms, structuredPassageBody } from "./semantic-hybrid";
 
 const DEFAULT_DATABASE_PATH = "./data/xiangying-notes.sqlite";
 const DEFAULT_SCHEMA_PATH = "./database/schema.sql";
@@ -19,7 +20,7 @@ const DEFAULT_CACHE_SIZE_KIB = 20_000;
 const BASELINE_SCHEMA_VERSION = 1;
 
 export const MIN_SUPPORTED_SCHEMA_VERSION = BASELINE_SCHEMA_VERSION;
-export const CURRENT_SCHEMA_VERSION = 22;
+export const CURRENT_SCHEMA_VERSION = 23;
 export const SEARCH_INDEX_REBUILD_KEY = "search-index-rebuild-required";
 export const NOTE_SEARCH_REVISION_KEY = "note-search-revision";
 
@@ -643,6 +644,34 @@ const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     // Content and title short terms are queried separately so a title-only edit
     // does not need to tokenize the whole note body.
     migrate: (database) => rebuildNoteShortSearchIndex(database),
+  },
+  {
+    sourceVersion: 22,
+    targetVersion: 23,
+    migrate: (database) => {
+      const read = database.query<
+        { id: number; text: string; start_offset: number; end_offset: number },
+        [number]
+      >(`
+        SELECT id, text, start_offset, end_offset
+        FROM semantic_structured_chunks WHERE id > ? ORDER BY id LIMIT 256
+      `);
+      const update = database.query(`
+        UPDATE semantic_structured_chunks SET terms = ? WHERE id = ? AND terms != ?
+      `);
+      let cursor = 0;
+      for (let rows = read.all(cursor); rows.length; rows = read.all(cursor)) {
+        for (const row of rows) {
+          const body = structuredPassageBody(row.text, row.start_offset, row.end_offset);
+          const terms = passageTerms(body).join(" ");
+          update.run(terms, row.id, terms);
+          cursor = row.id;
+        }
+      }
+      database.exec(`
+        INSERT INTO semantic_structured_fts(semantic_structured_fts) VALUES ('rebuild');
+      `);
+    },
   },
 ];
 

@@ -1,4 +1,9 @@
 import { z } from "zod";
+import { waitForShared } from "./semantic-cache";
+
+export const SEMANTIC_PASSAGE_POOL = 48;
+const RERANK_CACHE_LIMIT = 256;
+const RERANK_CACHE_TTL = 5 * 60_000;
 
 const WORDS = new Intl.Segmenter(undefined, { granularity: "word" });
 const FILLER = new Set([
@@ -62,7 +67,16 @@ export function passageTerms(text: string) {
 
 export type PassageCandidate = { id: string; ordinal: number };
 
-export function fusePassages(dense: PassageCandidate[], lexical: PassageCandidate[]) {
+export function structuredPassageBody(text: string, start: number, end: number) {
+  // The indexed text ends with the visible span, whose offsets are UTF-16.
+  return end > start ? text.slice(text.length - (end - start)) : "";
+}
+
+export function fusePassages(
+  dense: PassageCandidate[],
+  lexical: PassageCandidate[],
+  passagesPerNote = 2,
+) {
   const combined = new Map<string, PassageCandidate & { fusion: number }>();
   for (const list of [dense, lexical]) {
     list.forEach((passage, rank) => {
@@ -73,15 +87,35 @@ export function fusePassages(dense: PassageCandidate[], lexical: PassageCandidat
       else combined.set(key, { id: passage.id, ordinal: passage.ordinal, fusion: score });
     });
   }
-  const perNote = new Map<string, number>();
-  return [...combined.values()]
-    .sort((a, b) => b.fusion - a.fusion)
-    .filter(({ id }) => {
-      const count = perNote.get(id) ?? 0;
-      perNote.set(id, count + 1);
-      return count < 3;
-    })
-    .slice(0, 48);
+  const ranked = [...combined.values()].sort((a, b) => b.fusion - a.fusion);
+  const best = new Map<string, (typeof ranked)[number]>();
+  for (const passage of ranked) if (!best.has(passage.id)) best.set(passage.id, passage);
+  const selected = new Map<string, (typeof ranked)[number]>();
+  const reserve = (list: PassageCandidate[], target: number) => {
+    for (const passage of list) {
+      if (selected.size >= target) break;
+      const match = best.get(passage.id);
+      if (match && !selected.has(match.id)) selected.set(match.id, match);
+    }
+  };
+  // Give both branches first-pass capacity before considering repeat notes.
+  reserve(dense, 1);
+  reserve(lexical, 2);
+  reserve(ranked, 4);
+  reserve(dense, 9);
+  reserve(lexical, 14);
+  reserve(ranked, 24);
+  const result = [...selected.values()];
+  const counts = new Map<string, number>();
+  for (const passage of ranked) {
+    if (result.length >= 24) break;
+    const first = selected.get(passage.id);
+    const count = counts.get(passage.id) ?? 1;
+    if (!first || first.ordinal === passage.ordinal || count >= passagesPerNote) continue;
+    counts.set(passage.id, count + 1);
+    result.push(passage);
+  }
+  return result;
 }
 
 const rankIndex = z.number().int().nonnegative();
@@ -99,6 +133,66 @@ export type RerankResult = {
   status: RerankStatus;
   httpStatus?: number;
 };
+
+const rerankCache = new Map<string, { result: RerankResult; expiresAt: number }>();
+const rerankInFlight = new Map<string, Promise<RerankResult>>();
+
+export function cachedRerankPassages(
+  database: object,
+  env: Environment,
+  userId: string,
+  query: string,
+  documents: string[],
+  signal?: AbortSignal,
+) {
+  if (!env.XIANGYING_RERANK_URL?.trim() || !documents.length)
+    return Promise.resolve<RerankResult>({ status: "disabled" });
+  const key = new Bun.CryptoHasher("sha256")
+    .update(
+      JSON.stringify([
+        databaseCacheScope(database),
+        userId,
+        env.XIANGYING_RERANK_URL,
+        env.XIANGYING_RERANK_PROTOCOL,
+        env.XIANGYING_RERANK_MODEL,
+        env.XIANGYING_RERANK_INSTRUCTION,
+        env.XIANGYING_RERANK_API_KEY,
+        env.XIANGYING_RERANK_TIMEOUT_MS,
+        query,
+        documents,
+      ]),
+    )
+    .digest("hex");
+  const cached = rerankCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) return Promise.resolve(cached.result);
+  if (cached) rerankCache.delete(key);
+  const pending = rerankInFlight.get(key);
+  if (pending) return waitForShared(pending, signal);
+  const request = rerankPassages(env, query, documents)
+    .then((result) => {
+      if (result.status === "success") {
+        const first = rerankCache.keys().next().value;
+        if (rerankCache.size >= RERANK_CACHE_LIMIT && first !== undefined)
+          rerankCache.delete(first);
+        rerankCache.set(key, { result, expiresAt: Date.now() + RERANK_CACHE_TTL });
+      }
+      return result;
+    })
+    .finally(() => rerankInFlight.delete(key));
+  rerankInFlight.set(key, request);
+  return waitForShared(request, signal);
+}
+
+const databaseScopes = new WeakMap<object, number>();
+let nextDatabaseScope = 0;
+
+function databaseCacheScope(database: object) {
+  const known = databaseScopes.get(database);
+  if (known !== undefined) return known;
+  const scope = ++nextDatabaseScope;
+  databaseScopes.set(database, scope);
+  return scope;
+}
 
 export async function rerankPassages(
   env: Environment,

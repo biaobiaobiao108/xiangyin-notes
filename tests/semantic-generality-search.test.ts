@@ -9,6 +9,60 @@ import {
   structuredSemanticConfig,
 } from "../server/semantic-search";
 
+test("weak vector candidates can win across languages and repeated queries share the rerank", async () => {
+  let embeddingCalls = 0;
+  let rerankCalls = 0;
+  const provider = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      if (new URL(request.url).pathname === "/rerank") {
+        rerankCalls++;
+        const { texts } = (await request.json()) as { texts: string[] };
+        await Bun.sleep(5);
+        return Response.json(
+          texts.map((text, index) => ({ index, score: text.includes("批次") ? 0.9 : 0.05 })),
+        );
+      }
+      embeddingCalls++;
+      return Response.json({ data: [{ index: 0, embedding: [1, 0] }] });
+    },
+  });
+  const database = await openDatabase(":memory:");
+  try {
+    database.exec(`INSERT INTO users (id, username, password_hash, password_salt, created_at) VALUES ('u', 'u', 'h', 's', 1);
+      INSERT INTO notebooks (id, user_id, name, created_at, updated_at) VALUES ('b', 'u', 'B', 1, 1);`);
+    const expected = createNote(database, "u", "b", "任务拆分", "把工作拆成小批次，逐步完成。");
+    createNote(database, "u", "b", "颜色清单", "红色、橙色、黄色。");
+    const env = {
+      XIANGYING_EMBEDDING_URL: String(provider.url),
+      XIANGYING_EMBEDDING_MODEL: "fixture",
+      XIANGYING_EMBEDDING_MIN_SCORE: "0.6",
+      XIANGYING_SEMANTIC_MODE: "hybrid",
+      XIANGYING_RERANK_URL: new URL("/rerank", provider.url).href,
+    };
+    const config = structuredSemanticConfig(semanticConfig(env)!);
+    const embed = async (input: string | string[]) =>
+      [input].flat().map((text) => Float32Array.from(text.includes("批次") ? [0.5, 0.87] : [1, 0]));
+    while (await indexOneSemanticNote(database, config, new Set(), embed)) {}
+    expect(activateStructuredIndex(database, config)).toBe(true);
+    const input = { query: "Breaking down work" };
+    const results = await Promise.all([
+      semanticSearch(database, env, "u", input),
+      semanticSearch(database, env, "u", input),
+    ]);
+    for (const result of results) {
+      expect(result.notes?.map(({ id }) => id)).toEqual([expected]);
+      expect(result.notes?.[0]?.semanticScore).toBeLessThan(0.6);
+    }
+    expect(embeddingCalls).toBe(1);
+    expect(rerankCalls).toBe(1);
+  } finally {
+    database.close();
+    await provider.stop(true);
+  }
+});
+
 test("structured search answers cross-domain questions through the production path", async () => {
   let expected = "";
   const provider = Bun.serve({
