@@ -87,12 +87,19 @@ const STRUCTURED_STORAGE = {
 type Storage = typeof LEGACY_STORAGE;
 
 type Environment = Record<string, string | undefined>;
+export type StructuredSearchTrace = {
+  vector: string[];
+  lexical: string[];
+  rerank: string[];
+  topicLocation?: string;
+};
 type SearchInput = {
   query: string;
   view?: string;
   notebookId?: string;
   limit?: number;
   signal?: AbortSignal;
+  observe?: (trace: StructuredSearchTrace) => void;
 };
 type ScoredChunk = { score: number; ordinal: number };
 type ScoredNote = ScoredChunk & { revision: number; shortlist: ScoredChunk[] };
@@ -627,28 +634,28 @@ function readCandidateVectorBatch(
   candidates: readonly VectorCandidate[],
   dimensions: number,
   remainingChunks: number,
+  sizes: Map<string, { bytes: number; chunks: number }>,
 ) {
   const loaded = new Map<string, CachedVectorRow[]>();
   const completeNotes = new Set<string>();
-  if (!candidates.length) return { candidates: [], loaded, completeNotes, scanLimited: false };
-  const uncached = candidates.filter(
-    (candidate) =>
-      !cachedVectorRows(
-        noteVectorCacheKey(config, candidate.id, candidate.revision, dimensions),
-        config.vectorCacheBytes,
-      ),
-  );
-  const sizes = candidateVectorSizes(database, config, uncached, dimensions);
-  const selected: VectorCandidate[] = [];
-  let plannedBytes = 0;
-  let plannedChunks = 0;
-  let consumed = 0;
+  if (!candidates.length) return { candidates: [], loaded, completeNotes, partialNote: undefined };
+  const unmeasured: VectorCandidate[] = [];
   for (const candidate of candidates) {
     const cached = cachedVectorRows(
       noteVectorCacheKey(config, candidate.id, candidate.revision, dimensions),
       config.vectorCacheBytes,
     );
-    if (cached) {
+    if (cached) loaded.set(candidate.id, cached);
+    else if (!sizes.has(candidate.id)) unmeasured.push(candidate);
+  }
+  const measured = candidateVectorSizes(database, config, unmeasured, dimensions);
+  for (const { id } of unmeasured) sizes.set(id, measured.get(id) ?? { bytes: 0, chunks: 0 });
+  const selected: VectorCandidate[] = [];
+  let plannedBytes = 0;
+  let plannedChunks = 0;
+  let consumed = 0;
+  for (const candidate of candidates) {
+    if (loaded.has(candidate.id)) {
       consumed += 1;
       continue;
     }
@@ -667,8 +674,13 @@ function readCandidateVectorBatch(
     consumed += 1;
   }
   if (!selected.length)
-    return { candidates: candidates.slice(0, consumed), loaded, completeNotes, scanLimited: false };
-  const scanLimited = plannedChunks > remainingChunks;
+    return {
+      candidates: candidates.slice(0, consumed),
+      loaded,
+      completeNotes,
+      partialNote: undefined,
+    };
+  const partialNote = plannedChunks > remainingChunks ? selected[0]?.id : undefined;
 
   for (const candidate of selected) loaded.set(candidate.id, []);
   const selectedIds = selected.map((candidate) => candidate.id);
@@ -713,7 +725,7 @@ function readCandidateVectorBatch(
       loaded.set(noteId, decodeStructuredVectorRows(noteRows, config, dimensions));
       if (noteRows.length === sizes.get(noteId)?.chunks) completeNotes.add(noteId);
     }
-    return { candidates: candidates.slice(0, consumed), loaded, completeNotes, scanLimited };
+    return { candidates: candidates.slice(0, consumed), loaded, completeNotes, partialNote };
   }
 
   const rows = database
@@ -742,7 +754,7 @@ function readCandidateVectorBatch(
     loaded.set(noteId, decodeLegacyVectorRows(noteRows, dimensions));
     if (noteRows.length === sizes.get(noteId)?.chunks) completeNotes.add(noteId);
   }
-  return { candidates: candidates.slice(0, consumed), loaded, completeNotes, scanLimited };
+  return { candidates: candidates.slice(0, consumed), loaded, completeNotes, partialNote };
 }
 
 export function semanticIndexProgress(
@@ -1525,13 +1537,24 @@ export async function semanticSearch(
   let yielded = false;
   let sliceStartedAt = performance.now();
   let candidateIndex = cachedScores ? candidates.length : 0;
+  let windowEnd = candidateIndex;
+  let plannedRevision = semanticVectorRevision();
+  const plannedVectorSizes = new Map<string, { bytes: number; chunks: number }>();
   candidateLoop: while (candidateIndex < candidates.length) {
+    if (candidateIndex === windowEnd)
+      windowEnd = Math.min(candidates.length, candidateIndex + SEMANTIC_VECTOR_BATCH_NOTES);
+    const currentRevision = semanticVectorRevision();
+    if (currentRevision !== plannedRevision) {
+      plannedVectorSizes.clear();
+      plannedRevision = currentRevision;
+    }
     const batch = readCandidateVectorBatch(
       database,
       config,
-      candidates.slice(candidateIndex, candidateIndex + SEMANTIC_VECTOR_BATCH_NOTES),
+      candidates.slice(candidateIndex, windowEnd),
       vector.length,
       config.maxScanChunks - scanned,
+      plannedVectorSizes,
     );
     if (!batch.candidates.length) break;
     candidateIndex += batch.candidates.length;
@@ -1543,6 +1566,7 @@ export async function semanticSearch(
       sliceStartedAt = performance.now();
     }
     for (const { id, revision } of batch.candidates) {
+      plannedVectorSizes.delete(id);
       let best: ScoredChunk | undefined;
       const shortlist: ScoredChunk[] = [];
       const loadedRows = batch.loaded.get(id);
@@ -1567,7 +1591,7 @@ export async function semanticSearch(
         else shortlist.splice(index, 0, { score, ordinal: row.ordinal });
         if (shortlist.length > SEMANTIC_EVIDENCE_CANDIDATES) shortlist.pop();
       }
-      if (batch.scanLimited && !batch.completeNotes.has(id)) truncated = true;
+      if (batch.partialNote === id && !batch.completeNotes.has(id)) truncated = true;
       if (performance.now() - sliceStartedAt >= 8) {
         await new Promise<void>((resolve) => setImmediate(resolve));
         if (input.signal?.aborted)
@@ -1852,6 +1876,11 @@ function structuredSearchScope(userId: string, input: SearchInput) {
 const FIELD_QUERY =
   /(?:什么|哪个|哪些)[^，。！？!?；;\n]{0,32}字段(?=$|[？?。，,；;\s]|是|为|需要|必须|要|名|用|存|表示|包含|控制|决定|影响)|字段(?:名|是什么)/u;
 const FIELD_TOPIC_QUERY = /(?:什么|哪个|哪些)\s*([^，。！？!?；;\n]{0,32}?)\s*字段/u;
+
+function hanLetterShare(text: string) {
+  const total = text.match(/\p{L}/gu)?.length ?? 0;
+  return total ? (text.match(/\p{Script=Han}/gu)?.length ?? 0) / total : 0;
+}
 const FIELD_KEYWORD = /字段|参数|属性|变量|配置项|\b(?:field|param|property)\b/iu;
 const FIELD_IDENTIFIER =
   /\b[a-z][A-Za-z0-9]*[A-Z][A-Za-z0-9]*\b|\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b|\b[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+\b|\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b|--[a-z][\w-]*/u;
@@ -2028,6 +2057,13 @@ async function structuredSearchResults(
   const startedAt = performance.now();
   const { scopeParams, visible } = structuredSearchScope(userId, input);
   const operationQuery = isOperationQuery(query);
+  const topicQuery =
+    !operationQuery &&
+    !isAnswerQuery(query) &&
+    !FIELD_QUERY.test(query) &&
+    !/[?？]|(?:是否|有没有|能不能|多少|多久)|^(?:can|could|would|does|do|is|are|which|where|when|why|what|how)\s/iu.test(
+      query,
+    );
   const denseNotes = [...scores].sort(rankScoredNotes).slice(0, SEMANTIC_PASSAGE_POOL);
   const dense = [
     ...denseNotes.map(([id, note]) => ({ id, ordinal: note.ordinal })),
@@ -2038,8 +2074,10 @@ async function structuredSearchResults(
         .map(({ ordinal }) => ({ id, ordinal })),
     ),
   ];
-  const candidates = fusePassages(dense, lexical, operationQuery ? 3 : 2);
+  const candidates = fusePassages(dense, lexical, operationQuery ? 3 : 2, topicQuery);
   const lexicalNotes = new Set(lexical.map(({ id }) => id));
+  const sentOrdinals = new Set(candidates.map(({ id, ordinal }) => `${id}:${ordinal}`));
+  const prefersHan = topicQuery && hanLetterShare(query) >= 0.75;
   const readPassage = database.query<
     {
       version: number;
@@ -2060,11 +2098,37 @@ async function structuredSearchResults(
   `);
   const withoutEcho = removeQueryEcho(query);
   const passages = candidates.flatMap((candidate) => {
-    const row = readPassage.get(config.hash, candidate.id, candidate.ordinal, ...scopeParams);
+    let ordinal = candidate.ordinal;
+    let row = readPassage.get(config.hash, candidate.id, ordinal, ...scopeParams);
+    const note = scores.get(candidate.id);
+    const next = note?.shortlist[1];
+    if (
+      prefersHan &&
+      row &&
+      note?.ordinal === ordinal &&
+      next &&
+      note.score - next.score <= 0.015 &&
+      !lexicalNotes.has(candidate.id) &&
+      !sentOrdinals.has(`${candidate.id}:${next.ordinal}`) &&
+      hanLetterShare(structuredPassageBody(row.text, row.start_offset, row.end_offset)) < 0.5
+    ) {
+      const alternate = readPassage.get(config.hash, candidate.id, next.ordinal, ...scopeParams);
+      if (
+        alternate &&
+        alternate.text.length <= row.text.length &&
+        hanLetterShare(
+          structuredPassageBody(alternate.text, alternate.start_offset, alternate.end_offset),
+        ) >= 0.7
+      ) {
+        row = alternate;
+        ordinal = next.ordinal;
+      }
+    }
     return row
       ? [
           {
             ...candidate,
+            ordinal,
             ...row,
             rerankText: withoutEcho(row.text.slice(config.documentPrefix.length)),
           },
@@ -2117,6 +2181,36 @@ async function structuredSearchResults(
     topRelevance === undefined ||
     topRelevance < minimumScore ||
     (margin > 0 && topRelevance < 0.85 && topRelevance - secondRelevance < margin);
+  const top = ordered[0];
+  const topicMinimum = z.coerce
+    .number()
+    .min(0)
+    .max(1)
+    .safeParse(env.XIANGYING_RERANK_TOPIC_MIN_SCORE?.trim() || "0.1");
+  const topicFloor = topicMinimum.success ? topicMinimum.data : 0.1;
+  const rankedNotes = new Set(modelCandidates.map(({ id }) => id));
+  const runnerUp = ordered.find(({ id }) => id !== top?.id)?.relevance ?? 0;
+  const topicLocation =
+    topicQuery &&
+    noAnswer &&
+    !degraded &&
+    !truncated &&
+    lexicalStatus === "success" &&
+    rankedNotes.size >= 4 &&
+    top?.heading !== "[]" &&
+    topRelevance !== undefined &&
+    topRelevance >= topicFloor &&
+    topRelevance < minimumScore &&
+    topRelevance >= runnerUp * 2 &&
+    topRelevance - runnerUp >= 0.05
+      ? top?.id
+      : undefined;
+  input.observe?.({
+    vector: denseNotes.map(([id]) => id),
+    lexical: [...lexicalNotes],
+    rerank: [...rankedNotes],
+    topicLocation,
+  });
   const windowQuery = isExplicitWindowQuery(query);
   const citationOperationQuery = operationQuery && !isDefinitionQuery(query);
   const fieldQuery = !windowQuery && FIELD_QUERY.test(query);
@@ -2141,6 +2235,7 @@ async function structuredSearchResults(
     else if (
       reranked
         ? (!noAnswer && passage.relevance !== undefined && passage.relevance >= minimumScore) ||
+          passage.id === topicLocation ||
           (windowQuery &&
             targets.size > 0 &&
             title &&

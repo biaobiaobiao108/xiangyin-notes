@@ -17,6 +17,7 @@
     "test": "bun test --check",
     "bench:content": "bun run scripts/benchmark-content.ts",
     "bench:semantic": "bun run scripts/benchmark-semantic.ts",
+    "bench:semantic:snapshot": "bun run scripts/benchmark-semantic-snapshot.ts",
     "bench:browser": "bun run scripts/browser-benchmark.mjs",
     "preview": "bun run scripts/preview.ts",
     "db:migrate": "bun run scripts/migrate.ts",

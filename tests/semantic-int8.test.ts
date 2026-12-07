@@ -94,11 +94,11 @@ test("int8 search reads quantized structured vectors and caches the query", asyn
 
 test("structured semantic search batches uncached vector reads", async () => {
   clearSemanticCaches();
+  const vector = new Float32Array(16_384);
+  vector[0] = 1;
   const provider = Bun.serve({
     port: 0,
-    async fetch() {
-      return Response.json({ data: [{ index: 0, embedding: [1, 0] }] });
-    },
+    fetch: () => Response.json({ data: [{ index: 0, embedding: Array.from(vector) }] }),
   });
   const database = await openDatabase(":memory:");
   try {
@@ -112,23 +112,24 @@ test("structured semantic search batches uncached vector reads", async () => {
       XIANGYING_EMBEDDING_ENCODING: "int8",
       XIANGYING_SEMANTIC_MODE: "hybrid",
     };
-    const legacy = semanticConfig(env)!;
-    const structured = structuredSemanticConfig(legacy);
-    while (await indexOneSemanticNote(database, legacy)) {}
-    while (await indexOneSemanticNote(database, structured)) {}
+    const structured = structuredSemanticConfig(semanticConfig(env)!);
+    while (await indexOneSemanticNote(database, structured, new Set(), async () => [vector])) {}
     expect(activateStructuredIndex(database, structured)).toBe(true);
     clearSemanticCaches();
 
     const read = database.query.bind(database);
     let vectorBatchReads = 0;
+    let sizeQueries = 0;
     const query = spyOn(database, "query").mockImplementation((sql) => {
       if (sql.includes("SELECT c.note_id, i.version AS revision")) vectorBatchReads += 1;
+      if (sql.includes("count(*) AS chunks")) sizeQueries += 1;
       return read(sql);
     });
     try {
       const result = await semanticSearch(database, env, "u", { query: "苹果" });
       expect(result.notes).toHaveLength(10);
-      expect(vectorBatchReads).toBe(2);
+      expect(vectorBatchReads).toBe(3);
+      expect(sizeQueries).toBe(2);
     } finally {
       query.mockRestore();
     }

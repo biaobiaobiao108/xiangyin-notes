@@ -76,6 +76,7 @@ export function fusePassages(
   dense: PassageCandidate[],
   lexical: PassageCandidate[],
   passagesPerNote = 2,
+  topic = false,
 ) {
   const combined = new Map<string, PassageCandidate & { fusion: number }>();
   for (const list of [dense, lexical]) {
@@ -102,8 +103,8 @@ export function fusePassages(
   reserve(dense, 1);
   reserve(lexical, 2);
   reserve(ranked, 4);
-  reserve(dense, 9);
-  reserve(lexical, 14);
+  reserve(dense, topic ? 19 : 9);
+  reserve(lexical, topic ? 21 : 14);
   reserve(ranked, 24);
   const result = [...selected.values()];
   const counts = new Map<string, number>();

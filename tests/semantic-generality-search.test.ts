@@ -9,6 +9,82 @@ import {
   structuredSemanticConfig,
 } from "../server/semantic-search";
 
+test("an isolated topic match supplies a section without lowering answer or ambiguity thresholds", async () => {
+  let topicPassages: string[] = [];
+  const provider = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      if (new URL(request.url).pathname !== "/rerank")
+        return Response.json({ data: [{ index: 0, embedding: [1, 0] }] });
+      const { query, texts } = (await request.json()) as { query: string; texts: string[] };
+      if (query === "规律作息与晨间活动") topicPassages = texts;
+      return Response.json(
+        texts.map((text, index) => ({
+          index,
+          score: text.includes("早起")
+            ? 0.18
+            : query.includes("作息与日程") && text.includes("日程")
+              ? 0.14
+              : 0.03,
+        })),
+      );
+    },
+  });
+  const database = await openDatabase(":memory:");
+  try {
+    database.exec(`INSERT INTO users (id, username, password_hash, password_salt, created_at) VALUES ('u', 'u', 'h', 's', 1);
+      INSERT INTO notebooks (id, user_id, name, created_at, updated_at) VALUES ('b', 'u', 'B', 1, 1);`);
+    const target = createNote(
+      database,
+      "u",
+      "b",
+      "晨间习惯",
+      "## Checklist\n\nThe morning routine checklist includes exercise, breakfast and other reminders.\n\n## 作息安排\n\n每天早起后出门散步。",
+    );
+    for (const content of ["厨房", "日程", "交通"])
+      createNote(database, "u", "b", content, `## 笔记\n\n${content}记录。`);
+    for (let index = 0; index < 24; index++)
+      createNote(database, "u", "b", `归档 ${index}`, `## 备忘\n\n归档记录 ${index}。`);
+    const env = {
+      XIANGYING_EMBEDDING_URL: String(provider.url),
+      XIANGYING_EMBEDDING_MODEL: "fixture",
+      XIANGYING_SEMANTIC_MODE: "hybrid",
+      XIANGYING_RERANK_URL: new URL("/rerank", provider.url).href,
+    };
+    const config = structuredSemanticConfig(semanticConfig(env)!);
+    while (
+      await indexOneSemanticNote(database, config, new Set(), async (parts) =>
+        (Array.isArray(parts) ? parts : [parts]).map((part) => {
+          const similarity = part.includes("每天早起") ? 0.99 : part.includes("归档") ? 0.97 : 1;
+          return Float32Array.of(similarity, Math.sqrt(1 - similarity ** 2));
+        }),
+      )
+    ) {}
+    expect(activateStructuredIndex(database, config)).toBe(true);
+
+    const topic = await semanticSearch(database, env, "u", { query: "规律作息与晨间活动" });
+    expect(topicPassages).toHaveLength(24);
+    expect(topicPassages.some((text) => text.includes("The morning routine"))).toBe(false);
+    expect(topic.notes?.map(({ id }) => id)).toEqual([target]);
+    expect(topic.notes?.[0]).toMatchObject({
+      semanticEvidenceType: "heading",
+      semanticEvidence: { version: 1, heading: ["作息安排"] },
+    });
+    expect(topic.notes?.[0]?.semanticSnippet).toBeUndefined();
+    expect(topic.notes?.[0]?.semanticEvidence?.anchor).toBeUndefined();
+    expect((await semanticSearch(database, env, "u", { query: "作息与日程安排" })).notes).toEqual(
+      [],
+    );
+    expect(
+      (await semanticSearch(database, env, "u", { query: "如何安排早起活动？" })).notes,
+    ).toEqual([]);
+  } finally {
+    database.close();
+    await provider.stop(true);
+  }
+});
+
 test("weak vector candidates can win across languages and repeated queries share the rerank", async () => {
   let embeddingCalls = 0;
   let rerankCalls = 0;
