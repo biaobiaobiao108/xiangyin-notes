@@ -1,3 +1,4 @@
+import type { SemanticSearchNotice } from "./helpers";
 import {
   lazy,
   Suspense,
@@ -52,10 +53,7 @@ import { WorkspaceEditorArea } from "./workspace-editor-area";
 
 type NoteListState = {
   visibleNotes: NoteSummary[];
-  semanticPending: number;
-  semanticFailed: number;
-  semanticIncomplete: boolean;
-  semanticTruncated: boolean;
+  semanticNotice: SemanticSearchNotice | null;
   status: "loading" | "ready" | "error";
   total: number;
   hasMore: boolean;
@@ -408,10 +406,7 @@ export function WorkspaceLayout({
             view={view}
             query={query}
             semanticSearch={collection.searchMode === "semantic" && view !== "trash"}
-            semanticPending={noteList.semanticPending}
-            semanticFailed={noteList.semanticFailed}
-            semanticIncomplete={noteList.semanticIncomplete}
-            semanticTruncated={noteList.semanticTruncated}
+            semanticNotice={noteList.semanticNotice}
             currentNotebookName={currentNotebook?.name}
             onEmptyTrash={view === "trash" ? trashActions.emptyTrash : undefined}
             trashBusy={collection.pendingTrashCount > 0 || collection.emptyingTrash}
@@ -457,10 +452,7 @@ export function WorkspaceLayout({
             view={view}
             query={query}
             semanticSearch={collection.searchMode === "semantic" && view !== "trash"}
-            semanticPending={noteList.semanticPending}
-            semanticFailed={noteList.semanticFailed}
-            semanticIncomplete={noteList.semanticIncomplete}
-            semanticTruncated={noteList.semanticTruncated}
+            semanticNotice={noteList.semanticNotice}
             onClearQuery={uiActions.handleClearQuery}
             notebooks={notebooks}
             onToggleFavoriteNote={collectionActions.handleToggleFavoriteNote}

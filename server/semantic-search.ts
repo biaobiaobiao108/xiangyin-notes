@@ -41,6 +41,7 @@ import {
 import { FIELD_QUERY } from "./semantic-evidence-policy";
 import {
   rankScoredNotes,
+  structuredSearchProgress,
   structuredLexicalCandidates,
   structuredSearchResults,
   structuredSearchScope,
@@ -155,7 +156,8 @@ export async function semanticSearch(
   );
   const structured = useStructured(config);
   if (structured && !isAnswerQuery(query) && !isOperationQuery(query) && !FIELD_QUERY.test(query)) {
-    const { visible, scopeParams } = structuredSearchScope(userId, input);
+    const scope = structuredSearchScope(userId, input);
+    const { visible, scopeParams } = scope;
     const exact = database
       .query<NoteRow & { tags_json: string }, string[]>(
         `
@@ -166,6 +168,7 @@ export async function semanticSearch(
       .all(...scopeParams, normalizeSearchTitle(query));
     if (exact.length === 1) {
       const row = exact[0]!;
+      const { pending, failed } = structuredSearchProgress(database, scope);
       return {
         notes: [toNote(row, parseIndexedTags(row.tags_json))],
         total: 1,
@@ -173,9 +176,9 @@ export async function semanticSearch(
         rerankStatus: "disabled" as const,
         lexicalStatus: "success" as const,
         degraded: false,
-        incomplete: false,
-        pending: 0,
-        failed: 0,
+        incomplete: pending > 0 || failed > 0,
+        pending,
+        failed,
         truncated: false,
       };
     }
@@ -208,7 +211,7 @@ export async function semanticSearch(
       return { error: { code: "SEMANTIC_SEARCH_CANCELLED", message: "语义搜索已取消" } };
     if (structured) {
       const degradedReason =
-        error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")
+        error instanceof Error && error.name === "TimeoutError"
           ? "embedding_timeout"
           : "embedding_error";
       return structuredSearchResults({

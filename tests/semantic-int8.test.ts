@@ -14,13 +14,14 @@ import { quantizeSemanticIndex } from "../scripts/quantize-semantic";
 test("int8 search reads quantized structured vectors and caches the query", async () => {
   clearSemanticCaches();
   const requests: string[] = [];
-  let failed = false;
+  let providerState: "ready" | "failed" | "slow" = "ready";
   const provider = Bun.serve({
     port: 0,
     async fetch(request) {
-      if (failed) return new Response(null, { status: 500 });
+      if (providerState === "failed") return new Response(null, { status: 500 });
       const { input } = (await request.json()) as { input: string };
       requests.push(input);
+      if (providerState === "slow") await Bun.sleep(400);
       return Response.json({ data: [{ index: 0, embedding: [1, 0] }] });
     },
   });
@@ -51,7 +52,12 @@ test("int8 search reads quantized structured vectors and caches the query", asyn
 
     requests.length = 0;
     const exact = await semanticSearch(database, env, "u", { query: "苹果" });
-    expect(exact.notes?.[0]?.id).toBe(note);
+    expect(exact).toMatchObject({
+      notes: [{ id: note }],
+      pending: 0,
+      failed: 0,
+      incomplete: false,
+    });
     expect(requests).toHaveLength(0);
     const first = await semanticSearch(database, env, "u", { query: "苹果 香蕉" });
     expect(first.notes?.[0]?.id).toBe(note);
@@ -72,7 +78,7 @@ test("int8 search reads quantized structured vectors and caches the query", asyn
     });
 
     clearSemanticCaches();
-    failed = true;
+    providerState = "failed";
     const degraded = await semanticSearch(database, env, "u", { query: "苹果 香蕉" });
     expect(degraded).toMatchObject({
       degraded: true,
@@ -81,6 +87,41 @@ test("int8 search reads quantized structured vectors and caches the query", asyn
     });
     expect(degraded.notes?.[0]?.id).toBe(note);
     expect(degraded.notes?.[0]?.semanticSnippet).toBeUndefined();
+
+    providerState = "slow";
+    const timedOut = await semanticSearch(
+      database,
+      { ...env, XIANGYING_EMBEDDING_QUERY_TIMEOUT_MS: "100" },
+      "u",
+      { query: "苹果 香蕉" },
+    );
+    expect(timedOut).toMatchObject({
+      notes: [{ id: note }],
+      degraded: true,
+      degradedReason: "embedding_timeout",
+      incomplete: true,
+    });
+
+    database.exec(`INSERT INTO notebooks (id, user_id, name, created_at, updated_at)
+      VALUES ('other', 'u', 'Other', 1, 1)`);
+    createNote(database, "u", "b", "待索引", "仍在排队");
+    const failedNote = createNote(database, "u", "b", "索引失败", "等待处理");
+    database
+      .query("UPDATE semantic_structured_jobs SET failed_at = 1 WHERE note_id = ?")
+      .run(failedNote);
+    createNote(database, "u", "other", "另一笔记本", "仍在排队");
+    requests.length = 0;
+    const scopedExact = await semanticSearch(database, env, "u", {
+      query: "苹果",
+      notebookId: "b",
+    });
+    expect(scopedExact).toMatchObject({
+      notes: [{ id: note }],
+      pending: 1,
+      failed: 1,
+      incomplete: true,
+    });
+    expect(requests).toHaveLength(0);
   } finally {
     database.close();
     await provider.stop(true);

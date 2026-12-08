@@ -20,6 +20,12 @@ export function semanticSearchPage(page: unknown): SemanticSearchResponse | null
     : null;
 }
 
+export function semanticSearchPollInterval(page: SemanticSearchResponse | null) {
+  if (!page || page.degraded || page.lexicalStatus === "error") return false;
+  if (page.failed > 0 || page.truncated) return false;
+  return page.pending > 0 || page.incomplete ? SEMANTIC_SEARCH_REFRESH_MS : false;
+}
+
 export function useNotesListQuery({
   userId,
   view,
@@ -57,10 +63,8 @@ export function useNotesListQuery({
     refetchOnWindowFocus: searchMode === "semantic" && Boolean(query.trim()) ? false : undefined,
     refetchInterval: (currentQuery) => {
       if (searchMode !== "semantic" || !query.trim() || view === "trash") return false;
-      const page = semanticSearchPage(currentQuery.state.data?.pages[0]);
-      if (!page) return false;
-      if (page.failed > 0 || page.truncated) return false;
-      return page.pending > 0 || page.incomplete ? SEMANTIC_SEARCH_REFRESH_MS : false;
+      if (currentQuery.state.status === "error") return false;
+      return semanticSearchPollInterval(semanticSearchPage(currentQuery.state.data?.pages[0]));
     },
     enabled: enabled && Boolean(userId),
   });

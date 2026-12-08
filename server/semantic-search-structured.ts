@@ -97,6 +97,21 @@ export function structuredSearchScope(userId: string, input: SemanticSearchInput
   return { scopeParams, visible };
 }
 
+export function structuredSearchProgress(
+  database: SqliteDatabase,
+  { visible, scopeParams }: ReturnType<typeof structuredSearchScope>,
+) {
+  return database
+    .query<{ pending: number; failed: number }, string[]>(
+      `
+    SELECT count(CASE WHEN j.failed_at IS NULL THEN 1 END) AS pending,
+      count(CASE WHEN j.failed_at IS NOT NULL THEN 1 END) AS failed
+    FROM semantic_structured_jobs j JOIN notes n ON n.id = j.note_id WHERE ${visible}
+  `,
+    )
+    .get(...scopeParams)!;
+}
+
 function hanLetterShare(text: string) {
   const total = text.match(/\p{L}/gu)?.length ?? 0;
   return total ? (text.match(/\p{Script=Han}/gu)?.length ?? 0) / total : 0;
@@ -136,7 +151,8 @@ export async function structuredSearchResults({
 }) {
   const degraded = degradedReason !== undefined;
   const startedAt = performance.now();
-  const { scopeParams, visible } = structuredSearchScope(userId, input);
+  const scope = structuredSearchScope(userId, input);
+  const { scopeParams, visible } = scope;
   const operationQuery = isOperationQuery(query);
   const topicQuery =
     !operationQuery &&
@@ -389,17 +405,7 @@ export async function structuredSearchResults({
     readPassage: (id, ordinal) => readPassage.get(config.hash, id, ordinal, ...scopeParams),
   });
   const returned = notes.slice(0, limit);
-  const progress = database
-    .query<{ pending: number; failed: number }, string[]>(
-      `
-    SELECT count(CASE WHEN j.failed_at IS NULL THEN 1 END) AS pending,
-      count(CASE WHEN j.failed_at IS NOT NULL THEN 1 END) AS failed
-    FROM semantic_structured_jobs j JOIN notes n ON n.id = j.note_id WHERE ${visible}
-  `,
-    )
-    .get(...scopeParams);
-  const pending = progress?.pending ?? 0;
-  const failed = progress?.failed ?? 0;
+  const { pending, failed } = structuredSearchProgress(database, scope);
   const rerankDegraded = modelCandidates.length > 0 && !reranked && rerank.status !== "disabled";
   const finalDegraded = degraded || rerankDegraded;
   const finalReason =

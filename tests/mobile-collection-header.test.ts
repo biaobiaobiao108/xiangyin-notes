@@ -2,6 +2,9 @@ import { expect, test } from "bun:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MobileCollectionHeader } from "../app/workspace/panels/mobile-collection-header";
+import { semanticSearchNotice } from "../app/workspace/helpers";
+import { semanticSearchPollInterval } from "../app/workspace/notes/notes-query";
+import type { SemanticSearchResponse } from "../shared/types";
 
 test("shows the search result total in the collection header", () => {
   const html = renderToStaticMarkup(
@@ -31,4 +34,40 @@ test("shows loaded progress when search results are truncated", () => {
 
   expect(html).toContain("包含“良子”的笔记 · 共 120 篇");
   expect(html).toContain("已显示 100 篇");
+});
+
+test("offers manual retry for degraded results while healthy indexing keeps polling", () => {
+  const pending: SemanticSearchResponse = {
+    notes: [],
+    total: 0,
+    pending: 1,
+    failed: 0,
+    truncated: false,
+    incomplete: true,
+  };
+  const degraded: SemanticSearchResponse = {
+    ...pending,
+    degraded: true,
+    degradedReason: "embedding_timeout",
+  };
+  expect(semanticSearchPollInterval(pending)).toBe(4_000);
+  expect(semanticSearchPollInterval(degraded)).toBe(false);
+  expect(semanticSearchPollInterval({ ...degraded, pending: 0 })).toBe(false);
+  expect(semanticSearchPollInterval({ ...pending, lexicalStatus: "error" })).toBe(false);
+
+  const html = renderToStaticMarkup(
+    React.createElement(MobileCollectionHeader, {
+      heading: "搜索结果",
+      total: 0,
+      shown: 0,
+      query: "良子",
+      semanticSearch: true,
+      semanticNotice: semanticSearchNotice(degraded),
+      onBack: () => {},
+      onRetrySearch: () => {},
+    }),
+  );
+  expect(html).toContain("1 篇待索引，语义服务超时，结果不完整");
+  expect(html).toContain("重试搜索");
+  expect(html).not.toContain("索引状态更新中");
 });

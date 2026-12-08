@@ -40,6 +40,8 @@ export async function embed(
 ) {
   const headers = new Headers({ "Content-Type": "application/json" });
   if (config.key) headers.set("Authorization", `Bearer ${config.key}`);
+  const timeout = AbortSignal.timeout(timeoutMs);
+  const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
   let response: Response;
   try {
     response = await fetch(config.url, {
@@ -50,20 +52,20 @@ export async function embed(
         input,
         ...(config.dimensions !== undefined ? { dimensions: config.dimensions } : {}),
       }),
-      signal: signal
-        ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
-        : AbortSignal.timeout(timeoutMs),
+      signal: requestSignal,
     });
-  } catch {
-    throw new Error("网络错误或请求超时");
+  } catch (error) {
+    requestSignal.throwIfAborted();
+    throw new Error("嵌入端点网络错误", { cause: error });
   }
   if (!response.ok)
     throw new EmbeddingHttpError(response.status, response.headers.get("Retry-After"));
   let body: unknown;
   try {
     body = await response.json();
-  } catch {
-    throw new Error("嵌入端点返回无效 JSON");
+  } catch (error) {
+    requestSignal.throwIfAborted();
+    throw new Error("嵌入端点返回无效 JSON", { cause: error });
   }
   const result = responseSchema.safeParse(body);
   const expected = typeof input === "string" ? 1 : input.length;

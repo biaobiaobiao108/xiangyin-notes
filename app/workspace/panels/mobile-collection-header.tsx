@@ -1,6 +1,6 @@
 import { ChevronLeft } from "lucide-react";
 import { EmptyTrashButton } from "./empty-trash-button";
-import { searchResultLabel, semanticSearchNotice } from "../helpers";
+import { searchResultLabel, type SemanticSearchNotice } from "../helpers";
 
 type MobileCollectionHeaderProps = {
   heading: string;
@@ -9,11 +9,9 @@ type MobileCollectionHeaderProps = {
   showCount?: boolean;
   query: string;
   semanticSearch?: boolean;
-  semanticPending?: number;
-  semanticFailed?: number;
-  semanticIncomplete?: boolean;
-  semanticTruncated?: boolean;
+  semanticNotice?: SemanticSearchNotice | null;
   onBack: () => void;
+  onRetrySearch?: () => void;
   onEmptyTrash?: () => void;
   trashBusy?: boolean;
   active?: boolean;
@@ -26,20 +24,12 @@ export function MobileCollectionHeader({
   showCount = true,
   query,
   semanticSearch = false,
-  semanticPending = 0,
-  semanticFailed = 0,
-  semanticIncomplete = false,
-  semanticTruncated = false,
+  semanticNotice = null,
   onBack,
+  onRetrySearch,
   onEmptyTrash,
   trashBusy = false,
 }: MobileCollectionHeaderProps) {
-  const semanticNotice = semanticSearchNotice(
-    semanticPending,
-    semanticFailed,
-    semanticIncomplete,
-    semanticTruncated,
-  );
   return (
     <header className="list-header mobile-collection-header">
       <button
@@ -54,23 +44,33 @@ export function MobileCollectionHeader({
       <div className="list-header-main">
         <h2 tabIndex={-1}>{heading}</h2>
         {showCount && (
-          <p>
+          <p
+            className={semanticNotice ? "semantic-search-status" : undefined}
+            role={semanticNotice ? "status" : undefined}
+          >
             {query
               ? semanticSearch
-                ? `语义搜索 · ${total} 篇${semanticNotice ? ` · ${semanticNotice}` : ""}`
+                ? `语义搜索 · ${total} 篇${semanticNotice ? ` · ${semanticNotice.text}` : ""}`
                 : searchResultLabel(query, total)
               : `${total} 篇笔记`}
             {shown < total && <> · 已显示 {shown} 篇</>}
           </p>
         )}
       </div>
-      {onEmptyTrash && (
+      {(onEmptyTrash || (showCount && onRetrySearch)) && (
         <div className="list-header-controls">
-          <EmptyTrashButton
-            onClick={onEmptyTrash}
-            disabled={trashBusy || total === 0}
-            iconSize={20}
-          />
+          {showCount && onRetrySearch && (
+            <button className="secondary-button" type="button" onClick={onRetrySearch}>
+              重试搜索
+            </button>
+          )}
+          {onEmptyTrash && (
+            <EmptyTrashButton
+              onClick={onEmptyTrash}
+              disabled={trashBusy || total === 0}
+              iconSize={20}
+            />
+          )}
         </div>
       )}
     </header>

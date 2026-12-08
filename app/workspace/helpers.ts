@@ -19,7 +19,13 @@ import {
   Trash2,
 } from "lucide-react";
 import { ApiError } from "../api";
-import type { Note, NoteSummary, NoteView, Notebook } from "../../shared/types";
+import type {
+  Note,
+  NoteSummary,
+  NoteView,
+  Notebook,
+  SemanticSearchResponse,
+} from "../../shared/types";
 import { extractTags } from "../../shared/tags";
 
 export { toNoteDraft, toNoteSummary, type NoteDraft } from "../services/note-save-model";
@@ -89,18 +95,42 @@ export function searchResultLabel(query: string, total: number) {
   return `包含“${query}”的笔记 · 共 ${total} 篇`;
 }
 
+const semanticFailureLabels = {
+  embedding_timeout: "语义服务超时",
+  embedding_error: "语义服务不可用",
+  rerank_timeout: "重排服务超时",
+  rerank_http_error: "重排服务不可用",
+  rerank_invalid: "重排服务响应无效",
+  lexical_error: "全文检索失败",
+} satisfies Record<NonNullable<SemanticSearchResponse["degradedReason"]>, string>;
+
+export type SemanticSearchNotice = {
+  text: string;
+  failed: boolean;
+  canRetry: boolean;
+};
+
 export function semanticSearchNotice(
-  pending: number,
-  failed: number,
-  incomplete: boolean,
-  truncated: boolean,
-) {
+  page: SemanticSearchResponse | null,
+): SemanticSearchNotice | null {
+  if (!page) return null;
+  const { pending, failed, incomplete, truncated, degraded, degradedReason, lexicalStatus } = page;
   const parts: string[] = [];
   if (failed > 0) parts.push(`${failed} 篇索引失败`);
   if (pending > 0) parts.push(`${pending} 篇待索引`);
   if (truncated) parts.push("索引数据量过大");
+  if (degradedReason) parts.push(semanticFailureLabels[degradedReason]);
+  else if (degraded) parts.push("语义搜索暂不可用");
+  if (lexicalStatus === "error" && degradedReason !== "lexical_error")
+    parts.push(semanticFailureLabels.lexical_error);
   if (!parts.length && incomplete) parts.push("索引状态更新中");
-  return parts.length ? `${parts.join("，")}，结果不完整` : "";
+  return parts.length
+    ? {
+        text: `${parts.join("，")}，结果不完整`,
+        failed: failed > 0,
+        canRetry: Boolean(degraded) || lexicalStatus === "error",
+      }
+    : null;
 }
 
 export function sortNotes(notes: NoteSummary[]) {

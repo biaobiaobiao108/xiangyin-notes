@@ -22,7 +22,7 @@ import {
   groupNotes,
   type NoteGroup,
   searchResultLabel,
-  semanticSearchNotice,
+  type SemanticSearchNotice,
   sortNotes,
   viewLabel,
 } from "../helpers";
@@ -55,10 +55,7 @@ type NoteListPanelProps = {
   view: NoteView;
   query: string;
   semanticSearch?: boolean;
-  semanticPending?: number;
-  semanticFailed?: number;
-  semanticIncomplete?: boolean;
-  semanticTruncated?: boolean;
+  semanticNotice?: SemanticSearchNotice | null;
   currentNotebookName?: string;
   onNewNote?: () => void;
   creatingNote?: boolean;
@@ -102,10 +99,7 @@ export const NoteListPanel = memo(function NoteListPanel({
   view,
   query,
   semanticSearch = false,
-  semanticPending = 0,
-  semanticFailed = 0,
-  semanticIncomplete = false,
-  semanticTruncated = false,
+  semanticNotice = null,
   currentNotebookName,
   onNewNote,
   creatingNote = false,
@@ -349,12 +343,6 @@ export const NoteListPanel = memo(function NoteListPanel({
   const hasLoadMoreRow = hasMore && Boolean(onLoadMore);
   const semanticResults = semanticSearch && Boolean(query);
   const listSize = semanticResults ? sortedNotes.length : Math.max(total, sortedNotes.length);
-  const semanticNotice = semanticSearchNotice(
-    semanticPending,
-    semanticFailed,
-    semanticIncomplete,
-    semanticTruncated,
-  );
   const listStyle: CSSProperties | undefined = virtualList.isVirtualized
     ? { position: "relative", height: `${virtualList.totalHeight + (hasLoadMoreRow ? 76 : 0)}px` }
     : undefined;
@@ -459,10 +447,8 @@ export const NoteListPanel = memo(function NoteListPanel({
               showCount={listStatus === "ready"}
               query={query}
               semanticSearch={semanticSearch}
-              semanticPending={semanticPending}
-              semanticFailed={semanticFailed}
-              semanticIncomplete={semanticIncomplete}
-              semanticTruncated={semanticTruncated}
+              semanticNotice={semanticNotice}
+              onRetrySearch={semanticResults && semanticNotice?.canRetry ? onRetryList : undefined}
               onBack={onOpenSidebar}
               onEmptyTrash={onEmptyTrash}
               trashBusy={trashBusy}
@@ -480,10 +466,10 @@ export const NoteListPanel = memo(function NoteListPanel({
               <div className="list-header-main">
                 <h2 tabIndex={-1}>{heading}</h2>
                 {listStatus === "ready" && (
-                  <p>
+                  <p role={semanticResults && semanticNotice ? "status" : undefined}>
                     {query
                       ? semanticSearch
-                        ? `语义搜索 · ${total} 篇${total > notes.length ? ` · 已显示 ${notes.length} 篇` : ""}${semanticNotice ? ` · ${semanticNotice}` : ""}`
+                        ? `语义搜索 · ${total} 篇${total > notes.length ? ` · 已显示 ${notes.length} 篇` : ""}${semanticNotice ? ` · ${semanticNotice.text}` : ""}`
                         : searchResultLabel(query, total)
                       : `${truncated ? total : notes.length} 篇笔记`}
                     {truncated && <> · 已显示最近 {notes.length} 篇</>}
@@ -491,6 +477,11 @@ export const NoteListPanel = memo(function NoteListPanel({
                 )}
               </div>
               <div className="list-header-controls">
+                {semanticResults && listStatus === "ready" && semanticNotice?.canRetry && (
+                  <button className="secondary-button" type="button" onClick={onRetryList}>
+                    重试搜索
+                  </button>
+                )}
                 {onEmptyTrash && (
                   <EmptyTrashButton onClick={onEmptyTrash} disabled={trashBusy || total === 0} />
                 )}

@@ -207,6 +207,13 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .app-shell[data-mobile-page] .mobile-collection-header:has(.semantic-search-status) {
+    height: auto;
+    padding-bottom: 4px;
+  }
+  .app-shell[data-mobile-page] .mobile-collection-header .semantic-search-status {
+    white-space: normal;
+  }
   .app-shell[data-mobile-page] .list-header-controls {
     grid-column: 3;
     grid-row: 1;

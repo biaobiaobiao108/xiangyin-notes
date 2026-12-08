@@ -17,7 +17,7 @@ import { playEntranceAnimation } from "../animation";
 import { FloatingScrollbar } from "../floating-scrollbar";
 import { resolveNoteClickAction, type NoteSelectionClick } from "./note-list-selection";
 import { EmptyTrashButton } from "./panels/empty-trash-button";
-import { getNoteTags, relativeDate, semanticSearchNotice, sortNotes } from "./helpers";
+import { getNoteTags, relativeDate, type SemanticSearchNotice, sortNotes } from "./helpers";
 import { NOTE_DRAG_MIME_TYPE, setNoteDragImage } from "../ui/note-drag-drop";
 import { NoteTags } from "./note-tags";
 import { useVirtualCardMasonry } from "./use-virtual-card-masonry";
@@ -41,10 +41,7 @@ export type NoteCardGridPanelProps = {
   view: NoteView;
   query: string;
   semanticSearch?: boolean;
-  semanticPending?: number;
-  semanticFailed?: number;
-  semanticIncomplete?: boolean;
-  semanticTruncated?: boolean;
+  semanticNotice?: SemanticSearchNotice | null;
   onClearQuery: () => void;
   notebooks: Notebook[];
   onToggleFavoriteNote: (note: NoteSummary) => void;
@@ -75,10 +72,7 @@ export const NoteCardGridPanel = memo(function NoteCardGridPanel({
   view,
   query,
   semanticSearch = false,
-  semanticPending = 0,
-  semanticFailed = 0,
-  semanticIncomplete = false,
-  semanticTruncated = false,
+  semanticNotice = null,
   onClearQuery,
   notebooks,
   onToggleFavoriteNote,
@@ -95,12 +89,6 @@ export const NoteCardGridPanel = memo(function NoteCardGridPanel({
   inert = false,
 }: NoteCardGridPanelProps) {
   const panelRef = useRef<HTMLElement>(null);
-  const semanticNotice = semanticSearchNotice(
-    semanticPending,
-    semanticFailed,
-    semanticIncomplete,
-    semanticTruncated,
-  );
   const gridScrollRef = useRef<HTMLDivElement>(null);
   const loadMoreSentinelRef = useRef<HTMLDivElement>(null);
   const sortedNotes = useMemo(() => sortNotes(notes), [notes]);
@@ -264,6 +252,18 @@ export const NoteCardGridPanel = memo(function NoteCardGridPanel({
       aria-hidden={inert || undefined}
       inert={inert}
     >
+      {listStatus === "ready" && semanticSearch && query && semanticNotice && (
+        <header className="list-header">
+          <p role={semanticNotice.failed ? "alert" : "status"}>{semanticNotice.text}</p>
+          {semanticNotice.canRetry && (
+            <div className="list-header-controls">
+              <button className="secondary-button" type="button" onClick={onRetryList}>
+                重试搜索
+              </button>
+            </div>
+          )}
+        </header>
+      )}
       <div
         className={`card-grid-scroll-shell scroll-edge${cardGridScrollEdges.before ? " has-scroll-before" : ""}${cardGridScrollEdges.after ? " has-scroll-after" : ""}`}
       >
@@ -283,9 +283,6 @@ export const NoteCardGridPanel = memo(function NoteCardGridPanel({
             onClick={onEmptyTrash}
             disabled={trashBusy || total === 0}
           />
-        )}
-        {semanticSearch && query && semanticNotice && (
-          <p role={semanticFailed > 0 ? "alert" : "status"}>{semanticNotice}</p>
         )}
         <div
           id="card-grid-scroll-region"

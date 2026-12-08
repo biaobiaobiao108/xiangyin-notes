@@ -18,7 +18,7 @@ import {
   removeNotesFromNoteListCaches,
 } from "../../core/query-cache";
 import { queryKeys } from "../../core/query-keys";
-import { errorMessage, type NoteUpdatedPosition } from "../helpers";
+import { errorMessage, type NoteUpdatedPosition, semanticSearchNotice } from "../helpers";
 import { buildNoteListSnapshot } from "./note-list-snapshot";
 import { semanticSearchPage, useNotesListQuery } from "./notes-query";
 
@@ -224,11 +224,11 @@ export function useWorkspaceNoteList({
     void refetch();
   }, [invalidateInactiveLists, refetch]);
 
+  const semanticPage = semanticSearchPage(data?.pages[0]);
+  const semanticNotice = useMemo(() => semanticSearchNotice(semanticPage), [semanticPage]);
+
   return {
-    semanticPending: semanticSearchPage(data?.pages[0])?.pending ?? 0,
-    semanticFailed: semanticSearchPage(data?.pages[0])?.failed ?? 0,
-    semanticIncomplete: semanticSearchPage(data?.pages[0])?.incomplete ?? false,
-    semanticTruncated: semanticSearchPage(data?.pages[0])?.truncated ?? false,
+    semanticNotice,
     loadMoreNotes,
     loadMoreError,
     isLoadingMore: isFetchingNextPage,
