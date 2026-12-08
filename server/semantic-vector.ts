@@ -34,3 +34,15 @@ export function dotInt8(query: Float32Array, candidate: Int8Array) {
   for (let index = 0; index < query.length; index++) score += query[index] * candidate[index];
   return score;
 }
+
+export function squaredNorm(vector: Float32Array) {
+  let norm = 0;
+  for (const value of vector) norm += value * value;
+  return norm;
+}
+
+export function float32InvNorm(values: Float32Array) {
+  let norm = 0;
+  for (const value of values) norm += value * value;
+  return 1 / Math.sqrt(norm);
+}

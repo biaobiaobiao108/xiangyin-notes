@@ -9,15 +9,16 @@ import { createNote } from "../server/routes/note-mutations";
 import {
   activateStructuredIndex,
   clearStructuredSemanticIndex,
-  indexOneSemanticNote,
-  isShortKeywordQuery,
+  semanticIndexProgress,
+} from "../server/semantic-index-store";
+import { indexOneSemanticNote, startSemanticIndexer } from "../server/semantic-indexer";
+import { isShortKeywordQuery } from "../server/semantic-search-structured";
+import {
   SEMANTIC_INDEX_VECTOR_SIZE_KEY,
   semanticConfig,
-  semanticIndexProgress,
-  semanticSearch,
-  startSemanticIndexer,
   structuredSemanticConfig,
-} from "../server/semantic-search";
+} from "../server/semantic-config";
+import { semanticSearch } from "../server/semantic-search";
 import { formatWikiLink } from "../shared/wiki-links";
 import {
   checkSemanticSearchRateLimit,

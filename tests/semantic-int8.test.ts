@@ -4,14 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDatabase } from "../server/db";
 import { createNote } from "../server/routes/note-mutations";
-import {
-  activateStructuredIndex,
-  indexOneSemanticNote,
-  semanticConfig,
-  semanticSearch,
-  startSemanticIndexer,
-  structuredSemanticConfig,
-} from "../server/semantic-search";
+import { activateStructuredIndex } from "../server/semantic-index-store";
+import { indexOneSemanticNote, startSemanticIndexer } from "../server/semantic-indexer";
+import { semanticConfig, structuredSemanticConfig } from "../server/semantic-config";
+import { semanticSearch } from "../server/semantic-search";
 import { clearSemanticCaches } from "../server/semantic-cache";
 import { quantizeSemanticIndex } from "../scripts/quantize-semantic";
 

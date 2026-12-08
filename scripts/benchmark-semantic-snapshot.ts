@@ -5,12 +5,8 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { z } from "zod";
 import { applyMigrations } from "../server/db";
-import {
-  semanticConfig,
-  semanticSearch,
-  structuredSemanticConfig,
-  type StructuredSearchTrace,
-} from "../server/semantic-search";
+import { semanticConfig, structuredSemanticConfig } from "../server/semantic-config";
+import { semanticSearch, type StructuredSearchTrace } from "../server/semantic-search";
 
 const targetSchema = z.object({
   title: z.string().trim().min(1),

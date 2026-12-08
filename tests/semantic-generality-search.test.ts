@@ -1,13 +1,10 @@
 import { expect, test } from "bun:test";
 import { openDatabase } from "../server/db";
 import { createNote } from "../server/routes/note-mutations";
-import {
-  activateStructuredIndex,
-  indexOneSemanticNote,
-  semanticConfig,
-  semanticSearch,
-  structuredSemanticConfig,
-} from "../server/semantic-search";
+import { activateStructuredIndex } from "../server/semantic-index-store";
+import { indexOneSemanticNote } from "../server/semantic-indexer";
+import { semanticConfig, structuredSemanticConfig } from "../server/semantic-config";
+import { semanticSearch } from "../server/semantic-search";
 
 test("an isolated topic match supplies a section without lowering answer or ambiguity thresholds", async () => {
   let topicPassages: string[] = [];

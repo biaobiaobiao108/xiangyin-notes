@@ -10,7 +10,8 @@ import {
   MCP_RATE_LIMIT_MAX_REQUESTS,
 } from "../server/mcp-transport";
 import { createNote } from "../server/routes/notes";
-import { indexOneSemanticNote, semanticConfig } from "../server/semantic-search";
+import { indexOneSemanticNote } from "../server/semantic-indexer";
+import { semanticConfig } from "../server/semantic-config";
 import { NOTE_BODY_MAX_BYTES } from "../server/core";
 import { REALTIME_CLIENT_ID_HEADER, RealtimeHub } from "../server/realtime";
 

@@ -1,3 +1,6 @@
+import type { SqliteDatabase } from "./core";
+import { normalizeNoteId } from "../shared/note-id";
+
 import { projectMarkdownText } from "./search-text";
 import type { WikiLinkMatch } from "../shared/wiki-links";
 
@@ -264,4 +267,21 @@ export function* structuredSemanticChunks(
     merged.push({ ...chunk });
   }
   for (const chunk of merged) yield chunk;
+}
+
+export function wikiLinkTextForUser(database: SqliteDatabase, userId: string): WikiLinkText {
+  const lookup = database.query<{ title: string }, [string, string]>(
+    "SELECT title FROM notes WHERE id = ? AND user_id = ? AND deleted_at IS NULL",
+  );
+  const cache = new Map<string, string | null>();
+  return (link) => {
+    if (link.alias) return link.alias;
+    const target = normalizeNoteId(link.target);
+    let title = cache.get(target);
+    if (!cache.has(target)) {
+      title = lookup.get(target, userId)?.title.trim() || null;
+      cache.set(target, title);
+    }
+    return title || link.label || " ";
+  };
 }

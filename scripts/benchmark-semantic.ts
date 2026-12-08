@@ -3,14 +3,10 @@ import { z } from "zod";
 import { openDatabase } from "../server/db";
 import { createNote } from "../server/routes/note-mutations";
 import { projectSemanticSource } from "../server/semantic-chunks";
-import {
-  activateStructuredIndex,
-  indexOneSemanticNote,
-  semanticConfig,
-  semanticSearch,
-  semanticIndexProgress,
-  structuredSemanticConfig,
-} from "../server/semantic-search";
+import { activateStructuredIndex, semanticIndexProgress } from "../server/semantic-index-store";
+import { indexOneSemanticNote } from "../server/semantic-indexer";
+import { semanticConfig, structuredSemanticConfig } from "../server/semantic-config";
+import { semanticSearch } from "../server/semantic-search";
 import { normalizeSemanticText } from "../shared/semantic-text";
 import { wikiLinkDisplayText } from "../shared/wiki-links";
 

@@ -7,7 +7,7 @@ import {
   type ServerOptions,
 } from "./core";
 import { checkpointDatabase, openDatabase } from "./db";
-import { startSemanticIndexer } from "./semantic-search";
+import { startSemanticIndexer } from "./semantic-indexer";
 import {
   assetRootFromEnv,
   cleanupOrphanAssets,

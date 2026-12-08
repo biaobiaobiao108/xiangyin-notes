@@ -1,10 +1,10 @@
 import { databasePathFromEnv, openDatabase } from "./db";
+import { clearStructuredSemanticIndex } from "./semantic-index-store";
 import {
-  clearStructuredSemanticIndex,
   SEMANTIC_INDEX_CONFIG_KEY,
   SEMANTIC_INDEX_VECTOR_SIZE_CANDIDATE_KEY,
   SEMANTIC_INDEX_VECTOR_SIZE_KEY,
-} from "./semantic-search";
+} from "./semantic-config";
 
 export async function rebuildSemanticIndex(path = databasePathFromEnv(), structured = false) {
   const database = await openDatabase(path);

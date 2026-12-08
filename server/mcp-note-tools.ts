@@ -1,7 +1,8 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { listNotes } from "./note-query";
-import { SEMANTIC_SEARCH_LIMIT, semanticSearch } from "./semantic-search";
+import { SEMANTIC_SEARCH_LIMIT } from "./semantic-config";
+import { semanticSearch } from "./semantic-search";
 import { checkSemanticSearchRateLimit } from "./semantic-rate-limit";
 import {
   all,
