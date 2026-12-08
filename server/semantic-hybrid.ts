@@ -41,7 +41,7 @@ export function removeQueryEcho(query: string) {
   return (text: string) => text.replace(repeat, "$1").trim();
 }
 
-export function passageTerms(text: string) {
+export function passageTerms(text: string, query = false) {
   const normalized = text.normalize("NFKC").toLowerCase();
   const words = new Set<string>();
   for (const word of normalized.matchAll(/[a-z0-9]+(?:[./:+_-][a-z0-9]+)+|--[a-z][\w-]*/g))
@@ -60,6 +60,10 @@ export function passageTerms(text: string) {
       const word = characters[i - 1] + characters[i];
       if (!FILLER.has(word)) words.add(word);
     }
+  }
+  if (query && words.size > 1) {
+    words.delete("and");
+    words.delete("or");
   }
   // One ASCII token per term keeps FTS syntax and punctuation out of MATCH expressions.
   return [...words].map((word) => "t" + Buffer.from(word).toString("hex"));

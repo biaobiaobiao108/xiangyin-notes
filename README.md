@@ -172,6 +172,8 @@ Docker 部署时使用同一数据卷和当前镜像执行 `dist/server/quantize
 
 主题搜索在同一次重排中优先比较更多笔记。低于引文门槛时，完整查询至少比较 4 篇笔记，首位至少领先第二篇 0.05 分且达到其两倍，才可返回一个已有标题的章节。`XIANGYING_RERANK_TOPIC_MIN_SCORE` 默认 0.1，仅控制这类章节定位。问句继续使用原有的答案规则。
 
+多词查询里的 `and`、`or` 不参与段落全文召回。使用 Jina 协议时，拉丁字母主题查询可用同篇向量分接近的中文正文替换无关键词命中的双语片段。送排内容包含替换后的正文时使用跨语言指令，显式设置的 `XIANGYING_RERANK_INSTRUCTION` 优先。
+
 评测命令 `bun run bench:semantic tests/fixtures/semantic-benchmark.json holdout` 在内存数据库上比较两代索引，统计 Recall@10、首条结果、引文与锚点准确率、无答案查询的错误摘录率、p95 以及索引时间和向量字节数。样本按原文隔离为 `tune` 和 `holdout`，可传 `both` 依次评测。命令将标注指定的 Markdown 和查询发送到当前环境配置的服务，只有配置目标重排端点才能评估完整链路。
 
 `bun run bench:semantic:snapshot <SQLite 快照> <标注 JSON> <基线 Git 提交> [tune|holdout|both]` 在同一份已完成索引的快照上运行基线和当前代码。标注文件包含 `tune` 和 `holdout`，每条样本的格式为 `{"query":"查询词","targets":[{"title":"笔记标题","quote":"可选的预期原文"}]}`，无答案样本的 `targets` 为空数组。工具检查两版向量一致，在单次评测中复用相同端点和请求体的成功响应，并统计各级召回、引文、错误结果、扣除模型等待的本地 p95 及模型请求量。评测将查询和入选片段发送至已配置的嵌入与重排服务。

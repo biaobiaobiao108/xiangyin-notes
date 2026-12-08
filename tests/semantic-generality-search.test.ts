@@ -85,6 +85,100 @@ test("an isolated topic match supplies a section without lowering answer or ambi
   }
 });
 
+test("cross-language topics compare the main text within the existing model budget", async () => {
+  const requests: Array<{ documents: string[]; instruction?: string }> = [];
+  let embeddingCalls = 0;
+  const provider = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      if (new URL(request.url).pathname !== "/rerank") {
+        embeddingCalls++;
+        return Response.json({ data: [{ index: 0, embedding: [1, 0] }] });
+      }
+      const body = (await request.json()) as {
+        query: string;
+        documents: string[];
+        instruction?: string;
+      };
+      requests.push(body);
+      return Response.json({
+        results: body.documents.map((text, index) => ({
+          index,
+          relevance_score:
+            body.query === "Panels and spacing" && text.includes("Use panels")
+              ? 0.9
+              : body.query === "Async design and backpressure" &&
+                  text === "积压超过上限时暂停读取队列。" &&
+                  body.instruction?.includes("different language")
+                ? 0.22
+                : 0.01,
+        })),
+      });
+    },
+  });
+  const database = await openDatabase(":memory:");
+  try {
+    database.exec(`INSERT INTO users (id, username, password_hash, password_salt, created_at) VALUES ('u', 'u', 'h', 's', 1);
+      INSERT INTO notebooks (id, user_id, name, created_at, updated_at) VALUES ('b', 'u', 'B', 1, 1);`);
+    const target = createNote(
+      database,
+      "u",
+      "b",
+      "流式处理手册",
+      "## 界面附注\n\nUse panels and spacing to separate controls.\n用留白分隔控件。\n\n## 队列限流\n\n积压超过上限时暂停读取队列。",
+    );
+    for (let index = 0; index < 24; index++)
+      createNote(database, "u", "b", `归档 ${index}`, `## 历史备忘\n\n归档记录 ${index}。`);
+    const env = {
+      XIANGYING_EMBEDDING_URL: String(provider.url),
+      XIANGYING_EMBEDDING_MODEL: "fixture",
+      XIANGYING_SEMANTIC_MODE: "hybrid",
+      XIANGYING_RERANK_URL: new URL("/rerank", provider.url).href,
+      XIANGYING_RERANK_PROTOCOL: "jina",
+    };
+    const config = structuredSemanticConfig(semanticConfig(env)!);
+    while (
+      await indexOneSemanticNote(database, config, new Set(), async (parts) =>
+        (Array.isArray(parts) ? parts : [parts]).map((part) => {
+          const similarity = part.includes("归档") ? 0.97 : part.includes("积压") ? 0.99 : 1;
+          return Float32Array.of(similarity, Math.sqrt(1 - similarity ** 2));
+        }),
+      )
+    ) {}
+    expect(activateStructuredIndex(database, config)).toBe(true);
+
+    const topic = await semanticSearch(database, env, "u", {
+      query: "Async design and backpressure",
+    });
+    expect(topic.notes?.map(({ id }) => id)).toEqual([target]);
+    expect(topic.notes?.[0]).toMatchObject({
+      semanticEvidenceType: "heading",
+      semanticEvidence: { heading: ["队列限流"] },
+    });
+    expect(topic.notes?.[0]?.semanticEvidence?.anchor).toBeUndefined();
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.documents).toHaveLength(24);
+    expect(requests[0]?.documents.some((text) => text.includes("Use panels"))).toBe(false);
+    expect(embeddingCalls).toBe(1);
+
+    const lexical = await semanticSearch(database, env, "u", { query: "Panels and spacing" });
+    expect(lexical.notes?.[0]?.id).toBe(target);
+    expect(requests[1]?.instruction).toBeUndefined();
+    expect(requests[1]?.documents.some((text) => text.includes("Use panels"))).toBe(true);
+    expect(
+      (await semanticSearch(database, env, "u", { query: "How does backpressure work?" })).notes,
+    ).toEqual([]);
+    expect(requests[2]?.instruction).toBeUndefined();
+    expect(
+      (await semanticSearch(database, env, "u", { query: "Fisheries in Iceland" })).notes,
+    ).toEqual([]);
+  } finally {
+    database.close();
+    await provider.stop(true);
+  }
+});
+
 test("weak vector candidates can win across languages and repeated queries share the rerank", async () => {
   let embeddingCalls = 0;
   let rerankCalls = 0;

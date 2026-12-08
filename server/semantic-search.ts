@@ -1843,7 +1843,7 @@ function structuredLexicalCandidates(
   query: string,
 ) {
   const { scopeParams, visible } = structuredSearchScope(userId, input);
-  const terms = passageTerms(query).slice(0, 32);
+  const terms = passageTerms(query, true).slice(0, 32);
   if (!terms.length) return [];
   return database
     .query<{ id: string; ordinal: number }, string[]>(
@@ -1881,6 +1881,8 @@ function hanLetterShare(text: string) {
   const total = text.match(/\p{L}/gu)?.length ?? 0;
   return total ? (text.match(/\p{Script=Han}/gu)?.length ?? 0) / total : 0;
 }
+const CROSS_LANGUAGE_TOPIC_INSTRUCTION =
+  "Retrieve passages relevant to the topic even when they are written in a different language. Match the concepts in the query against the meaning of the passage.";
 const FIELD_KEYWORD = /字段|参数|属性|变量|配置项|\b(?:field|param|property)\b/iu;
 const FIELD_IDENTIFIER =
   /\b[a-z][A-Za-z0-9]*[A-Z][A-Za-z0-9]*\b|\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b|\b[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+\b|\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b|--[a-z][\w-]*/u;
@@ -2078,6 +2080,15 @@ async function structuredSearchResults(
   const lexicalNotes = new Set(lexical.map(({ id }) => id));
   const sentOrdinals = new Set(candidates.map(({ id, ordinal }) => `${id}:${ordinal}`));
   const prefersHan = topicQuery && hanLetterShare(query) >= 0.75;
+  const latinTopic =
+    topicQuery &&
+    env.XIANGYING_RERANK_PROTOCOL?.trim() === "jina" &&
+    Boolean(env.XIANGYING_RERANK_URL?.trim()) &&
+    /\p{Script=Latin}/u.test(query) &&
+    /^[\p{Script=Latin}\p{M}\p{N}\p{P}\p{S}\s]+$/u.test(query);
+  const lexicalOrdinals = latinTopic
+    ? new Set(lexical.map(({ id, ordinal }) => `${id}:${ordinal}`))
+    : undefined;
   const readPassage = database.query<
     {
       version: number;
@@ -2100,6 +2111,7 @@ async function structuredSearchResults(
   const passages = candidates.flatMap((candidate) => {
     let ordinal = candidate.ordinal;
     let row = readPassage.get(config.hash, candidate.id, ordinal, ...scopeParams);
+    let crossLanguageBody: string | undefined;
     const note = scores.get(candidate.id);
     const next = note?.shortlist[1];
     if (
@@ -2124,22 +2136,68 @@ async function structuredSearchResults(
         ordinal = next.ordinal;
       }
     }
+    if (
+      lexicalOrdinals &&
+      row &&
+      note?.ordinal === ordinal &&
+      !lexicalOrdinals.has(`${candidate.id}:${ordinal}`)
+    ) {
+      const originalBody = structuredPassageBody(row.text, row.start_offset, row.end_offset);
+      const hanShare = hanLetterShare(originalBody);
+      if (hanShare > 0 && hanShare < 0.7) {
+        // A short bilingual aside can score close to the main text via its shared script.
+        for (const other of note.shortlist.slice(1, 4)) {
+          if (note.score - other.score > 0.015) break;
+          if (sentOrdinals.has(`${candidate.id}:${other.ordinal}`)) continue;
+          const alternate = readPassage.get(
+            config.hash,
+            candidate.id,
+            other.ordinal,
+            ...scopeParams,
+          );
+          if (!alternate) continue;
+          const body = structuredPassageBody(
+            alternate.text,
+            alternate.start_offset,
+            alternate.end_offset,
+          );
+          if (
+            body.length > row.text.length - config.documentPrefix.length ||
+            hanLetterShare(body) < 0.7
+          )
+            continue;
+          row = alternate;
+          ordinal = other.ordinal;
+          crossLanguageBody = body;
+          break;
+        }
+      }
+    }
     return row
       ? [
           {
             ...candidate,
             ordinal,
             ...row,
-            rerankText: withoutEcho(row.text.slice(config.documentPrefix.length)),
+            crossLanguage: crossLanguageBody !== undefined,
+            rerankText: withoutEcho(
+              crossLanguageBody ?? row.text.slice(config.documentPrefix.length),
+            ),
           },
         ]
       : [];
   });
   const budget = rerankBudget(env, query, passages, dense, lexical);
   const modelCandidates = passages.filter(({ rerankText }) => rerankText).slice(0, budget);
+  const rankEnv =
+    latinTopic &&
+    !env.XIANGYING_RERANK_INSTRUCTION?.trim() &&
+    modelCandidates.some(({ crossLanguage }) => crossLanguage)
+      ? { ...env, XIANGYING_RERANK_INSTRUCTION: CROSS_LANGUAGE_TOPIC_INSTRUCTION }
+      : env;
   const rerank = await cachedRerankPassages(
     database,
-    env,
+    rankEnv,
     userId,
     query,
     modelCandidates.map(({ rerankText }) => rerankText),
