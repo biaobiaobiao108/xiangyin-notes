@@ -7,7 +7,7 @@ import {
   type NodeViewProps,
 } from "@tiptap/react";
 import { Check, CircleAlert, Copy } from "lucide-react";
-import { isMermaidLanguage, mermaidTokenSource } from "../mermaid/protocol";
+import { isMermaidLanguage } from "../mermaid/protocol";
 import { copyPlainText } from "../ui/clipboard";
 import { MermaidCodeBlock } from "./mermaid-code-block";
 
@@ -92,7 +92,6 @@ export const CodeBlockWithCopy = CodeBlock.extend({
         {
           ...token,
           raw: token.raw.replace(/^ {1,3}(?=`{3}|~{3})/u, ""),
-          text: mermaidTokenSource(token.text ?? "", token.raw),
         },
         helpers,
       );

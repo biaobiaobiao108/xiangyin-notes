@@ -7,7 +7,7 @@ import { useDiagramActivation } from "../mermaid/use-diagram-activation";
 import { useMermaidImageActions } from "../mermaid/image-actions";
 import { FloatingScrollbar } from "../floating-scrollbar";
 import { normalizeMemoComposerContent, preserveMemoBlankParagraphs } from "./memo-markdown-spacing";
-import { isMermaidLanguage, mermaidTokenSource } from "../mermaid/protocol";
+import { isMermaidLanguage } from "../mermaid/protocol";
 import { copyPlainText } from "../ui/clipboard";
 import { readColumnWidthsFromDelimiter } from "../editor/table-extensions";
 import type { RendererObject, Token, Tokens } from "marked";
@@ -154,10 +154,10 @@ const renderer: RendererObject = {
       .join("");
     return `<div class="table-scroll-shell"><table${width}>${columns}<tbody>${body}</tbody></table></div>\n`;
   },
-  code({ text, lang, raw }) {
+  code({ text, lang }) {
     const language = lang?.trim().split(/\s+/u)[0] ?? "";
     if (isMermaidLanguage(language)) {
-      return `<div class="memo-mermaid"><div data-mermaid-preview></div><details><summary class="mermaid-action">查看源码</summary><pre>${COPY_BUTTON}<code>${escapeHtml(mermaidTokenSource(text, raw))}\n</code></pre></details></div>\n`;
+      return `<div class="memo-mermaid"><div data-mermaid-preview></div><details><summary class="mermaid-action">查看源码</summary><pre>${COPY_BUTTON}<code>${escapeHtml(text)}\n</code></pre></details></div>\n`;
     }
     return `<pre>${
       language
