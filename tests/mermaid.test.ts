@@ -78,6 +78,11 @@ describe("Mermaid Markdown", () => {
     );
   });
 
+  test("keeps Mermaid indentation relative to an indented tilde fence in memo previews", () => {
+    const html = renderMemoMarkdown("  ~~~MERMAID\n  flowchart TD\n    A --> B\n  ~~~");
+    expect(html).toContain("<code>flowchart TD\n  A --&gt; B\n</code>");
+  });
+
   test("the app renderer draws Chinese labels and omits links", async () => {
     const source = `${MERMAID_EXAMPLE}\nclick A "https://example.com"`;
     const layout = { width: 320, fontFamily: "sans-serif", fontFamilyMono: "monospace" };
