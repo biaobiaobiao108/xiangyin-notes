@@ -37,6 +37,7 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
     order: number[] = [],
     neighbors: Set<number>[] = [];
   let edges: [number, number][] = [];
+  let dashed: [number, number][] = [];
   const screen: Point[] = [];
   const grid = new Map<number, number[]>();
   const measured = new Map<string, number>();
@@ -143,34 +144,52 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
       if (active && focus < 0) continue;
       ctx.strokeStyle = active ? colors.accent : colors.muted;
       ctx.lineWidth = active ? 1.6 : 1;
-      ctx.globalAlpha = active ? 0.92 : focus >= 0 ? 0.11 : edges.length > 300 ? 0.24 : 0.42;
-      ctx.beginPath();
-      for (const [a, b] of edges) {
-        if ((a === focus || b === focus) !== active) continue;
-        const p = screen[a],
-          q = screen[b];
-        if (
-          Math.max(p.x, q.x) < 0 ||
-          Math.min(p.x, q.x) > width ||
-          Math.max(p.y, q.y) < 0 ||
-          Math.min(p.y, q.y) > height
-        )
-          continue;
-        ctx.moveTo(p.x, p.y);
-        ctx.lineTo(q.x, q.y);
-        if (active) {
-          const length = distance(p, q);
-          if (length < radius(a) + radius(b) + 10) continue;
-          const dx = (q.x - p.x) / length,
-            dy = (q.y - p.y) / length;
-          const x = q.x - (radius(b) + 3) * dx,
-            y = q.y - (radius(b) + 3) * dy;
-          ctx.moveTo(x - dx * 6 - dy * 3, y - dy * 6 + dx * 3);
-          ctx.lineTo(x, y);
-          ctx.lineTo(x - dx * 6 + dy * 3, y - dy * 6 - dx * 3);
+      const density = edges.length + dashed.length > 300 ? 0.6 : 1;
+      const arrows = new Path2D();
+      for (const group of [edges, dashed]) {
+        if (!group.length) continue;
+        const mention = group === dashed;
+        ctx.globalAlpha = active ? 0.92 : focus >= 0 ? 0.11 : density * (mention ? 0.72 : 0.42);
+        ctx.setLineDash(mention ? [5, 4] : []);
+        ctx.beginPath();
+        for (const [a, b] of group) {
+          if ((a === focus || b === focus) !== active) continue;
+          const p = screen[a],
+            q = screen[b];
+          if (
+            Math.max(p.x, q.x) < 0 ||
+            Math.min(p.x, q.x) > width ||
+            Math.max(p.y, q.y) < 0 ||
+            Math.min(p.y, q.y) > height
+          )
+            continue;
+          ctx.moveTo(p.x, p.y);
+          let from = p;
+          if (mention) {
+            // 实线与提及可能同时存在，弧线让两个方向的提及也能分开。
+            const bend = Math.min(0.18, 36 / Math.max(1, distance(p, q)));
+            from = {
+              x: (p.x + q.x) / 2 - (q.y - p.y) * bend,
+              y: (p.y + q.y) / 2 + (q.x - p.x) * bend,
+            };
+            ctx.quadraticCurveTo(from.x, from.y, q.x, q.y);
+          } else ctx.lineTo(q.x, q.y);
+          if (active) {
+            if (distance(p, q) < radius(a) + radius(b) + 10) continue;
+            const length = distance(from, q);
+            const dx = (q.x - from.x) / length,
+              dy = (q.y - from.y) / length;
+            const x = q.x - (radius(b) + 3) * dx,
+              y = q.y - (radius(b) + 3) * dy;
+            arrows.moveTo(x - dx * 6 - dy * 3, y - dy * 6 + dx * 3);
+            arrows.lineTo(x, y);
+            arrows.lineTo(x - dx * 6 + dy * 3, y - dy * 6 - dx * 3);
+          }
         }
+        ctx.stroke();
       }
-      ctx.stroke();
+      ctx.setLineDash([]);
+      if (active) ctx.stroke(arrows);
     }
     const occupied: { x: number; y: number; w: number; h: number }[] = [
       { x: width / 2, y: height - 38, w: 96, h: 26 },
@@ -257,18 +276,20 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
     });
     const indices = new Map(ids.map((id, i) => [id, i]));
     neighbors = ids.map(() => new Set<number>());
-    edges = graph.edges.map((e) => {
+    edges = [];
+    dashed = [];
+    for (const e of graph.edges) {
       const a = indices.get(e.source)!,
         b = indices.get(e.target)!;
       neighbors[a].add(b);
       neighbors[b].add(a);
-      return [a, b];
-    });
+      (e.mentionSnippet === undefined ? edges : dashed).push([a, b]);
+    }
     order = ids.map((_, i) => i).sort((a, b) => neighbors[b].size - neighbors[a].size);
     send({
       type: "layout",
       ids,
-      edges,
+      edges: edges.concat(dashed),
       anchor: indices.get(anchorId) ?? 0,
       reduced: reduced.matches,
     });

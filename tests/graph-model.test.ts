@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { mergeGraph } from "../app/editor/graph-model";
+import { mergeGraph, mergeMentions } from "../app/editor/graph-model";
 import type { GraphPage } from "../shared/note-graph";
 
 function page(root: number, start: number, size: number): GraphPage {
@@ -47,4 +47,54 @@ test("dense expansions cap nodes and edges without dangling endpoints or isolate
   const overflow = mergeGraph(result, page(3, 500, 100));
   expect(overflow.nodes).toHaveLength(500);
   expect(overflow.edges.every((e) => ids.has(e.source) && ids.has(e.target))).toBe(true);
+});
+
+function mention(sourceNoteId: string, matchIndex = 0) {
+  return {
+    sourceNoteId,
+    sourceNoteTitle: "同名",
+    sourceNotebookName: "笔记",
+    snippet: "提及片段" + matchIndex,
+    matchIndex,
+    matchText: "目标",
+    sourceVersion: 1,
+    updatedAt: 1,
+  };
+}
+
+test("mentions keep separate dashed edges for linked notes and aggregate matches across pages", () => {
+  const root = page(0, 1, 1);
+  root.edges.push({ source: "1", target: "0", count: 2 });
+  const first = mergeMentions(mergeGraph(null, root), "0", {
+    unlinkedMentions: [mention("1"), mention("2")],
+    nextCursor: "more",
+  });
+  expect(first.nodes.map((n) => n.id)).toEqual(["0", "1", "2"]);
+  expect(first.mentions.get("0")).toBe("more");
+  const second = mergeMentions(first, "0", {
+    unlinkedMentions: [mention("1", 15), mention("2", 30)],
+    nextCursor: null,
+  });
+  const expanded = mergeGraph(second, page(2, 3, 1));
+  expect(expanded.edges).toContainEqual({ source: "1", target: "0", count: 2 });
+  for (const source of ["1", "2"])
+    expect(expanded.edges).toContainEqual({
+      source,
+      target: "0",
+      count: 2,
+      mentionSnippet: "提及片段0",
+    });
+  expect(expanded.edges).toHaveLength(5);
+  expect(expanded.mentions.has("0")).toBe(false);
+  expect(first.edges.at(-1)?.count).toBe(1);
+});
+
+test("a mention-only graph stays connected and respects the node limit", () => {
+  const root = mergeGraph(null, page(0, 1, 0));
+  const graph = mergeMentions(root, "0", {
+    unlinkedMentions: Array.from({ length: 501 }, (_, i) => mention(String(i + 1))),
+  });
+  expect(graph.nodes).toHaveLength(500);
+  expect(graph.edges).toHaveLength(499);
+  expect(graph.limited).toBe(true);
 });

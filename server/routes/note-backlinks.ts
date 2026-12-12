@@ -256,7 +256,15 @@ export async function handleNoteBacklinksRoute(
     (subresource === "backlinks" || subresource === "backlink-counts") &&
     method === "GET"
   ) {
-    const note = getNote(database, user.id, id);
+    const mentionsOnly = subresource === "backlinks" && url.searchParams.has("mentionsOnly");
+    const note = mentionsOnly
+      ? first<{ id: string; title: string }>(
+          database,
+          "SELECT id,title FROM notes WHERE user_id=? AND id=? AND deleted_at IS NULL",
+          user.id,
+          id,
+        )
+      : getNote(database, user.id, id);
     if (!note) return jsonError(404, "NOTE_NOT_FOUND", "笔记不存在");
     if (subresource === "backlink-counts") {
       const unlinked = countUnlinkedMentions(database, user.id, note);
@@ -269,10 +277,12 @@ export async function handleNoteBacklinksRoute(
       };
       return json(payload);
     }
-    let linkedOffset = 0;
+    let linkedOffset = mentionsOnly ? -1 : 0;
     let candidateOffset = 0;
     let mentionOffset = 0;
-    const linkedReferenceTotal = linkedReferenceCount(database, user.id, note.id);
+    const linkedReferenceTotal = mentionsOnly
+      ? 0
+      : linkedReferenceCount(database, user.id, note.id);
     const cursorValue = url.searchParams.get("cursor");
     if (cursorValue) {
       try {
@@ -287,7 +297,7 @@ export async function handleNoteBacklinksRoute(
           cursorValue.length > 2048
         )
           throw new Error("invalid cursor");
-        linkedOffset = cursor.linked;
+        if (!mentionsOnly) linkedOffset = cursor.linked;
         candidateOffset = cursor.candidate;
         mentionOffset = cursor.mention;
       } catch {
@@ -425,6 +435,7 @@ export async function handleNoteBacklinksRoute(
             }),
           ).toString("base64url")
         : null;
+    if (mentionsOnly) return json({ unlinkedMentions, nextCursor });
     const payload: NoteBacklinksResponse = {
       linkedReferences,
       unlinkedMentions,

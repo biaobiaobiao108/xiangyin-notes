@@ -5,9 +5,14 @@ import { api } from "../api";
 import { FloatingScrollbar } from "../floating-scrollbar";
 import { cleanDisplayTitle, cleanSnippetForDisplay } from "./backlink-display";
 import { attachGraph } from "./graph-canvas";
-import { mergeGraph, type GraphData } from "./graph-model";
+import { mergeGraph, mergeMentions, type GraphData } from "./graph-model";
 
-function References({ node }: { node: GraphNode }) {
+function References({ node, graph }: { node: GraphNode; graph: GraphData }) {
+  const mentions = graph.edges.filter(
+    (edge) =>
+      edge.mentionSnippet !== undefined && (edge.source === node.id || edge.target === node.id),
+  );
+  const titles = new Map(graph.nodes.map((n) => [n.id, n.title]));
   const [refs, setRefs] = useState<GraphReference[]>([]);
   const [more, setMore] = useState(false);
   const [error, setError] = useState(false);
@@ -33,6 +38,19 @@ function References({ node }: { node: GraphNode }) {
   }, [node.id, offset, retry]);
   return (
     <>
+      {mentions.map((edge) => {
+        const incoming = edge.target === node.id;
+        return (
+          <article key={edge.source + ":" + edge.target}>
+            <strong>
+              {incoming ? "被提及于" : "提及"} ·{" "}
+              {cleanDisplayTitle(titles.get(incoming ? edge.source : edge.target))}
+              {edge.count > 1 && ` · ${edge.count} 次`}
+            </strong>
+            <p>{cleanSnippetForDisplay(edge.mentionSnippet!)}</p>
+          </article>
+        );
+      })}
       {refs.map((ref, i) => {
         const incoming = ref.target === node.id;
         return (
@@ -69,7 +87,7 @@ function References({ node }: { node: GraphNode }) {
         >
           更多引用
         </button>
-      ) : !refs.length ? (
+      ) : !refs.length && !mentions.length ? (
         <p>暂无引用</p>
       ) : null}
     </>
@@ -86,9 +104,12 @@ type Props = {
 export default function NoteGraph({ noteId, selected, onSelect, onOpen, onCount }: Props) {
   const [center, setCenter] = useState(noteId);
   const [graph, setGraph] = useState<GraphData | null>(null);
-  const [query, setQuery] = useState({ id: noteId, offset: 0 });
+  const [query, setQuery] = useState<{ id: string; offset: number; cursor?: string }>({
+    id: noteId,
+    offset: 0,
+  });
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<"图谱布局失败" | "图谱加载失败" | "提及加载失败" | null>(null);
   const zoomLabel = useRef<HTMLSpanElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const engine = useRef<ReturnType<typeof attachGraph> | null>(null);
@@ -101,21 +122,38 @@ export default function NoteGraph({ noteId, selected, onSelect, onOpen, onCount 
   const node = graph?.nodes.find((n) => n.id === selected);
   useEffect(() => {
     const controller = new AbortController();
-    const previous = current();
-    api
-      .getGraph(query.id, query.offset, previous?.nodes.map((n) => n.id) ?? [], controller.signal)
-      .then((page) => {
-        if (controller.signal.aborted) return;
-        const next = mergeGraph(previous, page);
+    const { signal } = controller;
+    async function fetchGraph() {
+      let next = current();
+      let scanning = query.cursor !== undefined;
+      try {
+        if (!scanning) {
+          const page = await api.getGraph(
+            query.id,
+            query.offset,
+            next?.nodes.map((n) => n.id) ?? [],
+            signal,
+          );
+          if (signal.aborted) return;
+          next = mergeGraph(next, page);
+          setGraph(next);
+          count(next.nodes.length);
+        }
+        if (!next || next.limited || query.offset !== 0) return;
+        scanning = true;
+        const page = await api.getGraphMentions(query.id, signal, query.cursor);
+        if (signal.aborted || (!page.unlinkedMentions.length && !page.nextCursor && !query.cursor))
+          return;
+        next = mergeMentions(next, query.id, page);
         setGraph(next);
         count(next.nodes.length);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setError("图谱加载失败");
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
+      } catch {
+        if (!signal.aborted) setError(scanning ? "提及加载失败" : "图谱加载失败");
+      } finally {
+        if (!signal.aborted) setLoading(false);
+      }
+    }
+    void fetchGraph();
     return () => controller.abort();
   }, [query]);
   useLayoutEffect(() => {
@@ -144,10 +182,10 @@ export default function NoteGraph({ noteId, selected, onSelect, onOpen, onCount 
     engine.current?.select(selected);
     if (scroll.current) scroll.current.scrollTop = 0;
   }, [selected, graph]);
-  function load(id: string, offset = 0) {
-    setError("");
+  function load(id: string, offset = 0, cursor?: string) {
+    setError(null);
     setLoading(true);
-    setQuery({ id, offset });
+    setQuery({ id, offset, cursor });
   }
   function reset(id: string) {
     onSelect(null);
@@ -156,8 +194,24 @@ export default function NoteGraph({ noteId, selected, onSelect, onOpen, onCount 
     onCount(0);
     load(id);
   }
+  function retry() {
+    if (error === "图谱布局失败") reset(center);
+    else if (error === "提及加载失败") load(query.id, 0, query.cursor ?? "");
+    else load(query.id, query.offset);
+  }
   const next = graph?.offsets.get(center);
   const expansion = node && graph?.offsets.get(node.id);
+  function moreMentions(id: string) {
+    const cursor = graph?.mentions.get(id);
+    return (
+      cursor &&
+      !graph?.limited && (
+        <button className="secondary-button" disabled={loading} onClick={() => load(id, 0, cursor)}>
+          加载更多提及
+        </button>
+      )
+    );
+  }
   return (
     <section className="note-graph" aria-label="笔记关系" aria-busy={loading}>
       {graph && (
@@ -196,6 +250,9 @@ export default function NoteGraph({ noteId, selected, onSelect, onOpen, onCount 
             </button>
           </div>
           <div className="graph-actions">
+            {graph.edges.some((e) => e.mentionSnippet !== undefined) && (
+              <span className="graph-mention-key">未链接提及</span>
+            )}
             {center !== noteId && <button onClick={() => reset(noteId)}>返回当前笔记</button>}
             {graph.limited ? (
               <span role="status">已达显示上限，选中笔记可切换中心</span>
@@ -206,9 +263,12 @@ export default function NoteGraph({ noteId, selected, onSelect, onOpen, onCount 
                 </button>
               )
             )}
+            {moreMentions(center)}
           </div>
-          {graph.nodes.length === 1 && (
-            <p className="graph-empty">暂无链接，可在列表中查看未链接提及</p>
+          {graph.nodes.length === 1 && !loading && !error && (
+            <p className="graph-empty">
+              {graph.mentions.has(center) ? "暂未找到关联笔记" : "暂无链接或提及"}
+            </p>
           )}
           {node && (
             <aside className="graph-detail" aria-label="笔记详情">
@@ -251,7 +311,8 @@ export default function NoteGraph({ noteId, selected, onSelect, onOpen, onCount 
               </div>
               <div className="graph-scroll">
                 <div ref={scroll} id="graph-references" className="floating-scrollbar-target">
-                  <References key={node.id} node={node} />
+                  {node.id !== center && moreMentions(node.id)}
+                  <References key={node.id} node={node} graph={graph} />
                 </div>
                 <FloatingScrollbar
                   scrollTargetRef={scroll}
@@ -266,17 +327,7 @@ export default function NoteGraph({ noteId, selected, onSelect, onOpen, onCount 
       )}
       {(loading || error) && (
         <div className="graph-status" role="status">
-          {error ? (
-            <button
-              onClick={() =>
-                error === "图谱布局失败" ? reset(center) : load(query.id, query.offset)
-              }
-            >
-              {error}，重试
-            </button>
-          ) : (
-            "正在加载图谱…"
-          )}
+          {error ? <button onClick={retry}>{error}，重试</button> : "正在加载图谱…"}
         </div>
       )}
     </section>

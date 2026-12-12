@@ -561,3 +561,25 @@ test("graph paginates by distinct neighbors and connects new nodes to previously
   expect(visible).not.toContain(second.nodes[1].id);
   expect(second.edges).toContainEqual({ source: second.nodes[1].id, target: first.id, count: 1 });
 });
+
+test("graph mention pages match the backlink list without returning linked rows", async () => {
+  const target = await createNote("知识管理");
+  const text = Array.from({ length: BACKLINK_MENTION_LIMIT + 1 }, () => "知识管理").join("\n\n");
+  const source = await createNote(
+    "读书笔记",
+    `[[${target.id}|知识管理]]\n\n\u0060知识管理\u0060\n\n${text}`,
+  );
+  const path = "/api/notes/" + target.id + "/backlinks";
+  const list = (await request(path)).body;
+  const first = (await request(path + "?mentionsOnly=1")).body;
+  expect(list.linkedReferences).toHaveLength(1);
+  expect(first.linkedReferences).toBeUndefined();
+  expect(first.unlinkedMentions).toEqual(list.unlinkedMentions);
+  expect(first.unlinkedMentions).toHaveLength(BACKLINK_MENTION_LIMIT);
+  const second = (await request(path + "?mentionsOnly=1&cursor=" + first.nextCursor)).body;
+  expect(second.nextCursor).toBeNull();
+  expect(second.unlinkedMentions).toHaveLength(1);
+  expect(second.unlinkedMentions[0].sourceNoteId).toBe(source.id);
+  await request("/api/notes/" + source.id, "PATCH", { version: 1, deleted: true });
+  expect((await request(path + "?mentionsOnly=1")).body.unlinkedMentions).toEqual([]);
+});

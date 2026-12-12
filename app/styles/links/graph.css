@@ -136,6 +136,17 @@
   background: var(--surface);
   padding: 4px;
 }
+.graph-mention-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+.graph-mention-key::before {
+  content: "";
+  width: 24px;
+  border-top: 1px dashed currentColor;
+}
 .graph-empty {
   position: absolute;
   top: calc(50% + 56px);
