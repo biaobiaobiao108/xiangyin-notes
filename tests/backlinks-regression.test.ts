@@ -482,3 +482,82 @@ test("creating a note with an uppercase UUID stores the canonical id", async () 
     expect.objectContaining({ sourceNoteId: source.id, targetNoteId: requestedId.toLowerCase() }),
   ]);
 });
+
+test("graph groups UUID links, counts occurrences, and includes edges among neighbors", async () => {
+  const root = await createNote("中心");
+  const one = await createNote("同名", `[[${root.id}|中心]] [[${root.id}|中心|别名]]`);
+  const two = await createNote("同名", `[[${one.id}|同名]]`);
+  const path = "/api/notes/" + root.id;
+  await request(path, "PATCH", {
+    version: 1,
+    contentMarkdown: `[[${one.id}|同名]] [[${two.id}|同名]] [[${root.id}|中心]] [[${crypto.randomUUID()}|失效]]`,
+  });
+  const result = await request(path + "/graph");
+  expect(result.body.nodes.map((n: { id: string }) => n.id)).toEqual([root.id, one.id, two.id]);
+  expect(result.body.edges).toHaveLength(4);
+  expect(result.body.edges).toContainEqual({ source: one.id, target: root.id, count: 2 });
+  expect(result.body.edges).toContainEqual({ source: two.id, target: one.id, count: 1 });
+  expect(JSON.stringify(result.body)).not.toContain("snippet");
+  const refs = await request(path + "/graph?references");
+  expect(refs.body.references).toHaveLength(3);
+  expect(refs.body.references).toContainEqual(
+    expect.objectContaining({ source: one.id, count: 2, snippet: one.contentMarkdown }),
+  );
+  expect((await request(path + "/backlink-counts")).body.counts.linkedReferences).toBe(1);
+  await request("/api/notes/" + one.id, "PATCH", {
+    version: 1,
+    contentMarkdown: `[[${root.id}|中心]]`,
+  });
+  expect((await request(path + "/graph")).body.edges).toContainEqual({
+    source: one.id,
+    target: root.id,
+    count: 1,
+  });
+  await request("/api/notes/" + one.id, "PATCH", { version: 2, deleted: true });
+  expect((await request(path + "/graph")).body.edges).toEqual([
+    { source: root.id, target: two.id, count: 1 },
+  ]);
+  expect((await request("/api/notes/" + one.id + "/graph")).response.status).toBe(404);
+  await request("/api/notes/" + one.id, "PATCH", { version: 3, deleted: false });
+  expect((await request(path + "/graph")).body.edges).toHaveLength(4);
+});
+
+test("graph isolates other users, including explicit expansion IDs", async () => {
+  const foreign = crypto.randomUUID();
+  database.exec(
+    "INSERT INTO users(id,username,password_hash,password_salt,created_at) VALUES('foreign','other','h','s',1); INSERT INTO notebooks(id,user_id,name,created_at,updated_at) VALUES('b','foreign','private',1,1)",
+  );
+  database
+    .query(
+      "INSERT INTO notes(id,user_id,notebook_id,title,created_at,updated_at) VALUES(?,'foreign','b','private',1,1)",
+    )
+    .run(foreign);
+  const root = await createNote("本地", `[[${foreign}|外部]]`);
+  const path = "/api/notes/" + root.id + "/graph";
+  expect((await request(path, "POST", { visible: [foreign] })).body).toMatchObject({
+    nodes: [{ id: root.id }],
+    edges: [],
+  });
+  expect((await request(path + "?references")).body.references).toEqual([]);
+  expect((await request("/api/notes/" + foreign + "/graph")).response.status).toBe(404);
+  expect((await request(path + "?offset=-1")).response.status).toBe(400);
+  expect((await request(path, "POST", { visible: ["bad"] })).response.status).toBe(400);
+});
+
+test("graph paginates by distinct neighbors and connects new nodes to previously visible ones", async () => {
+  const root = await createNote("目标");
+  const first = await createNote("优先", `[[${root.id}|目标]] [[${root.id}|目标]]`);
+  for (let i = 0; i < 100; i++)
+    await createNote("来源" + i, `[[${root.id}|目标]] [[${first.id}|优先]]`);
+  const path = "/api/notes/" + root.id + "/graph";
+  const { body } = await request(path);
+  expect(body.nodes).toHaveLength(101);
+  expect(body.nodes[1].id).toBe(first.id);
+  expect(body.nextOffset).toBe(100);
+  const visible = body.nodes.map((n: { id: string }) => n.id);
+  const second = (await request(path + "?offset=100", "POST", { visible })).body;
+  expect(second.nextOffset).toBeNull();
+  expect(second.nodes).toHaveLength(2);
+  expect(visible).not.toContain(second.nodes[1].id);
+  expect(second.edges).toContainEqual({ source: second.nodes[1].id, target: first.id, count: 1 });
+});

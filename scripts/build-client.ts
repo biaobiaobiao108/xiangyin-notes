@@ -1,9 +1,18 @@
 import { rm } from "node:fs/promises";
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import { brotliCompressSync, constants as zlibConstants } from "node:zlib";
 
 await rm(resolve("./dist/client"), { recursive: true, force: true });
 
+const graphWorker = await Bun.build({
+  entrypoints: ["./app/editor/graph-worker.ts"],
+  outdir: "./dist/client",
+  target: "browser",
+  format: "esm",
+  minify: true,
+  naming: "[name]-[hash].[ext]",
+});
+if (!graphWorker.success) throw new AggregateError(graphWorker.logs, "Graph worker build failed");
 const clientBuild = await Bun.build({
   entrypoints: ["./app/index.html"],
   outdir: "./dist/client",
@@ -12,6 +21,7 @@ const clientBuild = await Bun.build({
   splitting: true,
   minify: true,
   define: {
+    GRAPH_WORKER_URL: JSON.stringify("/" + basename(graphWorker.outputs[0].path)),
     "process.env.NODE_ENV": '"production"',
   },
 });

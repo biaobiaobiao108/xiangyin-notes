@@ -19,6 +19,7 @@ import type {
   WorkspaceSession,
 } from "../shared/types";
 import { normalizeNoteId } from "../shared/note-id";
+import type { GraphPage, GraphReference } from "../shared/note-graph";
 import { createUuid } from "./uuid";
 
 export class ApiError extends Error {
@@ -300,6 +301,16 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify({ ids, expectedIds }),
     }),
+  getGraph: (id: string, offset: number, visible: string[], signal: AbortSignal) =>
+    request<GraphPage>(
+      `/api/notes/${id}/graph?offset=${offset}`,
+      visible.length ? { method: "POST", body: JSON.stringify({ visible }), signal } : { signal },
+    ),
+  getGraphReferences: (id: string, offset: number, signal: AbortSignal) =>
+    request<{ references: GraphReference[]; more: boolean }>(
+      `/api/notes/${id}/graph?references&offset=${offset}`,
+      { signal },
+    ),
   getBacklinks: (noteId: string, options?: RequestOptions, cursor?: string) =>
     request<NoteBacklinksResponse>(
       `/api/notes/${noteId}/backlinks${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`,

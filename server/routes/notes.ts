@@ -18,6 +18,7 @@ import { createNoteEntry, patchNote, type NewNoteInput, type NotePatch } from ".
 import { publishWorkspaceChange } from "../realtime";
 import { assetPathsForNotes, removeAssetFiles } from "./assets";
 import { handleNoteBacklinksRoute } from "./note-backlinks";
+import { noteGraph } from "./note-graph";
 import { handleNoteBatchRoute } from "./note-batch";
 import { noteListInput, operationErrorResponse } from "./operation-response";
 import { syncNoteTasks } from "./note-mutations";
@@ -36,6 +37,14 @@ export async function handleNotesRoute(
   const subresource = segments[2] ?? "";
 
   if (resource === "tasks") return handleTasksRoute(ctx, user);
+  if (
+    resource === "notes" &&
+    id &&
+    subresource === "graph" &&
+    segments.length === 3 &&
+    (method === "GET" || method === "POST")
+  )
+    return noteGraph(ctx, user.id, id);
 
   if (resource === "notes" && segments[1] === "semantic-search" && method === "POST") {
     const input = await readJson<{ query?: unknown; view?: unknown; notebookId?: unknown }>(

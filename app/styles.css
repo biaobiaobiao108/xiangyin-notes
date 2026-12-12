@@ -30,6 +30,7 @@
 @import "./styles/image-actions.css" layer(components);
 @import "./styles/links/wiki.css" layer(components);
 @import "./styles/links/backlinks.css" layer(components);
+@import "./styles/links/graph.css" layer(components);
 @import "./styles/cards/grid.css" layer(components);
 @import "./styles/cards/responsive.css" layer(responsive);
 @import "./styles/kanban/board.css" layer(components);

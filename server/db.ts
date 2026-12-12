@@ -9,7 +9,7 @@ import {
   syncNoteTitleShortSearchTerms,
 } from "./note-search";
 import { rebuildMemoShortSearchIndex } from "./memo-search";
-import { indexNoteLinks, syncNoteLinks } from "./note-links";
+import { indexNoteLinks } from "./note-links";
 import { searchContains, searchableTextFromMarkdown, searchSnippet } from "./search-text";
 import { importContentHash, recordImportRequest } from "./import-idempotency";
 import { passageTerms, structuredPassageBody } from "./semantic-hybrid";
@@ -20,7 +20,7 @@ const DEFAULT_CACHE_SIZE_KIB = 20_000;
 const BASELINE_SCHEMA_VERSION = 1;
 
 export const MIN_SUPPORTED_SCHEMA_VERSION = BASELINE_SCHEMA_VERSION;
-export const CURRENT_SCHEMA_VERSION = 23;
+export const CURRENT_SCHEMA_VERSION = 24;
 export const SEARCH_INDEX_REBUILD_KEY = "search-index-rebuild-required";
 export const NOTE_SEARCH_REVISION_KEY = "note-search-revision";
 
@@ -279,6 +279,9 @@ const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
         ) THEN n.content_markdown END AS link_content
         FROM notes n WHERE n.id > ? ORDER BY n.id LIMIT 100
       `);
+      const update = database.query(
+        "UPDATE note_links SET has_plain_link=? WHERE source_note_id=? AND target_note_id=?",
+      );
       let lastId = "";
       while (true) {
         const notes = read.all(lastId);
@@ -287,7 +290,8 @@ const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
           if (note.link_content === null) {
             syncNoteTitleShortSearchTerms(database, note.user_id, note.id, note.title);
           } else {
-            syncNoteLinks(database, note.user_id, note.id, note.link_content);
+            for (const [target, link] of indexNoteLinks(note.link_content))
+              update.run(link.hasPlainLink, note.id, target);
             syncNoteSearchIndexes(database, note.user_id, note.id, note.title, note.link_content);
           }
         }
@@ -671,6 +675,31 @@ const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
       database.exec(`
         INSERT INTO semantic_structured_fts(semantic_structured_fts) VALUES ('rebuild');
       `);
+    },
+  },
+  {
+    sourceVersion: 23,
+    targetVersion: 24,
+    migrate: (database) => {
+      database.exec(
+        "ALTER TABLE note_links ADD COLUMN reference_count INTEGER NOT NULL DEFAULT 1 CHECK(reference_count>0)",
+      );
+      const read = database.query<{ id: string; content_markdown: string }, [string]>(`
+        SELECT id, content_markdown FROM notes n WHERE id>?
+        AND EXISTS(SELECT 1 FROM note_links WHERE source_note_id=n.id)
+        ORDER BY id LIMIT 16`);
+      const update = database.query(
+        "UPDATE note_links SET reference_count=? WHERE source_note_id=? AND target_note_id=?",
+      );
+      let cursor = "";
+      for (let rows = read.all(cursor); rows.length; rows = read.all(cursor)) {
+        for (const note of rows) {
+          for (const [target, link] of indexNoteLinks(note.content_markdown)) {
+            if (link.count > 1) update.run(link.count, note.id, target);
+          }
+          cursor = note.id;
+        }
+      }
     },
   },
 ];

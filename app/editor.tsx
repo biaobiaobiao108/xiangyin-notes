@@ -940,9 +940,9 @@ export function NoteEditor({
         />
       )}
       {contextMenu.menu}
-      {!note.deletedAt && onNavigateToNote && (
+      {backlinksOpen && !note.deletedAt && onNavigateToNote && (
         <BacklinksDialog
-          open={backlinksOpen}
+          key={note.id}
           onClose={() => setBacklinksOpen(false)}
           noteId={note.id}
           noteTitle={note.title}

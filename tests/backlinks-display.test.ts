@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { cleanSnippetForDisplay, highlightSnippetParts } from "../app/editor/backlinks-panel";
+import { cleanSnippetForDisplay, highlightSnippetParts } from "../app/editor/backlink-display";
 
 test("backlink snippets drop annotation markup while keeping visible text", () => {
   const snippet =

@@ -6,7 +6,7 @@ import {
   linkMentionInMarkdown,
   formatWikiLink,
 } from "../shared/wiki-links";
-import { cleanDisplayTitle, cleanSnippetForDisplay } from "../app/editor/backlinks-panel";
+import { cleanDisplayTitle, cleanSnippetForDisplay } from "../app/editor/backlink-display";
 
 describe("wiki-links utility", () => {
   test("extracts basic and aliased wiki-links", () => {

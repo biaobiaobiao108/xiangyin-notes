@@ -206,9 +206,10 @@
     padding: max(56px, calc(env(safe-area-inset-top) + 48px)) 16px 48px;
   }
   .backlinks-dialog {
-    width: min(100% - 20px, 620px);
-    height: min(560px, calc(100dvh - 24px));
-    border-radius: 16px;
+    width: 100%;
+    height: 100dvh;
+    border: 0;
+    border-radius: 0;
   }
   .backlinks-dialog-header {
     height: 50px;

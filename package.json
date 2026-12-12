@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "bun run scripts/dev.ts",
     "format": "bun fmt \"app/**/*.ts\" \"app/**/*.tsx\" \"app/**/*.css\" \"server/**/*.ts\" \"shared/**/*.ts\" \"scripts/**/*.ts\" \"scripts/**/*.mjs\" \"tests/**/*.ts\" eslint.config.mjs package.json tsconfig.json",
-    "dev:client": "bun build ./app/index.html --outdir ./dist/dev-client --target browser --format esm --splitting --entry-naming=[name].[ext] --watch",
+    "dev:client": "bun build ./app/index.html ./app/editor/graph-worker.ts --outdir ./dist/dev-client --target browser --format esm --splitting --entry-naming=[name].[ext] --watch",
     "build:client": "bun run scripts/build-client.ts",
     "build:server": "bun build ./server/index.ts ./server/migrate.ts ./server/vacuum.ts ./server/semantic-rebuild.ts ./scripts/check-schema-drift.ts ./scripts/quantize-semantic.ts --outdir ./dist/server --target bun --format esm --production --minify --entry-naming=\"[name].[ext]\"",
     "build": "bun run build:client && bun run build:server",
@@ -41,6 +41,7 @@
     "@tiptap/react": "^3.35.1",
     "@tiptap/starter-kit": "^3.35.1",
     "@tiptap/suggestion": "^3.35.1",
+    "d3-force": "^3.0.1",
     "html2canvas": "^1.4.1",
     "lucide-react": "^1.88.0",
     "marked": "^18.4.1",
@@ -54,6 +55,7 @@
     "zustand": "^5.1.0"
   },
   "devDependencies": {
+    "@types/d3-force": "^3.0.10",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "bun-types": "1.4.5",

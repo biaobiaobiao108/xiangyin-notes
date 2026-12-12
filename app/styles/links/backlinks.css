@@ -1,11 +1,13 @@
 .backlinks-dialog {
   display: flex;
   flex-direction: column;
-  width: min(620px, calc(100% - 32px));
-  height: min(600px, calc(100dvh - 48px));
+  width: min(1120px, 90vw);
+  height: min(760px, 85dvh);
   overflow: hidden;
   border: 1px solid var(--backlinks-border);
-  border-radius: 20px;
+  max-width: none;
+  max-height: none;
+  border-radius: var(--radius-lg);
   background: var(--surface);
   box-shadow:
     0 28px 80px rgba(39, 47, 41, 0.18),

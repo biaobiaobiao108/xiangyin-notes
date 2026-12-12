@@ -1,0 +1,288 @@
+.backlinks-dialog::backdrop {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.backlinks-dialog.graph-full {
+  width: 100%;
+  height: 100dvh;
+  border: 0;
+  border-radius: 0;
+}
+.backlinks-dialog-header {
+  border-bottom: 1px solid var(--border);
+  gap: 8px;
+}
+.graph-count,
+.graph-detail small,
+.graph-actions,
+.graph-empty,
+.graph-status {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.graph-switch,
+.graph-controls,
+.graph-buttons,
+.graph-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.graph-switch {
+  margin-left: auto;
+  background: var(--surface-muted);
+  padding: 4px;
+  border-radius: var(--radius-md);
+}
+.graph-switch button,
+.graph-buttons button,
+.graph-actions button,
+.graph-status button {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 4px 12px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--quiet-ink);
+  border-radius: var(--radius-sm);
+  transition:
+    background-color var(--motion-fast),
+    transform var(--motion-micro);
+}
+.graph-switch button[aria-pressed="true"] {
+  color: var(--accent-ink);
+  background: var(--surface);
+  box-shadow: 0 1px 4px var(--border);
+}
+.graph-buttons button,
+.graph-actions button,
+.graph-status button {
+  background: var(--surface-muted);
+  padding: 4px 8px;
+}
+.graph-buttons button:first-child {
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+}
+.backlinks-dialog :is(button, canvas):focus-visible {
+  box-shadow: inset 0 0 0 2px var(--focus-ring);
+}
+.graph-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.note-graph,
+.note-graph canvas {
+  transform: translateZ(0);
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.note-graph canvas {
+  touch-action: none;
+  cursor: grab;
+  color: var(--ink);
+  background: var(--surface);
+  border: 0 solid var(--muted);
+  border-bottom-color: var(--accent-ink);
+}
+.note-graph canvas:active {
+  cursor: grabbing;
+}
+.graph-controls,
+.graph-status {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: 0 2px 8px var(--border);
+  border-radius: var(--radius-md);
+  padding: 4px;
+  bottom: max(16px, env(safe-area-inset-bottom));
+}
+.graph-controls span {
+  min-width: 48px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+}
+.graph-controls button:last-child {
+  margin-left: 4px;
+}
+.graph-status {
+  top: 16px;
+  bottom: auto;
+  padding: 8px 12px;
+  white-space: nowrap;
+}
+.graph-actions {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  flex-wrap: wrap;
+  max-width: 50%;
+}
+.graph-actions span {
+  background: var(--surface);
+  padding: 4px;
+}
+.graph-empty {
+  position: absolute;
+  top: calc(50% + 56px);
+  width: 100%;
+  text-align: center;
+  pointer-events: none;
+}
+.graph-detail {
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 300px;
+  display: flex;
+  flex-direction: column;
+  padding: 20px 16px 0;
+  gap: 16px;
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+  box-shadow: -4px 0 16px var(--border-soft);
+  animation: graph-detail-in var(--motion-panel) var(--motion-ease-out);
+}
+@keyframes graph-detail-in {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+}
+.graph-detail header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.graph-detail header > div {
+  min-width: 0;
+}
+.graph-detail header button {
+  flex: none;
+}
+.graph-detail h3,
+.graph-detail small {
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+.graph-detail small {
+  -webkit-line-clamp: 1;
+}
+.graph-detail h3 {
+  font-size: 1.04rem;
+  line-height: 1.46;
+  margin: 4px 0 0;
+}
+.graph-scroll {
+  position: relative;
+  min-height: 0;
+  flex: 1;
+  border-top: 1px solid var(--border);
+}
+.graph-scroll > div:first-child {
+  height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0 8px 20px 0;
+}
+.graph-detail article {
+  padding: 16px 0;
+  border-bottom: 1px solid var(--border-soft);
+  overflow-wrap: anywhere;
+}
+.graph-detail strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent-ink);
+}
+.graph-detail p {
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--quiet-ink);
+  margin: 6px 0 0;
+}
+.graph-detail :disabled,
+.graph-actions :disabled {
+  opacity: 0.6;
+}
+@media (hover: hover) {
+  :is(.graph-actions, .graph-buttons, .graph-switch, .graph-status) button:hover {
+    background: var(--surface-hover);
+  }
+}
+@media (min-width: 901px) {
+  .note-graph:has(.graph-detail) canvas {
+    width: calc(100% - 300px);
+  }
+  .note-graph:has(.graph-detail) .graph-controls {
+    left: calc(50% - 150px);
+  }
+}
+@media (max-width: 900px) {
+  .note-graph:has(.graph-detail) canvas {
+    height: calc(100% - min(44%, 360px));
+  }
+  .backlinks-dialog .graph-full-toggle,
+  .graph-switch span,
+  .backlinks-dialog-header-icon {
+    display: none;
+  }
+  .graph-switch button {
+    width: 36px;
+    padding: 4px;
+  }
+  .graph-detail {
+    top: auto;
+    left: 0;
+    width: 100%;
+    height: min(44%, 360px);
+    padding: 12px 16px env(safe-area-inset-bottom);
+    gap: 8px;
+    border-left: none;
+    border-top: 1px solid var(--border);
+    animation-name: graph-sheet-in;
+  }
+  .graph-detail h3 {
+    -webkit-line-clamp: 1;
+  }
+  .note-graph:has(.graph-detail) .graph-controls {
+    bottom: calc(min(44%, 360px) + 8px);
+    left: auto;
+    right: 8px;
+    transform: none;
+  }
+  .graph-actions {
+    top: 8px;
+    left: 8px;
+  }
+}
+@keyframes graph-sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .graph-detail {
+    animation: none;
+  }
+}

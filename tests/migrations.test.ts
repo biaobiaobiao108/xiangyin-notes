@@ -875,3 +875,34 @@ test("db:check reports SQLite and foreign-key integrity", async () => {
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test("v24 counts historical UUID references without changing note content or link IDs", async () => {
+  const database = await createExpectedSchemaDatabase(23);
+  try {
+    const target = crypto.randomUUID(),
+      markdown = `[[${target}|笔记]] [[${target.toUpperCase()}|笔记|别名]] \u0060[[${target}|代码]]\u0060`;
+    database.exec(
+      "INSERT INTO users(id,username,password_hash,password_salt,created_at) VALUES('u','u','h','s',1); INSERT INTO notebooks(id,user_id,name,created_at,updated_at) VALUES('b','u','B',1,1)",
+    );
+    database
+      .query(
+        "INSERT INTO notes(id,user_id,notebook_id,content_markdown,created_at,updated_at) VALUES('src','u','b',?,1,1)",
+      )
+      .run(markdown);
+    database
+      .query(
+        "INSERT INTO note_links(id,user_id,source_note_id,target_note_id,snippet) VALUES('link','u','src',?,'原文')",
+      )
+      .run(target);
+    applyMigrations(database);
+    expect(database.query("SELECT id,reference_count,snippet FROM note_links").all()).toEqual([
+      { id: "link", reference_count: 2, snippet: "原文" },
+    ]);
+    expect(database.query("SELECT content_markdown,version FROM notes").get()).toEqual({
+      content_markdown: markdown,
+      version: 1,
+    });
+  } finally {
+    database.close();
+  }
+});
