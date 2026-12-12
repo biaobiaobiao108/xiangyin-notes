@@ -13,6 +13,7 @@ import { useGraphExit } from "./use-graph-exit";
 export interface BacklinksDialogProps {
   onClose: () => void;
   noteId: string;
+  returnFocus: HTMLElement | null;
   onNavigateToNote: (id: string) => void;
   onBacklinkCountChange?: (count: number, incomplete: boolean) => void;
 }
@@ -20,10 +21,12 @@ export interface BacklinksDialogProps {
 export function BacklinksDialog({
   onClose,
   noteId,
+  returnFocus,
   onNavigateToNote,
   onBacklinkCountChange,
 }: BacklinksDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const returnFocusRef = useRef(returnFocus);
   const [exit, setExit] = useState<{ destination?: string } | null>(null);
   const closing = exit !== null;
   function close() {
@@ -61,8 +64,9 @@ export function BacklinksDialog({
   const closeFromEffect = useEffectEvent(onClose);
   useLayoutEffect(() => {
     const dialog = dialogRef.current!;
-    const returnFocus =
+    const fallbackFocus =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const restoreFocus = returnFocusRef.current ?? fallbackFocus;
     const handleNativeClose = () => closeFromEffect();
     // 不使用 closedby="any"：早期 Safari 稳定版不支持，遮罩关闭统一走 handleBackdropClick。
     dialog.addEventListener("close", handleNativeClose);
@@ -72,7 +76,7 @@ export function BacklinksDialog({
     return () => {
       dialog.removeEventListener("close", handleNativeClose);
       if (dialog.open) dialog.close();
-      if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
+      if (restoreFocus?.isConnected) restoreFocus.focus({ preventScroll: true });
     };
   }, []);
 

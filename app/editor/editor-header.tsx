@@ -48,7 +48,7 @@ type EditorHeaderProps = {
   onBackToCards?: () => void;
   onOpenList?: () => void;
   onNavigateToNote?: (id: string) => void;
-  onOpenBacklinks: () => void;
+  onOpenBacklinks: (trigger: HTMLElement) => void;
   onToggleFavorite: () => void;
   onMoveToTrash: () => void;
   onRestore: () => void;
@@ -159,7 +159,7 @@ export function EditorHeader({
       onToggleAutoReading={onToggleAutoReadingMode}
       onExport={onExportImage}
       onFavorite={onToggleFavorite}
-      onBacklinks={onNavigateToNote ? () => onOpenBacklinks() : undefined}
+      onBacklinks={onNavigateToNote ? onOpenBacklinks : undefined}
       onTrash={onMoveToTrash}
       onRestore={onRestore}
       onPermanentDelete={onPermanentDelete}
@@ -273,7 +273,7 @@ export function EditorHeader({
             aria-label={`关系图谱${
               backlinkCount > 0 ? ` (${backlinkCount}${backlinkCountIncomplete ? "+" : ""})` : ""
             }`}
-            onClick={() => onOpenBacklinks()}
+            onClick={(event) => onOpenBacklinks(event.currentTarget)}
             disabled={editorLocked}
           >
             <Network size={18} strokeWidth={1.8} />

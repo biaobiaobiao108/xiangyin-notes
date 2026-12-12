@@ -233,6 +233,7 @@ export function NoteEditor({
   const editorTextStatsSnapshotRef = useRef<EditorTextStatsSnapshot | null>(null);
   const bodyEditable = !note.deletedAt && !trashBusy && !autoReadingMode;
   const [backlinksOpen, setBacklinksOpen] = useState(false);
+  const backlinksReturnFocusRef = useRef<HTMLElement | null>(null);
   const {
     imageFileInputRef,
     imageUploadMessageRef,
@@ -733,7 +734,10 @@ export function NoteEditor({
         onBackToCards={onBackToCards}
         onOpenList={onOpenList}
         onNavigateToNote={onNavigateToNote}
-        onOpenBacklinks={() => setBacklinksOpen(true)}
+        onOpenBacklinks={(trigger) => {
+          backlinksReturnFocusRef.current = trigger;
+          setBacklinksOpen(true);
+        }}
         onToggleFavorite={onToggleFavorite}
         onMoveToTrash={onMoveToTrash}
         onRestore={onRestore}
@@ -945,6 +949,7 @@ export function NoteEditor({
           key={note.id}
           onClose={() => setBacklinksOpen(false)}
           noteId={note.id}
+          returnFocus={backlinksReturnFocusRef.current}
           onNavigateToNote={onNavigateToNote}
           onBacklinkCountChange={(count, incomplete) => {
             setBacklinkCount(count);

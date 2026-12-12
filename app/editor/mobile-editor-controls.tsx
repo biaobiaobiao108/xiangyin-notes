@@ -54,7 +54,7 @@ export function MobileEditorHeader({
   onToggleAutoReading?: () => void;
   onExport: () => void;
   onFavorite: () => void;
-  onBacklinks?: () => void;
+  onBacklinks?: (trigger: HTMLElement) => void;
   onTrash: () => void;
   onRestore: () => void;
   onPermanentDelete?: () => void;
@@ -192,7 +192,14 @@ export function MobileEditorHeader({
               导出图片
             </button>
             {!deleted && onBacklinks && (
-              <button type="button" role="menuitem" onClick={() => runAction(onBacklinks)}>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  const trigger = triggerRef.current;
+                  if (trigger) runAction(() => onBacklinks(trigger));
+                }}
+              >
                 <Network size={18} />
                 关系图谱
                 {backlinkCount > 0
