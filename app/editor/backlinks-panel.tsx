@@ -8,6 +8,8 @@ import {
 } from "react";
 import { Network, Maximize, Minimize, X } from "lucide-react";
 
+import { useGraphExit } from "./use-graph-exit";
+
 export interface BacklinksDialogProps {
   onClose: () => void;
   noteId: string;
@@ -22,6 +24,18 @@ export function BacklinksDialog({
   onBacklinkCountChange,
 }: BacklinksDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const [exit, setExit] = useState<{ destination?: string } | null>(null);
+  const closing = exit !== null;
+  function close() {
+    setExit((current) => current ?? {});
+  }
+  useLayoutEffect(() => {
+    if (closing) dialogRef.current?.focus({ preventScroll: true });
+  }, [closing]);
+  useGraphExit(dialogRef, closing, () => {
+    onClose();
+    if (exit?.destination) onNavigateToNote(exit.destination);
+  });
   const [full, setFull] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [count, setCount] = useState(0);
@@ -37,11 +51,12 @@ export function BacklinksDialog({
   }
   useEffect(loadGraph, []);
   function escape() {
+    if (closing) return;
     if (selected) {
       setSelected(null);
       dialogRef.current?.querySelector("canvas")?.focus();
     } else if (full) setFull(false);
-    else onClose();
+    else close();
   }
   const closeFromEffect = useEffectEvent(onClose);
   useLayoutEffect(() => {
@@ -69,17 +84,17 @@ export function BacklinksDialog({
       event.clientX <= rect.right &&
       event.clientY >= rect.top &&
       event.clientY <= rect.bottom;
-    if (!inside) onClose();
+    if (!inside) close();
   };
 
   const handleNavigate = (sourceNoteId: string) => {
-    onNavigateToNote(sourceNoteId);
-    onClose();
+    setExit((current) => current ?? { destination: sourceNoteId });
   };
 
   return (
     <dialog
       ref={dialogRef}
+      data-closing={closing || undefined}
       className={`backlinks-dialog${full ? " graph-full" : ""}`}
       aria-labelledby="backlinks-dialog-title"
       onClick={handleBackdropClick}
@@ -99,7 +114,7 @@ export function BacklinksDialog({
         escape();
       }}
     >
-      <header className="backlinks-dialog-header">
+      <header inert={closing} className="backlinks-dialog-header">
         <div className="backlinks-dialog-header-start">
           <span className="backlinks-dialog-header-icon" aria-hidden="true">
             <Network size={17} />
@@ -124,13 +139,13 @@ export function BacklinksDialog({
           className="icon-button backlinks-dialog-close"
           type="button"
           aria-label="关闭关系图谱"
-          onClick={onClose}
+          onClick={close}
         >
           <X size={18} />
         </button>
       </header>
 
-      <div className="graph-wrap">
+      <div inert={closing} className="graph-wrap">
         {NoteGraph ? (
           <NoteGraph
             onBacklinkCountChange={onBacklinkCountChange}

@@ -78,26 +78,67 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
   scheme.addEventListener("change", theme, { signal });
   const observer = new MutationObserver(theme);
   observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  // 详情开合只改变可见范围，复用整张画布的像素缓冲区。
+  const viewport = canvas.parentElement!;
   function resize() {
-    width = canvas.clientWidth;
-    height = canvas.clientHeight;
+    width = viewport.clientWidth;
+    height = viewport.clientHeight;
     const ratio = Math.min(devicePixelRatio, 2);
-    canvas.width = Math.round(width * ratio);
-    canvas.height = Math.round(height * ratio);
+    const pixelsX = Math.round(canvas.clientWidth * ratio);
+    const pixelsY = Math.round(canvas.clientHeight * ratio);
+    if (canvas.width !== pixelsX) canvas.width = pixelsX;
+    if (canvas.height !== pixelsY) canvas.height = pixelsY;
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-    repaint();
+    if (frame) cancelAnimationFrame(frame);
+    draw();
   }
   const sizeObserver = new ResizeObserver(resize);
+  sizeObserver.observe(viewport);
   sizeObserver.observe(canvas);
+  let transition: {
+    start: number;
+    duration: number;
+    fromScale: number;
+    fromPan: Point;
+    toScale: number;
+    toPan: Point;
+  } | null = null;
   resize();
-  function fit() {
-    pan = { x: 0, y: 0 };
-    autoFit = true;
+  function moveView(toScale: number, toPan: Point) {
+    const duration = Number.parseFloat(getComputedStyle(canvas).getPropertyValue("--motion-fast"));
+    if (reduced.matches || !(duration > 0)) {
+      transition = null;
+      scale = toScale;
+      pan = toPan;
+    } else {
+      transition = {
+        start: performance.now(),
+        duration,
+        fromScale: scale,
+        fromPan: pan,
+        toScale,
+        toPan,
+      };
+    }
     repaint();
   }
-  function zoom(multiplier: number, from = { x: width / 2, y: height / 2 }, to = from) {
+  function fit() {
+    if (!coords.length) return;
+    autoFit = true;
+    moveView(fitScale, { x: -coords[0] * fitScale, y: -coords[1] * fitScale });
+  }
+  function limitScale(value: number) {
+    return Math.max(fitScale * 0.25, Math.min(Math.max(4, fitScale * 8), value));
+  }
+  function zoom(multiplier: number) {
     autoFit = false;
-    const next = Math.max(fitScale * 0.25, Math.min(Math.max(4, fitScale * 8), scale * multiplier));
+    const next = limitScale((transition?.toScale ?? scale) * multiplier);
+    moveView(next, { x: (pan.x * next) / scale, y: (pan.y * next) / scale });
+  }
+  function zoomAt(multiplier: number, from: Point, to = from) {
+    transition = null;
+    autoFit = false;
+    const next = limitScale(scale * multiplier);
     pan = {
       x: to.x - width / 2 - ((from.x - width / 2 - pan.x) * next) / scale,
       y: to.y - height / 2 - ((from.y - height / 2 - pan.y) * next) / scale,
@@ -119,7 +160,7 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
   function draw() {
     frame = 0;
     if (!width || !height || !ids.length || coords.length !== ids.length * 2) return;
-    ctx.clearRect(0, 0, width, height);
+    ctx.clearRect(0, 0, width + 1, height + 1);
     let boundX = 1,
       boundY = 1;
     for (let i = 0; i < coords.length; i += 2) {
@@ -130,7 +171,19 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
       0.02,
       Math.min(1.25, (width - 112) / (2 * boundX), (height - 144) / (2 * boundY)),
     );
-    if (autoFit) {
+    if (transition) {
+      const { start, duration, fromScale, fromPan, toScale, toPan } = transition;
+      const t = reduced.matches ? 1 : Math.min(1, (performance.now() - start) / duration);
+      const remaining = (1 - t) ** 3;
+      scale = toScale + (fromScale - toScale) * remaining;
+      pan = {
+        x: toPan.x + (fromPan.x - toPan.x) * remaining,
+        y: toPan.y + (fromPan.y - toPan.y) * remaining,
+      };
+      if (t < 1) repaint();
+      else transition = null;
+    }
+    if (autoFit && !transition) {
       scale = fitScale;
       pan = { x: -coords[0] * scale, y: -coords[1] * scale };
     }
@@ -152,13 +205,14 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
     for (const active of [false, true]) {
       if (active && focus < 0) continue;
       ctx.strokeStyle = active ? colors.accent : colors.muted;
-      ctx.lineWidth = active ? 1.6 : 1;
       const density = edges.length + dashed.length > 300 ? 0.6 : 1;
       const arrows = new Path2D();
       for (const group of [edges, dashed]) {
         if (!group.length) continue;
         const mention = group === dashed;
         ctx.globalAlpha = active ? 0.92 : focus >= 0 ? 0.11 : density * (mention ? 0.72 : 0.42);
+        // 大量加粗的虚线曲线会拖慢画布缩放，提及用颜色和箭头突出方向。
+        ctx.lineWidth = active && !mention ? 1.6 : 1;
         ctx.setLineDash(mention ? [5, 4] : []);
         ctx.beginPath();
         for (const [a, b] of group) {
@@ -340,7 +394,7 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
     "wheel",
     (e) => {
       e.preventDefault();
-      zoom(
+      zoomAt(
         Math.exp(
           -Math.sign(e.deltaY) * Math.min(0.35, Math.abs(e.deltaY) * (e.ctrlKey ? 0.012 : 0.002)),
         ),
@@ -387,11 +441,12 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
       }
       if (!moved && distance(p, origin) < 4) return;
       moved = true;
+      transition = null;
       autoFit = false;
       pointers.set(e.pointerId, p);
       const other = [...pointers.values()].find((q) => q !== p);
       if (other) {
-        zoom(
+        zoomAt(
           distance(p, other) / Math.max(1, distance(prev, other)),
           midpoint(prev, other),
           midpoint(p, other),
@@ -454,6 +509,7 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
         actions.select(ids[next]);
         const p = screen[next];
         if (p && (p.x < 24 || p.x > width - 24 || p.y < 24 || p.y > height - 48)) {
+          transition = null;
           pan.x += width / 2 - p.x;
           pan.y += height / 2 - p.y;
           autoFit = false;

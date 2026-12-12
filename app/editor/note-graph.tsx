@@ -4,6 +4,7 @@ import type { GraphNode, GraphReference } from "../../shared/note-graph";
 import { api, ApiError } from "../api";
 import { FloatingScrollbar } from "../floating-scrollbar";
 import { cleanDisplayTitle, highlightSnippetParts } from "./backlink-display";
+import { useGraphExit } from "./use-graph-exit";
 import { attachGraph } from "./graph-canvas";
 import {
   mergeGraph,
@@ -142,7 +143,14 @@ export default function NoteGraph({
   }, [notice]);
   const current = useEffectEvent(() => graph);
   const ready = !!graph;
-  const node = graph?.nodes.find((n) => n.id === selected);
+  const detail = useRef<HTMLElement>(null);
+  const [lastSelected, setLastSelected] = useState<string | null>(null);
+  useLayoutEffect(() => {
+    if (selected || !ready) setLastSelected(selected);
+  }, [selected, ready]);
+  const node = graph?.nodes.find((n) => n.id === (selected ?? lastSelected));
+  const closing = !!node && !selected;
+  useGraphExit(detail, closing, () => setLastSelected(null));
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
   useEffect(() => {
@@ -203,7 +211,7 @@ export default function NoteGraph({
   }, [graph]);
   useLayoutEffect(() => {
     engine.current?.select(selected);
-    if (scroll.current) scroll.current.scrollTop = 0;
+    if (selected && scroll.current) scroll.current.scrollTop = 0;
   }, [selected, graph]);
   function load(id: string, offset = 0, cursor?: string) {
     setError(null);
@@ -299,38 +307,40 @@ export default function NoteGraph({
     <section className="note-graph" aria-label="笔记关系" aria-busy={loading}>
       {graph && (
         <>
-          <canvas
-            ref={canvasRef}
-            tabIndex={0}
-            role="application"
-            aria-label="关系图谱，方向键选择笔记，回车打开，加减键缩放，数字零适合窗口"
-          />
-          <div className="graph-controls">
-            <button
-              type="button"
-              className="icon-button"
-              aria-label="缩小图谱"
-              onClick={() => engine.current?.zoom(0.8)}
-            >
-              <Minus size={16} />
-            </button>
-            <span ref={zoomLabel}>100%</span>
-            <button
-              type="button"
-              className="icon-button"
-              aria-label="放大图谱"
-              onClick={() => engine.current?.zoom(1.25)}
-            >
-              <Plus size={16} />
-            </button>
-            <button
-              type="button"
-              className="icon-button"
-              aria-label="适合窗口"
-              onClick={() => engine.current?.fit()}
-            >
-              <Expand size={16} />
-            </button>
+          <div className="graph-viewport">
+            <canvas
+              ref={canvasRef}
+              tabIndex={0}
+              role="application"
+              aria-label="关系图谱，方向键选择笔记，回车打开，加减键缩放，数字零适合窗口"
+            />
+            <div className="graph-controls">
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="缩小图谱"
+                onClick={() => engine.current?.zoom(0.8)}
+              >
+                <Minus size={16} />
+              </button>
+              <span ref={zoomLabel}>100%</span>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="放大图谱"
+                onClick={() => engine.current?.zoom(1.25)}
+              >
+                <Plus size={16} />
+              </button>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="适合窗口"
+                onClick={() => engine.current?.fit()}
+              >
+                <Expand size={16} />
+              </button>
+            </div>
           </div>
           <div className="graph-actions">
             {graph.nodes.some((n) => n.mention) && (
@@ -358,14 +368,20 @@ export default function NoteGraph({
             </p>
           )}
           {node && (
-            <aside className="graph-detail" aria-label="笔记详情">
+            <aside
+              ref={detail}
+              inert={closing}
+              data-closing={closing || undefined}
+              className="graph-detail"
+              aria-label="笔记详情"
+            >
               <header>
                 <div aria-live="polite">
                   <small>
                     {node.notebookName}
                     {node.mention && " · 第 " + node.mention.ordinal + " 处提及"}
                   </small>
-                  <h3>{cleanDisplayTitle(node.title)}</h3>
+                  <h3 key={node.id}>{cleanDisplayTitle(node.title)}</h3>
                 </div>
                 <button
                   className="icon-button"

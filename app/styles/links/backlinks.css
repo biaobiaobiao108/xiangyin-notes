@@ -12,7 +12,38 @@
   box-shadow:
     0 28px 80px rgba(39, 47, 41, 0.18),
     0 4px 14px rgba(39, 47, 41, 0.07);
-  animation: dialog-in var(--motion-panel) var(--motion-ease-out) both;
+  transition:
+    opacity var(--motion-panel) ease-out,
+    transform var(--motion-panel) var(--motion-ease-out),
+    width var(--motion-layout) ease-in-out,
+    height var(--motion-layout) ease-in-out,
+    border-radius var(--motion-layout) ease-in-out;
+}
+
+.backlinks-dialog::backdrop {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  transition: opacity var(--motion-panel) ease-out;
+}
+
+.backlinks-dialog[data-closing],
+.backlinks-dialog[data-closing]::backdrop {
+  opacity: 0;
+  transition-duration: var(--motion-fast);
+}
+
+.backlinks-dialog[data-closing] {
+  transform: translateY(5px) scale(0.992);
+}
+
+@starting-style {
+  .backlinks-dialog[open],
+  .backlinks-dialog[open]::backdrop {
+    opacity: 0;
+  }
+  .backlinks-dialog[open] {
+    transform: translateY(6px) scale(0.99);
+  }
 }
 
 .backlinks-dialog:not([open]) {
