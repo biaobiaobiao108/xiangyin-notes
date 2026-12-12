@@ -5,16 +5,19 @@ import {
   type GraphNode,
   type GraphEdge,
 } from "../../shared/note-graph";
-import type { NoteBacklinksResponse } from "../../shared/types";
+import type { NoteBacklinksResponse, UnlinkedMention } from "../../shared/types";
 
-type DisplayEdge = GraphEdge & { mentionSnippet?: string };
-const edgeKey = (edge: DisplayEdge) =>
-  edge.source + ":" + edge.target + (edge.mentionSnippet !== undefined ? ":mention" : "");
+export type MentionPoint = UnlinkedMention & { target: string; ordinal: number };
+export type DisplayNode = GraphNode & { mention?: MentionPoint };
+const edgeKey = (edge: GraphEdge) => edge.source + ":" + edge.target;
+export const noteIds = (graph: GraphData) => graph.nodes.filter((n) => !n.mention).map((n) => n.id);
+export const sourceId = (node: DisplayNode) => node.mention?.sourceNoteId ?? node.id;
 export type GraphData = {
-  nodes: GraphNode[];
-  edges: DisplayEdge[];
+  nodes: DisplayNode[];
+  edges: GraphEdge[];
   offsets: Map<string, number | null>;
   mentions: Map<string, string>;
+  mentionPages: Map<string, number>;
   limited: boolean;
 };
 export function mergeGraph(previous: GraphData | null, page: GraphPage): GraphData {
@@ -24,7 +27,7 @@ export function mergeGraph(previous: GraphData | null, page: GraphPage): GraphDa
   offsets.set(center.id, page.nextOffset);
   for (const n of page.nodes)
     if (nodes.has(n.id) || nodes.size < GRAPH_NODE_LIMIT) nodes.set(n.id, n);
-  const edges = new Map<string, DisplayEdge>();
+  const edges = new Map<string, GraphEdge>();
   // 超过边数上限时，优先保留每个节点到展开中心的第一条连线。
   const connected = new Set<string>();
   const all = [...(previous?.edges ?? []), ...page.edges];
@@ -43,6 +46,7 @@ export function mergeGraph(previous: GraphData | null, page: GraphPage): GraphDa
     nodes: [...nodes.values()],
     edges: [...edges.values()].slice(0, GRAPH_EDGE_LIMIT),
     offsets,
+    mentionPages: previous?.mentionPages ?? new Map(),
     mentions: previous?.mentions ?? new Map(),
     limited: page.truncated || nodes.size >= GRAPH_NODE_LIMIT || edges.size >= GRAPH_EDGE_LIMIT,
   };
@@ -53,35 +57,41 @@ export function mergeMentions(
   target: string,
   page: Pick<NoteBacklinksResponse, "unlinkedMentions" | "nextCursor">,
 ): GraphData {
+  const mentionPages = new Map(graph.mentionPages);
+  mentionPages.set(target, (mentionPages.get(target) ?? 0) + 1);
   const mentions = new Map(graph.mentions);
   if (page.nextCursor) mentions.set(target, page.nextCursor);
   else mentions.delete(target);
-  if (!page.unlinkedMentions.length) return { ...graph, mentions };
+  if (!page.unlinkedMentions.length) return { ...graph, mentions, mentionPages };
   const nodes = new Map(graph.nodes.map((node) => [node.id, node]));
-  const edges = new Map(graph.edges.map((edge) => [edgeKey(edge), edge]));
+  const edges = [...graph.edges];
+  const ordinals = new Map<string, number>();
+  for (const { mention } of graph.nodes) {
+    if (mention?.target === target) ordinals.set(mention.sourceNoteId, mention.ordinal);
+  }
   for (const item of page.unlinkedMentions) {
-    const source = item.sourceNoteId;
-    if (!nodes.has(source) && nodes.size >= GRAPH_NODE_LIMIT) continue;
-    const edge = { source, target, count: 1, mentionSnippet: item.snippet };
-    const key = edgeKey(edge);
-    const previous = edges.get(key);
-    if (previous) edges.set(key, { ...previous, count: previous.count + 1 });
-    else if (edges.size < GRAPH_EDGE_LIMIT) {
-      edges.set(key, edge);
-      if (!nodes.has(source))
-        nodes.set(source, {
-          id: source,
-          title: item.sourceNoteTitle,
-          notebookName: item.sourceNotebookName,
-        });
-    }
+    if (nodes.size >= GRAPH_NODE_LIMIT || edges.length >= GRAPH_EDGE_LIMIT) break;
+    const id = ["mention", target, item.sourceNoteId, item.sourceVersion, item.matchIndex].join(
+      ":",
+    );
+    if (nodes.has(id)) continue;
+    const ordinal = (ordinals.get(item.sourceNoteId) ?? 0) + 1;
+    ordinals.set(item.sourceNoteId, ordinal);
+    nodes.set(id, {
+      id,
+      title: item.sourceNoteTitle,
+      notebookName: item.sourceNotebookName,
+      mention: { ...item, target, ordinal },
+    });
+    edges.push({ source: id, target, count: 1 });
   }
   return {
     ...graph,
     nodes: [...nodes.values()],
-    edges: [...edges.values()],
+    edges,
     mentions,
-    limited: graph.limited || nodes.size >= GRAPH_NODE_LIMIT || edges.size >= GRAPH_EDGE_LIMIT,
+    mentionPages,
+    limited: graph.limited || nodes.size >= GRAPH_NODE_LIMIT || edges.length >= GRAPH_EDGE_LIMIT,
   };
 }
 

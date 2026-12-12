@@ -1,4 +1,4 @@
-// 跨层共享的展示格式化：编辑器、反向链接与工作区列表都需要同一套相对时间文案。
+// 跨层共享的展示格式化：编辑器与工作区列表都需要同一套相对时间文案。
 export function relativeDate(timestamp: number) {
   const diff = Math.max(0, Date.now() - timestamp * 1000);
   const minutes = Math.floor(diff / 60000);

@@ -945,7 +945,6 @@ export function NoteEditor({
           key={note.id}
           onClose={() => setBacklinksOpen(false)}
           noteId={note.id}
-          noteTitle={note.title}
           onNavigateToNote={onNavigateToNote}
           onBacklinkCountChange={(count, incomplete) => {
             setBacklinkCount(count);

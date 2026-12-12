@@ -244,6 +244,15 @@ export function extractContextSnippet(
   matchEnd: number,
   maxLength = 120,
 ): string {
+  return contextSnippetWithOffset(markdown, matchStart, matchEnd, maxLength).snippet;
+}
+
+export function contextSnippetWithOffset(
+  markdown: string,
+  matchStart: number,
+  matchEnd: number,
+  maxLength = 120,
+) {
   // One extra character beyond the snippet tells us whether it cuts the line.
   const beforeStart = Math.max(0, matchStart - maxLength - 1);
   const before = markdown.slice(beforeStart, matchStart);
@@ -252,13 +261,17 @@ export function extractContextSnippet(
   const nextBreak = after.indexOf("\n");
   const lineEnd = matchEnd + (nextBreak === -1 ? after.length : nextBreak);
 
-  if (lineEnd - lineStart <= maxLength) return markdown.slice(lineStart, lineEnd).trim();
+  const fits = lineEnd - lineStart <= maxLength;
   const remaining = Math.max(0, maxLength - (matchEnd - matchStart));
-  const start = Math.max(lineStart, matchStart - Math.floor(remaining / 2));
-  const end = Math.min(lineEnd, Math.max(matchEnd, start + maxLength));
+  const start = fits ? lineStart : Math.max(lineStart, matchStart - Math.floor(remaining / 2));
+  const end = fits ? lineEnd : Math.min(lineEnd, Math.max(matchEnd, start + maxLength));
   const prefix = start > lineStart ? "…" : "";
   const suffix = end < lineEnd ? "…" : "";
-  return `${prefix}${markdown.slice(start, end).trim()}${suffix}`;
+  const text = markdown.slice(start, end);
+  return {
+    snippet: prefix + text.trim() + suffix,
+    snippetOffset: prefix.length + matchStart - start - (text.length - text.trimStart().length),
+  };
 }
 
 export type UnlinkedMentionMatch = {

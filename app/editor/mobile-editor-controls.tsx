@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import {
-  ArrowLeftRight,
+  Network,
   ChevronLeft,
   ImageDown,
   ImagePlus,
@@ -193,8 +193,8 @@ export function MobileEditorHeader({
             </button>
             {!deleted && onBacklinks && (
               <button type="button" role="menuitem" onClick={() => runAction(onBacklinks)}>
-                <ArrowLeftRight size={18} />
-                反向链接
+                <Network size={18} />
+                关系图谱
                 {backlinkCount > 0
                   ? ` (${backlinkCount}${backlinkCountIncomplete ? "+" : ""})`
                   : ""}

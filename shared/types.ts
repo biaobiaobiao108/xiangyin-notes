@@ -154,6 +154,7 @@ export type NoteLinkSummary = {
 };
 
 export type UnlinkedMention = {
+  snippetOffset: number;
   sourceNoteId: string;
   sourceNoteTitle: string;
   sourceNotebookName: string;

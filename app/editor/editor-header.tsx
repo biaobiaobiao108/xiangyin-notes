@@ -1,6 +1,6 @@
 import type { MutableRefObject, RefObject } from "react";
 import {
-  ArrowLeftRight,
+  Network,
   CheckCircle,
   ChevronLeft,
   CircleAlert,
@@ -270,13 +270,13 @@ export function EditorHeader({
           <button
             className={`icon-button ${backlinksOpen ? "is-active" : ""}`}
             type="button"
-            aria-label={`反向链接${
+            aria-label={`关系图谱${
               backlinkCount > 0 ? ` (${backlinkCount}${backlinkCountIncomplete ? "+" : ""})` : ""
             }`}
             onClick={() => onOpenBacklinks()}
             disabled={editorLocked}
           >
-            <ArrowLeftRight size={18} strokeWidth={1.8} />
+            <Network size={18} strokeWidth={1.8} />
             {backlinkCount > 0 && (
               <span className="icon-badge">
                 {backlinkCount}

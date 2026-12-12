@@ -41,14 +41,15 @@ self.onmessage = ({ data }: MessageEvent<LayoutInput>) => {
   }
   simulation.stop().force("links", null);
   const old = new Map(particles.map((n) => [n.id, n]));
-  const anchor = particles[data.anchor] ?? { x: 0, y: 0 };
+  const anchor = old.get(data.ids[data.anchor]) ?? { x: 0, y: 0 };
   reduced = data.reduced;
+  let added = 0;
   particles = data.ids.map((id, i) => {
     const existing = old.get(id);
     if (existing) return { ...existing, fx: existing.x, fy: existing.y };
     if (!i) return { id, x: 0, y: 0, fx: 0, fy: 0 };
     const angle = i * 2.39996323;
-    const radius = 54 * Math.sqrt(i - old.size + 1);
+    const radius = 54 * Math.sqrt(++added + 1);
     return { id, x: anchor.x + radius * Math.cos(angle), y: anchor.y + radius * Math.sin(angle) };
   });
   const pairs = new Map<string, { source: number; target: number }>();

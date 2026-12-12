@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { mergeGraph, mergeMentions } from "../app/editor/graph-model";
+import { mergeGraph, mergeMentions, noteIds, sourceId } from "../app/editor/graph-model";
 import type { GraphPage } from "../shared/note-graph";
 
 function page(root: number, start: number, size: number): GraphPage {
@@ -55,6 +55,7 @@ function mention(sourceNoteId: string, matchIndex = 0) {
     sourceNoteTitle: "同名",
     sourceNotebookName: "笔记",
     snippet: "提及片段" + matchIndex,
+    snippetOffset: 0,
     matchIndex,
     matchText: "目标",
     sourceVersion: 1,
@@ -62,37 +63,39 @@ function mention(sourceNoteId: string, matchIndex = 0) {
   };
 }
 
-test("mentions keep separate dashed edges for linked notes and aggregate matches across pages", () => {
+test("every occurrence has a separate point even when the source already links to its target", () => {
   const root = page(0, 1, 1);
   root.edges.push({ source: "1", target: "0", count: 2 });
   const first = mergeMentions(mergeGraph(null, root), "0", {
     unlinkedMentions: [mention("1"), mention("2")],
     nextCursor: "more",
   });
-  expect(first.nodes.map((n) => n.id)).toEqual(["0", "1", "2"]);
-  expect(first.mentions.get("0")).toBe("more");
   const second = mergeMentions(first, "0", {
     unlinkedMentions: [mention("1", 15), mention("2", 30)],
     nextCursor: null,
   });
-  const expanded = mergeGraph(second, page(2, 3, 1));
+  const expanded = mergeGraph(second, page(1, 3, 1));
+  const points = expanded.nodes.filter((n) => n.mention);
+  expect(points.map(sourceId)).toEqual(["1", "2", "1", "2"]);
+  expect(points.map((n) => n.mention?.ordinal)).toEqual([1, 1, 2, 2]);
+  expect(points.map((n) => n.mention?.matchIndex)).toEqual([0, 0, 15, 30]);
+  expect(new Set(points.map((n) => n.id)).size).toBe(4);
+  expect(noteIds(expanded)).toEqual(["0", "1", "3"]);
   expect(expanded.edges).toContainEqual({ source: "1", target: "0", count: 2 });
-  for (const source of ["1", "2"])
-    expect(expanded.edges).toContainEqual({
-      source,
-      target: "0",
-      count: 2,
-      mentionSnippet: "提及片段0",
-    });
-  expect(expanded.edges).toHaveLength(5);
+  for (const point of points)
+    expect(expanded.edges).toContainEqual({ source: point.id, target: "0", count: 1 });
   expect(expanded.mentions.has("0")).toBe(false);
-  expect(first.edges.at(-1)?.count).toBe(1);
+  expect(first.mentions.get("0")).toBe("more");
+  const repeated = mergeMentions(expanded, "0", { unlinkedMentions: [mention("1", 15)] });
+  expect(repeated.nodes).toHaveLength(expanded.nodes.length);
+  const other = mergeMentions(expanded, "3", { unlinkedMentions: [mention("1", 15)] });
+  expect(other.nodes).toHaveLength(expanded.nodes.length + 1);
 });
 
 test("a mention-only graph stays connected and respects the node limit", () => {
   const root = mergeGraph(null, page(0, 1, 0));
   const graph = mergeMentions(root, "0", {
-    unlinkedMentions: Array.from({ length: 501 }, (_, i) => mention(String(i + 1))),
+    unlinkedMentions: Array.from({ length: 501 }, (_, i) => mention("1", i * 3)),
   });
   expect(graph.nodes).toHaveLength(500);
   expect(graph.edges).toHaveLength(499);

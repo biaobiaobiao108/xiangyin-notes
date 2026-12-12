@@ -1,4 +1,10 @@
-import type { GraphData, LayoutInput, LayoutFrame, Point } from "./graph-model";
+import {
+  sourceId,
+  type GraphData,
+  type LayoutInput,
+  type LayoutFrame,
+  type Point,
+} from "./graph-model";
 
 declare const GRAPH_WORKER_URL: string;
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -32,6 +38,8 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
     busy = false,
     timer = 0;
   let coords: Float32Array = new Float32Array(0);
+  let noteIds: string[] = [],
+    mentions: boolean[] = [];
   let ids: string[] = [],
     labels: string[] = [],
     order: number[] = [],
@@ -139,7 +147,8 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
       else grid.set(key, [i]);
     }
     const focus = hover >= 0 ? hover : selected;
-    const related = (i: number) => focus < 0 || i === focus || neighbors[focus].has(i);
+    const related = (i: number) =>
+      focus < 0 || i === focus || neighbors[focus].has(i) || noteIds[focus] === noteIds[i];
     for (const active of [false, true]) {
       if (active && focus < 0) continue;
       ctx.strokeStyle = active ? colors.accent : colors.muted;
@@ -166,7 +175,6 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
           ctx.moveTo(p.x, p.y);
           let from = p;
           if (mention) {
-            // 实线与提及可能同时存在，弧线让两个方向的提及也能分开。
             const bend = Math.min(0.18, 36 / Math.max(1, distance(p, q)));
             from = {
               x: (p.x + q.x) / 2 - (q.y - p.y) * bend,
@@ -204,6 +212,11 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.arc(x, y, r, 0, Math.PI * 2);
+        if (mentions[i]) {
+          ctx.strokeStyle = ctx.fillStyle;
+          ctx.fillStyle = colors.paper;
+          ctx.lineWidth = 1.5;
+        }
         ctx.fill();
         ctx.stroke();
         if (i === selected || i === hover || !i) {
@@ -269,10 +282,20 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
   };
   worker.onerror = actions.error;
   function update(graph: GraphData, anchorId: string) {
+    if (pointers.size) {
+      release();
+      pointers.clear();
+    }
+    lastTap = null;
+    hover = -1;
+    grid.clear();
     ids = graph.nodes.map((n) => n.id);
+    noteIds = graph.nodes.map(sourceId);
+    mentions = graph.nodes.map((n) => !!n.mention);
     labels = graph.nodes.map((n) => {
       const chars = Array.from(n.title.trim() || "未命名笔记");
-      return chars.length > 16 ? chars.slice(0, 15).join("") + "…" : chars.join("");
+      const title = chars.length > 16 ? chars.slice(0, 15).join("") + "…" : chars.join("");
+      return n.mention ? title + " · " + n.mention.ordinal : title;
     });
     const indices = new Map(ids.map((id, i) => [id, i]));
     neighbors = ids.map(() => new Set<number>());
@@ -283,7 +306,7 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
         b = indices.get(e.target)!;
       neighbors[a].add(b);
       neighbors[b].add(a);
-      (e.mentionSnippet === undefined ? edges : dashed).push([a, b]);
+      (mentions[a] ? dashed : edges).push([a, b]);
     }
     order = ids.map((_, i) => i).sort((a, b) => neighbors[b].size - neighbors[a].size);
     send({
@@ -408,7 +431,7 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
         lastTap = null;
       } else {
         actions.select(id);
-        lastTap = id ? { id, time, point: origin } : null;
+        lastTap = id ? { id: noteIds[drag], time, point: origin } : null;
       }
     }
     release();
@@ -420,7 +443,7 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
     "keydown",
     (e) => {
       if (e.isComposing || e.keyCode === 229 || e.ctrlKey || e.metaKey) return;
-      if (e.key === "Enter") actions.open(ids[Math.max(0, selected)]);
+      if (e.key === "Enter") actions.open(noteIds[Math.max(0, selected)]);
       else if (e.key === " ") actions.select(ids[Math.max(0, selected)]);
       else if (["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp"].includes(e.key)) {
         const next =

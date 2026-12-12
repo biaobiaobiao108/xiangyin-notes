@@ -21,7 +21,6 @@
   font-size: 12px;
   font-weight: 500;
 }
-.graph-switch,
 .graph-controls,
 .graph-buttons,
 .graph-actions {
@@ -29,13 +28,6 @@
   align-items: center;
   gap: 4px;
 }
-.graph-switch {
-  margin-left: auto;
-  background: var(--surface-muted);
-  padding: 4px;
-  border-radius: var(--radius-md);
-}
-.graph-switch button,
 .graph-buttons button,
 .graph-actions button,
 .graph-status button {
@@ -55,11 +47,6 @@
   transition:
     background-color var(--motion-fast),
     transform var(--motion-micro);
-}
-.graph-switch button[aria-pressed="true"] {
-  color: var(--accent-ink);
-  background: var(--surface);
-  box-shadow: 0 1px 4px var(--border);
 }
 .graph-buttons button,
 .graph-actions button,
@@ -236,7 +223,7 @@
   opacity: 0.6;
 }
 @media (hover: hover) {
-  :is(.graph-actions, .graph-buttons, .graph-switch, .graph-status) button:hover {
+  :is(.graph-actions, .graph-buttons, .graph-status) button:hover {
     background: var(--surface-hover);
   }
 }
@@ -253,13 +240,8 @@
     height: calc(100% - min(44%, 360px));
   }
   .backlinks-dialog .graph-full-toggle,
-  .graph-switch span,
   .backlinks-dialog-header-icon {
     display: none;
-  }
-  .graph-switch button {
-    width: 36px;
-    padding: 4px;
   }
   .graph-detail {
     top: auto;

@@ -1,18 +1,22 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { Expand, Minus, Plus, X, ExternalLink, Network, Focus } from "lucide-react";
 import type { GraphNode, GraphReference } from "../../shared/note-graph";
-import { api } from "../api";
+import { api, ApiError } from "../api";
 import { FloatingScrollbar } from "../floating-scrollbar";
-import { cleanDisplayTitle, cleanSnippetForDisplay } from "./backlink-display";
+import { cleanDisplayTitle, highlightSnippetParts } from "./backlink-display";
 import { attachGraph } from "./graph-canvas";
-import { mergeGraph, mergeMentions, type GraphData } from "./graph-model";
+import {
+  mergeGraph,
+  mergeMentions,
+  noteIds,
+  sourceId,
+  type MentionPoint,
+  type GraphData,
+} from "./graph-model";
 
-function References({ node, graph }: { node: GraphNode; graph: GraphData }) {
-  const mentions = graph.edges.filter(
-    (edge) =>
-      edge.mentionSnippet !== undefined && (edge.source === node.id || edge.target === node.id),
-  );
-  const titles = new Map(graph.nodes.map((n) => [n.id, n.title]));
+import { GraphMention, refreshGraphAfterLink } from "./graph-mentions";
+
+function References({ node }: { node: GraphNode }) {
   const [refs, setRefs] = useState<GraphReference[]>([]);
   const [more, setMore] = useState(false);
   const [error, setError] = useState(false);
@@ -38,19 +42,6 @@ function References({ node, graph }: { node: GraphNode; graph: GraphData }) {
   }, [node.id, offset, retry]);
   return (
     <>
-      {mentions.map((edge) => {
-        const incoming = edge.target === node.id;
-        return (
-          <article key={edge.source + ":" + edge.target}>
-            <strong>
-              {incoming ? "被提及于" : "提及"} ·{" "}
-              {cleanDisplayTitle(titles.get(incoming ? edge.source : edge.target))}
-              {edge.count > 1 && ` · ${edge.count} 次`}
-            </strong>
-            <p>{cleanSnippetForDisplay(edge.mentionSnippet!)}</p>
-          </article>
-        );
-      })}
       {refs.map((ref, i) => {
         const incoming = ref.target === node.id;
         return (
@@ -60,7 +51,17 @@ function References({ node, graph }: { node: GraphNode; graph: GraphData }) {
               {cleanDisplayTitle(incoming ? ref.sourceTitle : ref.targetTitle)}
               {ref.count > 1 && ` · ${ref.count} 次`}
             </strong>
-            <p>{cleanSnippetForDisplay(ref.snippet, ref.target, ref.targetTitle)}</p>
+            <p>
+              {highlightSnippetParts(ref.snippet, ref.targetTitle, ref.target).map((part, index) =>
+                part.highlighted ? (
+                  <mark className="backlink-snippet-mark" key={index}>
+                    {part.text}
+                  </mark>
+                ) : (
+                  part.text
+                ),
+              )}
+            </p>
           </article>
         );
       })}
@@ -87,7 +88,7 @@ function References({ node, graph }: { node: GraphNode; graph: GraphData }) {
         >
           更多引用
         </button>
-      ) : !refs.length && !mentions.length ? (
+      ) : !refs.length ? (
         <p>暂无引用</p>
       ) : null}
     </>
@@ -99,9 +100,17 @@ type Props = {
   selected: string | null;
   onSelect: (id: string | null) => void;
   onOpen: (id: string) => void;
-  onCount: (count: number) => void;
+  onCount: (count: number, mentions: number) => void;
+  onBacklinkCountChange?: (count: number, incomplete: boolean) => void;
 };
-export default function NoteGraph({ noteId, selected, onSelect, onOpen, onCount }: Props) {
+export default function NoteGraph({
+  noteId,
+  selected,
+  onSelect,
+  onOpen,
+  onCount,
+  onBacklinkCountChange,
+}: Props) {
   const [center, setCenter] = useState(noteId);
   const [graph, setGraph] = useState<GraphData | null>(null);
   const [query, setQuery] = useState<{ id: string; offset: number; cursor?: string }>({
@@ -116,10 +125,26 @@ export default function NoteGraph({ noteId, selected, onSelect, onOpen, onCount 
   const scroll = useRef<HTMLDivElement>(null);
   const select = useEffectEvent(onSelect);
   const open = useEffectEvent(onOpen);
-  const count = useEffectEvent(onCount);
+  const count = useEffectEvent((next: GraphData) =>
+    onCount(new Set(next.nodes.map(sourceId)).size, next.nodes.filter((n) => n.mention).length),
+  );
+  useLayoutEffect(() => {
+    if (graph) count(graph);
+  }, [graph]);
+  const [pending, setPending] = useState<MentionPoint | null>(null);
+  const [notice, setNotice] = useState("");
+  const linkRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => linkRequest.current?.abort(), []);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(""), 4000);
+    return () => clearTimeout(timer);
+  }, [notice]);
   const current = useEffectEvent(() => graph);
   const ready = !!graph;
   const node = graph?.nodes.find((n) => n.id === selected);
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
@@ -131,13 +156,12 @@ export default function NoteGraph({ noteId, selected, onSelect, onOpen, onCount 
           const page = await api.getGraph(
             query.id,
             query.offset,
-            next?.nodes.map((n) => n.id) ?? [],
+            next ? noteIds(next) : [],
             signal,
           );
           if (signal.aborted) return;
           next = mergeGraph(next, page);
           setGraph(next);
-          count(next.nodes.length);
         }
         if (!next || next.limited || query.offset !== 0) return;
         scanning = true;
@@ -146,7 +170,6 @@ export default function NoteGraph({ noteId, selected, onSelect, onOpen, onCount 
           return;
         next = mergeMentions(next, query.id, page);
         setGraph(next);
-        count(next.nodes.length);
       } catch {
         if (!signal.aborted) setError(scanning ? "提及加载失败" : "图谱加载失败");
       } finally {
@@ -191,8 +214,64 @@ export default function NoteGraph({ noteId, selected, onSelect, onOpen, onCount 
     onSelect(null);
     setCenter(id);
     setGraph(null);
-    onCount(0);
+    onCount(0, 0);
     load(id);
+  }
+  async function link(match: MentionPoint) {
+    if (!graph || linkRequest.current || loading) return;
+    const controller = new AbortController();
+    linkRequest.current = controller;
+    const { signal } = controller;
+    setPending(match);
+    setNotice("");
+    let saved = false;
+    try {
+      await api.linkMention(match.target, {
+        sourceNoteId: match.sourceNoteId,
+        sourceVersion: match.sourceVersion,
+        matchStart: match.matchIndex,
+        matchEnd: match.matchIndex + match.matchText.length,
+        matchText: match.matchText,
+      });
+      if (signal.aborted) return;
+      saved = true;
+      const next = await refreshGraphAfterLink(graph, match, signal);
+      if (signal.aborted) return;
+      setGraph(next);
+      if (selectedRef.current === selected) {
+        onSelect(match.sourceNoteId);
+        canvasRef.current?.focus({ preventScroll: true });
+      } else if (selectedRef.current && !next.nodes.some((n) => n.id === selectedRef.current))
+        onSelect(null);
+      setNotice("已添加链接");
+      if (match.target === noteId && onBacklinkCountChange) {
+        try {
+          const { counts } = await api.getBacklinkCounts(noteId, { signal });
+          if (!signal.aborted)
+            onBacklinkCountChange(
+              counts.linkedReferences + counts.unlinkedMentions,
+              !counts.unlinkedMentionsComplete,
+            );
+        } catch {
+          if (!signal.aborted) setNotice("已添加链接，徽标更新失败");
+        }
+      }
+    } catch (reason) {
+      if (signal.aborted) return;
+      if (saved || (reason instanceof ApiError && [404, 409].includes(reason.status))) {
+        reset(center);
+        setNotice(
+          saved
+            ? "已添加链接，正在重新加载图谱"
+            : reason instanceof ApiError
+              ? reason.message
+              : "提及已变化，请重新选择",
+        );
+      } else setNotice(reason instanceof ApiError ? reason.message : "添加链接失败，请重试");
+    } finally {
+      linkRequest.current = null;
+      if (!signal.aborted) setPending(null);
+    }
   }
   function retry() {
     if (error === "图谱布局失败") reset(center);
@@ -206,7 +285,11 @@ export default function NoteGraph({ noteId, selected, onSelect, onOpen, onCount 
     return (
       cursor &&
       !graph?.limited && (
-        <button className="secondary-button" disabled={loading} onClick={() => load(id, 0, cursor)}>
+        <button
+          className="secondary-button"
+          disabled={loading || !!pending}
+          onClick={() => load(id, 0, cursor)}
+        >
           加载更多提及
         </button>
       )
@@ -250,15 +333,19 @@ export default function NoteGraph({ noteId, selected, onSelect, onOpen, onCount 
             </button>
           </div>
           <div className="graph-actions">
-            {graph.edges.some((e) => e.mentionSnippet !== undefined) && (
+            {graph.nodes.some((n) => n.mention) && (
               <span className="graph-mention-key">未链接提及</span>
             )}
-            {center !== noteId && <button onClick={() => reset(noteId)}>返回当前笔记</button>}
+            {center !== noteId && (
+              <button disabled={!!pending} onClick={() => reset(noteId)}>
+                返回当前笔记
+              </button>
+            )}
             {graph.limited ? (
               <span role="status">已达显示上限，选中笔记可切换中心</span>
             ) : (
               next != null && (
-                <button disabled={loading} onClick={() => load(center, next)}>
+                <button disabled={loading || !!pending} onClick={() => load(center, next)}>
                   加载更多
                 </button>
               )
@@ -274,7 +361,10 @@ export default function NoteGraph({ noteId, selected, onSelect, onOpen, onCount 
             <aside className="graph-detail" aria-label="笔记详情">
               <header>
                 <div aria-live="polite">
-                  <small>{node.notebookName}</small>
+                  <small>
+                    {node.notebookName}
+                    {node.mention && " · 第 " + node.mention.ordinal + " 处提及"}
+                  </small>
                   <h3>{cleanDisplayTitle(node.title)}</h3>
                 </div>
                 <button
@@ -289,21 +379,25 @@ export default function NoteGraph({ noteId, selected, onSelect, onOpen, onCount 
                 </button>
               </header>
               <div className="graph-buttons">
-                <button onClick={() => onOpen(node.id)}>
+                <button onClick={() => onOpen(sourceId(node))}>
                   <ExternalLink size={14} />
                   打开笔记
                 </button>
-                {!graph.limited && expansion !== null && (
-                  <button disabled={loading} onClick={() => load(node.id, expansion ?? 0)}>
+                {!node.mention && !graph.limited && expansion !== null && (
+                  <button
+                    disabled={loading || !!pending}
+                    onClick={() => load(node.id, expansion ?? 0)}
+                  >
                     <Network size={14} />
                     {expansion ? "继续展开" : "展开关联"}
                   </button>
                 )}
-                {node.id !== center && (
+                {sourceId(node) !== center && (
                   <button
                     className="icon-button"
                     aria-label="以此笔记为中心"
-                    onClick={() => reset(node.id)}
+                    disabled={!!pending}
+                    onClick={() => reset(sourceId(node))}
                   >
                     <Focus size={16} />
                   </button>
@@ -312,7 +406,17 @@ export default function NoteGraph({ noteId, selected, onSelect, onOpen, onCount 
               <div className="graph-scroll">
                 <div ref={scroll} id="graph-references" className="floating-scrollbar-target">
                   {node.id !== center && moreMentions(node.id)}
-                  <References key={node.id} node={node} graph={graph} />
+                  {node.mention ? (
+                    <GraphMention
+                      match={node.mention}
+                      title={graph.nodes.find((n) => n.id === node.mention?.target)?.title}
+                      disabled={loading || !!pending}
+                      busy={node.mention === pending}
+                      onLink={() => void link(node.mention!)}
+                    />
+                  ) : (
+                    <References key={node.id} node={node} />
+                  )}
                 </div>
                 <FloatingScrollbar
                   scrollTargetRef={scroll}
@@ -324,6 +428,11 @@ export default function NoteGraph({ noteId, selected, onSelect, onOpen, onCount 
             </aside>
           )}
         </>
+      )}
+      {notice && !loading && !error && (
+        <div role="status" className="graph-status">
+          {notice}
+        </div>
       )}
       {(loading || error) && (
         <div className="graph-status" role="status">

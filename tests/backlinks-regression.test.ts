@@ -583,3 +583,35 @@ test("graph mention pages match the backlink list without returning linked rows"
   await request("/api/notes/" + source.id, "PATCH", { version: 1, deleted: true });
   expect((await request(path + "?mentionsOnly=1")).body.unlinkedMentions).toEqual([]);
 });
+
+test("linking the second point on one line preserves both other occurrences and refreshes their offsets", async () => {
+  const target = await createNote("知识管理");
+  const prefix = "  📝 知识管理与";
+  const content = prefix + "知识管理，还有知识管理。";
+  const source = await createNote("阅读路径", content);
+  const path = "/api/notes/" + target.id;
+  const matches = async () =>
+    (await request(path + "/backlinks?mentionsOnly=1")).body.unlinkedMentions;
+  const before = await matches();
+  expect(before).toHaveLength(3);
+  const chosen = before[1];
+  expect(chosen.matchIndex).toBe(prefix.length);
+  expect(chosen.snippet.slice(0, chosen.snippetOffset)).toBe(prefix.trimStart());
+  const payload = {
+    sourceNoteId: source.id,
+    sourceVersion: chosen.sourceVersion,
+    matchStart: chosen.matchIndex,
+    matchEnd: chosen.matchIndex + chosen.matchText.length,
+    matchText: chosen.matchText,
+  };
+  expect((await request(path + "/link-mention", "POST", payload)).response.status).toBe(200);
+  const updated = (await request("/api/notes/" + source.id)).body.note;
+  expect(updated.contentMarkdown).toBe(prefix + "[[" + target.id + "|知识管理]]，还有知识管理。");
+  const remaining = await matches();
+  expect(remaining).toHaveLength(2);
+  expect(remaining[1].sourceVersion).toBe(updated.version);
+  expect(remaining[1].matchIndex).toBe(updated.contentMarkdown.lastIndexOf("知识管理"));
+  expect((await request(path + "/link-mention", "POST", payload)).body.error.code).toBe(
+    "VERSION_CONFLICT",
+  );
+});

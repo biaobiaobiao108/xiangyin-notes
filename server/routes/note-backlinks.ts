@@ -6,7 +6,7 @@ import type {
 } from "../../shared/types";
 import {
   countUnlinkedMentionsInMarkdown,
-  extractContextSnippet,
+  contextSnippetWithOffset,
   iterateUnlinkedMentionsInMarkdown,
   linkMentionInMarkdown,
 } from "../../shared/wiki-links";
@@ -406,7 +406,7 @@ export async function handleNoteBacklinksRoute(
             sourceNoteId: candidate.id,
             sourceNoteTitle: candidate.title,
             sourceNotebookName: candidate.notebook_name,
-            snippet: extractContextSnippet(sourceMarkdown, mention.start, mention.end),
+            ...contextSnippetWithOffset(sourceMarkdown, mention.start, mention.end),
             matchIndex: mention.start,
             matchText: mention.matchText,
             sourceVersion: candidate.version,
@@ -528,7 +528,8 @@ export async function handleNoteBacklinksRoute(
       })
       .immediate();
     if (failure) return failure;
-    publishWorkspaceChange(options, user.id, { resource: "notes", noteId: sourceNoteId }, request);
+    // 图谱可能修改当前窗格或分屏打开的来源笔记，发起端也需要刷新。
+    publishWorkspaceChange(options, user.id, { resource: "notes", noteId: sourceNoteId });
 
     return json({ ok: true });
   }

@@ -311,11 +311,6 @@ export const api = {
       `/api/notes/${id}/graph?references&offset=${offset}`,
       { signal },
     ),
-  getBacklinks: (noteId: string, options?: RequestOptions, cursor?: string) =>
-    request<NoteBacklinksResponse>(
-      `/api/notes/${noteId}/backlinks${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`,
-      options,
-    ),
   getGraphMentions: (id: string, signal: AbortSignal, cursor?: string) =>
     request<Pick<NoteBacklinksResponse, "unlinkedMentions" | "nextCursor">>(
       `/api/notes/${id}/backlinks?mentionsOnly=1${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
