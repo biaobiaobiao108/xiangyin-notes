@@ -906,3 +906,26 @@ test("v24 counts historical UUID references without changing note content or lin
     database.close();
   }
 });
+
+test("v25 normalizes legacy task text without modifying the note or completion state", async () => {
+  const database = await createExpectedSchemaDatabase(24);
+  try {
+    database.exec(`
+      INSERT INTO users(id,username,password_hash,password_salt,created_at) VALUES('u','u','h','s',1);
+      INSERT INTO notebooks(id,user_id,name,created_at,updated_at) VALUES('b','u','B',1,1);
+    `);
+    const markdown = "- [x] 这_重点_内容";
+    const id = createNote(database, "u", "b", "测试", markdown);
+    database.query("UPDATE note_tasks SET text = ? WHERE note_id = ?").run("这_重点_内容", id);
+    applyMigrations(database);
+    expect(database.query("SELECT text,done FROM note_tasks").all()).toEqual([
+      { text: "这重点内容", done: 1 },
+    ]);
+    expect(database.query("SELECT content_markdown,version FROM notes").get()).toEqual({
+      content_markdown: markdown,
+      version: 1,
+    });
+  } finally {
+    database.close();
+  }
+});

@@ -185,6 +185,15 @@ const code = "[[11111111-1111-4111-8111-111111111111|代码中的伪链接]]";
     expect(findUnlinkedMentionsInMarkdown(repeatedIntervals, "Alpha")).toHaveLength(256);
   });
 
+  test("keeps plain mentions around repeated URLs and respects backslash parity", () => {
+    const url = "<https://example.org/Alpha>";
+    const text = "> " + url + " Alpha " + url + "\r\n> \\Alpha \\\\Alpha";
+    expect(findUnlinkedMentionsInMarkdown(text, "Alpha").map((m) => m.start)).toEqual([
+      text.indexOf(" Alpha ") + 1,
+      text.lastIndexOf("Alpha"),
+    ]);
+  });
+
   test("counts mentions without snippets and reports whether the cap was reached", () => {
     const markdown = "Alpha\n\n`Alpha`\n\nAlpha\n\n[Alpha](https://example.com)\n\nAlpha";
     expect(countUnlinkedMentionsInMarkdown(markdown, "Alpha", 10)).toEqual({

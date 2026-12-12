@@ -1,6 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { Database } from "bun:sqlite";
+import { extractMarkdownTasks } from "../shared/tasks";
 import { snapshotSchema } from "./schema-snapshot";
 import {
   rebuildNoteShortSearchIndex,
@@ -20,7 +21,7 @@ const DEFAULT_CACHE_SIZE_KIB = 20_000;
 const BASELINE_SCHEMA_VERSION = 1;
 
 export const MIN_SUPPORTED_SCHEMA_VERSION = BASELINE_SCHEMA_VERSION;
-export const CURRENT_SCHEMA_VERSION = 24;
+export const CURRENT_SCHEMA_VERSION = 25;
 export const SEARCH_INDEX_REBUILD_KEY = "search-index-rebuild-required";
 export const NOTE_SEARCH_REVISION_KEY = "note-search-revision";
 
@@ -697,6 +698,28 @@ const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
           for (const [target, link] of indexNoteLinks(note.content_markdown)) {
             if (link.count > 1) update.run(link.count, note.id, target);
           }
+          cursor = note.id;
+        }
+      }
+    },
+  },
+  {
+    sourceVersion: 24,
+    targetVersion: 25,
+    migrate: (database) => {
+      // Only inline formatting changed. Preserve task order, completion and counts.
+      const read = database.query<{ id: string; content_markdown: string }, [string]>(`
+        SELECT id, content_markdown FROM notes n WHERE id > ?
+        AND EXISTS (SELECT 1 FROM note_tasks WHERE note_id = n.id)
+        ORDER BY id LIMIT 16`);
+      const update = database.query(
+        "UPDATE note_tasks SET text = ? WHERE note_id = ? AND ordinal = ? AND text != ?",
+      );
+      let cursor = "";
+      for (let rows = read.all(cursor); rows.length; rows = read.all(cursor)) {
+        for (const note of rows) {
+          for (const task of extractMarkdownTasks(note.content_markdown))
+            update.run(task.text, note.id, task.ordinal, task.text);
           cursor = note.id;
         }
       }

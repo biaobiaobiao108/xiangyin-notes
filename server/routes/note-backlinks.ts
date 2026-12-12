@@ -7,6 +7,7 @@ import type {
 import {
   countUnlinkedMentionsInMarkdown,
   contextSnippetWithOffset,
+  extractWikiLinks,
   iterateUnlinkedMentionsInMarkdown,
   linkMentionInMarkdown,
 } from "../../shared/wiki-links";
@@ -511,6 +512,12 @@ export async function handleNoteBacklinksRoute(
         );
         if (!validText(newContent, NOTE_CONTENT_MAX_LENGTH))
           return jsonError(413, "NOTE_TOO_LARGE", "笔记标题或正文超出长度限制");
+        if (
+          !extractWikiLinks(newContent).some(
+            (link) => link.start === matchStart && link.target === targetNote.id,
+          )
+        )
+          return jsonError(409, "MENTION_STALE", "无法在此处添加链接，请重新选择");
         if (
           !updateNoteInTransaction(
             database,

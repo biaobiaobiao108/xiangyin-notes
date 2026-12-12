@@ -9,6 +9,8 @@ type BlockToken = {
   text?: string;
   tokens?: BlockToken[];
   items?: BlockToken[];
+  header?: { tokens: BlockToken[] }[];
+  rows?: { tokens: BlockToken[] }[][];
 };
 
 function sourceLineIntervals(source: string): MarkdownInterval[] {
@@ -36,9 +38,57 @@ function sourceLineIntervals(source: string): MarkdownInterval[] {
 /** Finds fenced and indented block code using the same Markdown grammar as the editor. */
 export function findCodeFenceIntervals(markdown: string): MarkdownInterval[] {
   if (!/[`~]{3}|\t| {4}/u.test(markdown)) return [];
-  const intervals: MarkdownInterval[] = [];
+  return markdownBlocks(markdown).code;
+}
+
+function collectInlineLinks(
+  markdown: string,
+  token: BlockToken,
+  range: MarkdownInterval,
+  links: MarkdownInterval[],
+) {
+  const table = token.type === "table";
+  const block = markdown.slice(range.start, range.end);
+  // Marked strips container prefixes, normalizes CRLF and unescapes table pipes.
+  // Match inline tokens in document order against the original source.
+  let position = 0;
+  const visit = (children: BlockToken[]) => {
+    for (const child of children) {
+      if (child.type !== "link" && child.type !== "image" && child.tokens?.length) {
+        visit(child.tokens);
+        continue;
+      }
+      const protectedLink = child.type === "link" || child.type === "image";
+      const from = position;
+      let first = -1;
+      for (const line of child.raw.split("\n")) {
+        if (!line) continue;
+        const raw = table ? line.replaceAll("|", "\\|") : line;
+        const offset = block.indexOf(raw, position);
+        if (offset < 0) {
+          if (protectedLink) links.push(range);
+          position = from;
+          break;
+        }
+        if (first < 0) first = offset;
+        position = offset + raw.length;
+      }
+      if (protectedLink && first >= 0 && position > from)
+        links.push({ start: range.start + first, end: range.start + position });
+    }
+  };
+  if (table) {
+    for (const cell of token.header ?? []) visit(cell.tokens);
+    for (const row of token.rows ?? []) for (const cell of row) visit(cell.tokens);
+  } else if (token.tokens) visit(token.tokens);
+}
+
+function markdownBlocks(markdown: string, scanLinks = false) {
+  const code: MarkdownInterval[] = [];
+  const links: MarkdownInterval[] = [];
+  const tables: MarkdownInterval[] = [];
   const normalized = markdown.replace(/\r\n|\r/g, "\n");
-  const tokens = new Lexer().blockTokens(normalized);
+  const tokens = scanLinks ? Lexer.lex(normalized) : new Lexer().blockTokens(normalized);
   const process = (children: BlockToken[], source: string, lines: MarkdownInterval[]) => {
     const lineStarts = [0];
     for (let index = 0; index < source.length; index += 1) {
@@ -59,35 +109,32 @@ export function findCodeFenceIntervals(markdown: string): MarkdownInterval[] {
       const start = source.indexOf(token.raw, cursor);
       if (start === -1) continue;
       cursor = start + token.raw.length;
-      if (
-        token.type !== "code" &&
-        token.type !== "blockquote" &&
-        token.type !== "list" &&
-        token.type !== "list_item"
-      )
+      if (!scanLinks && !["code", "blockquote", "list", "list_item", "table"].includes(token.type))
         continue;
       const tokenLines = lines.slice(lineAt(start), lineAt(cursor - 1) + 1);
-
-      if (token.type === "code") {
-        intervals.push({
-          start: tokenLines[0]!.start,
-          end: tokenLines[tokenLines.length - 1]!.end,
-        });
-        continue;
-      }
-
-      if (token.type === "list" && token.items) {
+      if (!tokenLines.length) continue;
+      const range = { start: tokenLines[0]!.start, end: tokenLines[tokenLines.length - 1]!.end };
+      if (token.type === "table") tables.push(range);
+      if (token.type === "code") code.push(range);
+      else if (token.type === "def") links.push(range);
+      else if (token.type === "list" && token.items) {
         process(token.items, token.raw, tokenLines);
-      } else if (token.tokens && token.text !== undefined) {
+      } else if (
+        (token.type === "blockquote" || token.type === "list_item") &&
+        token.tokens &&
+        token.text !== undefined
+      ) {
         // Container text loses prefixes/indentation but preserves physical lines.
         // Reuse their source ranges instead of duplicating Markdown's strip rules.
         process(token.tokens, token.text, tokenLines);
+      } else if (scanLinks) {
+        collectInlineLinks(markdown, token, range, links);
       }
     }
   };
   process(tokens as BlockToken[], normalized, sourceLineIntervals(markdown));
 
-  return intervals;
+  return { code, links, tables };
 }
 
 /** Finds inline code outside block code, with matching complete backtick runs. */
@@ -298,9 +345,12 @@ export function* iterateUnlinkedMentionsInMarkdown(
   if (!match) return;
 
   // Intervals to exclude: code fences, inline codes, wiki links, markdown links/images
-  const codeBlocks = findCodeFenceIntervals(source);
+  const { code: codeBlocks, links } = /[\[<:@]|www\./iu.test(source)
+    ? markdownBlocks(source, true)
+    : { code: findCodeFenceIntervals(source), links: [] };
   const excludedIntervals: MarkdownInterval[] = [
     ...codeBlocks,
+    ...links,
     ...findInlineCodeIntervals(source, codeBlocks),
   ];
 
@@ -309,12 +359,6 @@ export function* iterateUnlinkedMentionsInMarkdown(
   while ((wMatch = wikiRegex.exec(source)) !== null) {
     if (!wikiLinkIsEscaped(source, wMatch.index))
       excludedIntervals.push({ start: wMatch.index, end: wMatch.index + wMatch[0].length });
-  }
-
-  const mdLinkRegex = /!?\[([^\]]*)\]\(([^)]*)\)/g;
-  let mdMatch: RegExpExecArray | null;
-  while ((mdMatch = mdLinkRegex.exec(source)) !== null) {
-    excludedIntervals.push({ start: mdMatch.index, end: mdMatch.index + mdMatch[0].length });
   }
 
   excludedIntervals.sort((a, b) => a.start - b.start);
@@ -338,6 +382,7 @@ export function* iterateUnlinkedMentionsInMarkdown(
       excludedIndex += 1;
     const interval = mergedIntervals[excludedIndex];
     if (interval && interval.start < end && start < interval.end) continue;
+    if (wikiLinkIsEscaped(markdown, start)) continue;
     yield { start, end, matchText: markdown.slice(start, end) };
   }
 }
@@ -375,9 +420,11 @@ export function linkMentionInMarkdown(
   targetTitle: string,
 ): string {
   const mention = markdown.slice(start, end);
+  const link = formatWikiLink(targetId, targetTitle, mention === targetTitle ? undefined : mention);
+  const inTable =
+    markdown.includes("|") &&
+    markdownBlocks(markdown).tables.some((range) => range.start <= start && end <= range.end);
   return (
-    markdown.slice(0, start) +
-    formatWikiLink(targetId, targetTitle, mention === targetTitle ? undefined : mention) +
-    markdown.slice(end)
+    markdown.slice(0, start) + (inTable ? link.replaceAll("|", "\\|") : link) + markdown.slice(end)
   );
 }

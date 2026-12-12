@@ -167,6 +167,17 @@ describe("Memo API", () => {
       (await request(`/api/notes?view=all&query=${encodeURIComponent("转换正文")}`, {}, cookie))
         .body?.notes,
     ).toHaveLength(1);
+    const retry = await request(
+      "/api/memos",
+      {
+        method: "POST",
+        body: JSON.stringify({ id: memo.id, contentMarkdown: markdown }),
+      },
+      cookie,
+    );
+    expect(retry.response.status).toBe(409);
+    expect(retry.body?.error.code).toBe("MEMO_CONVERTED");
+    expect((await request("/api/memos", {}, cookie)).body?.memos).toHaveLength(0);
     const replay = await convert(1);
     expect(replay.response.status).toBe(200);
     expect(replay.body?.note?.id).toBe(result.body?.note?.id);

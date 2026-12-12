@@ -205,6 +205,7 @@ export function handleMemosRoute(
         let result:
           | { kind: "replayed"; memo: NonNullable<ReturnType<typeof getMemo>> }
           | { kind: "conflict" }
+          | { kind: "converted" }
           | { kind: "created" };
         try {
           result = database
@@ -218,6 +219,15 @@ export function handleMemosRoute(
               )
                 return { kind: "replayed" as const, memo: existing };
               if (existing) return { kind: "conflict" as const };
+              if (
+                first(
+                  database,
+                  "SELECT 1 FROM memo_conversions WHERE user_id = ? AND memo_id = ?",
+                  user.id,
+                  memoId,
+                )
+              )
+                return { kind: "converted" as const };
               createMemo(database, user.id, payload.contentMarkdown as string, memoId, createdAt);
               return { kind: "created" as const };
             })
@@ -229,6 +239,8 @@ export function handleMemosRoute(
           throw error;
         }
         if (result.kind === "replayed") return json({ memo: memoFromRow(result.memo) }, 200);
+        if (result.kind === "converted")
+          return jsonError(409, "MEMO_CONVERTED", "这条随记已转换为笔记，无需重复提交");
         if (result.kind === "conflict")
           return jsonError(409, "MEMO_EXISTS", "指定 ID 的随记已存在");
         publishWorkspaceChange(ctx.options, user.id, { resource: "memos" }, ctx.request);

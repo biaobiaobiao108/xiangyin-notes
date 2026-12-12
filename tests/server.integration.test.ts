@@ -611,6 +611,32 @@ describe("Bun Server API", () => {
     ]);
   });
 
+  test("toggles Chinese inline formatting using the text returned by the task list", async () => {
+    const login = await request("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ username: "owner", password: environment.XIANGYING_PASSWORD }),
+    });
+    const markdown = "- [ ] 这_重点_内容**“确认”**完成";
+    const created = await request(
+      "/api/notes",
+      { method: "POST", body: JSON.stringify({ contentMarkdown: markdown }) },
+      login.cookie,
+    );
+    expect(created.response.status).toBe(201);
+    const [task] = (await request("/api/tasks", {}, login.cookie)).body?.tasks;
+    expect(task.text).toBe("这重点内容“确认”完成");
+    const toggled = await request(
+      "/api/tasks/toggle",
+      {
+        method: "POST",
+        body: JSON.stringify({ ...task, completed: task.done }),
+      },
+      login.cookie,
+    );
+    expect(toggled.response.status).toBe(200);
+    expect(toggled.body?.note.contentMarkdown).toBe(markdown.replace("[ ]", "[x]"));
+  });
+
   test("toggles one exact nested task marker and enforces the note version", async () => {
     const login = await request("/api/auth/login", {
       method: "POST",

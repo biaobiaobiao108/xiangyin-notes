@@ -126,9 +126,6 @@ export function createMemo(
           "INSERT INTO memos (id, user_id, content_markdown, search_text, version, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)",
         )
         .run(memoId, userId, contentMarkdown, searchText, createdAt, createdAt);
-      database
-        .query("DELETE FROM memo_conversions WHERE user_id = ? AND memo_id = ?")
-        .run(userId, memoId);
       syncMemoTags(database, userId, memoId, contentMarkdown);
       syncMemoShortSearchTerms(database, userId, memoId, searchText);
     })

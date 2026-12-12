@@ -615,3 +615,43 @@ test("linking the second point on one line preserves both other occurrences and 
     "VERSION_CONFLICT",
   );
 });
+
+test("linking excludes existing destinations, reference labels and escaped openings", async () => {
+  const target = await createNote("Alpha");
+  const markdown = [
+    "<https://abc.org/Alpha>",
+    "https://abc.org/Alpha",
+    "[site](https://a.test/x(y)/Alpha)",
+    "[Alpha][ref]",
+    "![Alpha](https://a.test/img.png)",
+    "\\Alpha",
+    "",
+    "[ref]: https://example.org/Alpha",
+    "",
+    "| \u540D\u79F0 | \u8D1F\u8D23\u4EBA |",
+    "| --- | --- |",
+    "| Alpha | \u5C0F\u738B |",
+  ].join("\r\n");
+  const source = await createNote("\u6765\u6E90", markdown);
+  const path = "/api/notes/" + target.id;
+  const matches = (await request(path + "/backlinks")).body.unlinkedMentions;
+  expect(matches).toHaveLength(1);
+  expect(matches[0].matchIndex).toBe(markdown.lastIndexOf("Alpha"));
+  const link = (matchStart: number) =>
+    request(path + "/link-mention", "POST", {
+      sourceNoteId: source.id,
+      sourceVersion: source.version,
+      matchStart,
+      matchEnd: matchStart + 5,
+      matchText: "Alpha",
+    });
+  for (const start of [markdown.indexOf("Alpha"), markdown.indexOf("\\Alpha") + 1]) {
+    expect((await link(start)).body.error.code).toBe("MENTION_STALE");
+  }
+  expect((await link(matches[0].matchIndex)).response.status).toBe(200);
+  const updated = (await request("/api/notes/" + source.id)).body.note;
+  expect(updated.contentMarkdown).toBe(
+    markdown.replace("| Alpha |", "| [[" + target.id + "\\|Alpha]] |"),
+  );
+  expect((await request(path + "/backlinks")).body.linkedReferences).toHaveLength(1);
+});

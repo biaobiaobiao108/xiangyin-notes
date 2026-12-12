@@ -3,7 +3,7 @@ import { Editor } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { Markdown } from "@tiptap/markdown";
 import { createTableExtensions } from "../app/editor/table-extensions";
-import { extractWikiLinks, formatWikiLink } from "../shared/wiki-links";
+import { extractWikiLinks, formatWikiLink, linkMentionInMarkdown } from "../shared/wiki-links";
 import { WikiLinkNode } from "../app/editor/wiki-link-node";
 import { findWikiLinkSuggestionMatch } from "../app/editor/wiki-link-suggestion";
 
@@ -27,6 +27,25 @@ describe("WikiLinkNode markdown integration", () => {
       "Hello [[11111111-1111-4111-8111-111111111111|目标笔记]] and [[11111111-1111-4111-8111-111111111111|目标笔记|别名展示]] world!",
     );
     editor.destroy();
+  });
+
+  test("adding a mention link preserves neighboring table cells through editing", () => {
+    const target = crypto.randomUUID();
+    const source = "| 名称 | 负责人 |\r\n| --- | --- |\r\n| Alpha | 小王 |";
+    const start = source.indexOf("Alpha");
+    const content = linkMentionInMarkdown(source, start, start + 5, target, "ALPHA");
+    const editor = new Editor({
+      extensions: [StarterKit, Markdown, WikiLinkNode, ...createTableExtensions()],
+      content,
+      contentType: "markdown",
+    });
+    try {
+      const saved = editor.getMarkdown();
+      expect(saved).toContain("小王");
+      expect(extractWikiLinks(saved)).toMatchObject([{ target, label: "ALPHA", alias: "Alpha" }]);
+    } finally {
+      editor.destroy();
+    }
   });
 
   test("round-trips UUID links in Markdown table cells", () => {
