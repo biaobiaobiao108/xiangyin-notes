@@ -295,3 +295,42 @@ describe("shared note session loading", () => {
     expect(needsEditorReloadAfterLoad(loaded, serverNote, false)).toBe(false);
   });
 });
+
+for (const scenario of ["offline", "5xx", "404", "switch", "edit"]) {
+  test("conflict reload preserves recovery on " + scenario, async () => {
+    const pending = draft();
+    const pendingSaves = new Map([[serverNote.id, pending]]);
+    const clearPending = mock(() => {});
+    let current = true;
+    const loading = loadNoteSession({
+      userId: "u",
+      noteId: serverNote.id,
+      getCurrent: () => serverNote,
+      pendingAtStart: pending,
+      discardRecovery: true,
+      pendingSaves,
+      failedSaves: new Map(),
+      trashOperations: new Set(),
+      isCurrent: () => current,
+      clearPending,
+      readMissingDraft: async (_, __, saved) => (saved ? { ...serverNote, ...saved } : null),
+      fetchServerNote: async () => {
+        expect(clearPending).not.toHaveBeenCalled();
+        if (scenario === "offline") throw new TypeError("offline");
+        if (scenario === "5xx") throw new ApiError(503, "UNAVAILABLE", "503");
+        if (scenario === "404") throw new ApiError(404, "NOTE_NOT_FOUND", "404");
+        if (scenario === "switch") current = false;
+        if (scenario === "edit")
+          pendingSaves.set(serverNote.id, draft({ contentMarkdown: "新内容" }));
+        return serverNote;
+      },
+    });
+    if (scenario === "offline" || scenario === "5xx")
+      await expect(loading).rejects.toThrow(scenario === "offline" ? "offline" : "503");
+    else expect((await loading).kind).toBe(scenario === "404" ? "missing" : "stale");
+    expect(clearPending).not.toHaveBeenCalled();
+    expect(pendingSaves.get(serverNote.id)?.contentMarkdown).toBe(
+      scenario === "edit" ? "新内容" : pending.contentMarkdown,
+    );
+  });
+}

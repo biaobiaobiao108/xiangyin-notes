@@ -84,7 +84,6 @@ export async function loadNoteSession({
   readMissingDraft = readMissingNoteDraft,
 }: LoadNoteSessionOptions): Promise<NoteSessionLoadResult> {
   if (!isCurrent()) return { kind: "stale" };
-  if (discardRecovery) clearPending?.(noteId);
 
   let serverNote: Note;
   try {
@@ -92,8 +91,10 @@ export async function loadNoteSession({
   } catch (reason) {
     if (!isCurrent()) return { kind: "stale" };
     if (isMissingNoteError(reason)) {
-      const draft = await readMissingDraft(userId, noteId, pendingSaves.get(noteId), getCurrent());
-      if (!isCurrent()) return { kind: "stale" };
+      const pending = pendingSaves.get(noteId);
+      const draft = await readMissingDraft(userId, noteId, pending, getCurrent());
+      if (!isCurrent() || (discardRecovery && pendingSaves.get(noteId) !== pending))
+        return { kind: "stale" };
       if (draft) {
         pendingSaves.set(noteId, toNoteDraft(draft));
         return { kind: "missing", note: draft, reason };
@@ -103,6 +104,10 @@ export async function loadNoteSession({
   }
   if (!isCurrent()) return { kind: "stale" };
 
+  if (discardRecovery) {
+    if (pendingSaves.get(noteId) !== pendingAtStart) return { kind: "stale" };
+    clearPending?.(noteId);
+  }
   let recovery: { conflict: boolean; otherDraft: boolean } | null = null;
   if (!discardRecovery && !pendingAtStart && !pendingSaves.has(noteId)) {
     const recovered = await readRecovery(userId, serverNote);

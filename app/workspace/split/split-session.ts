@@ -81,6 +81,10 @@ export async function fetchSplitNoteSession(
   options.splitAbortRef.current = controller;
   options.splitLoadRequestRef.current += 1;
   const requestId = options.splitLoadRequestRef.current;
+  const isCurrent = () =>
+    requestId === options.splitLoadRequestRef.current &&
+    options.splitNoteIdRef.current === id &&
+    !controller.signal.aborted;
   options.setSplitIsNoteLoading(true);
   const pendingNote = options.pendingSavesRef.current.get(id);
   const failedSave = options.failedSavesRef.current.get(id);
@@ -100,11 +104,14 @@ export async function fetchSplitNoteSession(
       pendingSaves: options.pendingSavesRef.current,
       failedSaves: options.failedSavesRef.current,
       trashOperations: options.trashOperationsRef.current,
-      isCurrent: () =>
-        requestId === options.splitLoadRequestRef.current && options.splitNoteIdRef.current === id,
+      isCurrent,
       clearPending: options.clearPendingForNote,
     });
-    if (result.kind === "stale") return;
+    if (!isCurrent()) return;
+    if (result.kind === "stale") {
+      options.setSplitIsNoteLoading(false);
+      return;
+    }
     if (result.kind === "missing") {
       if (options.splitSelectedRef.current?.id !== id) flushSecondaryNoteDraft(options);
       options.splitSelectedRef.current = result.note;
@@ -143,7 +150,7 @@ export async function fetchSplitNoteSession(
     }
     if (result.retryDraft) options.persistRef.current(result.retryDraft);
   } catch (reason) {
-    if (requestId !== options.splitLoadRequestRef.current) return;
+    if (!isCurrent()) return;
     if (reason instanceof Error && reason.name === "AbortError") return;
     options.notifyWarning(
       reason instanceof ApiError && reason.status === 401
@@ -151,6 +158,7 @@ export async function fetchSplitNoteSession(
         : "打开分屏笔记失败，请重试",
     );
     options.setSplitIsNoteLoading(false);
+    if (discardRecovery) return;
     options.setSplitNoteId(null);
     options.setSplitSelectedNote(null);
     options.splitSelectedRef.current = null;
