@@ -110,6 +110,7 @@ test("int8 search reads quantized structured vectors and caches the query", asyn
       .query("UPDATE semantic_structured_jobs SET failed_at = 1 WHERE note_id = ?")
       .run(failedNote);
     createNote(database, "u", "other", "另一笔记本", "仍在排队");
+    providerState = "ready";
     requests.length = 0;
     const scopedExact = await semanticSearch(database, env, "u", {
       query: "苹果",
@@ -121,7 +122,7 @@ test("int8 search reads quantized structured vectors and caches the query", asyn
       failed: 1,
       incomplete: true,
     });
-    expect(requests).toHaveLength(0);
+    expect(requests).toEqual(["苹果"]);
   } finally {
     database.close();
     await provider.stop(true);
