@@ -2,7 +2,11 @@ import { useCallback, useRef, useState, type RefObject } from "react";
 import type { Note } from "../../../shared/types";
 import type { ImageExportSnapshot } from "../../image-export/render";
 
+type Pane = "primary" | "secondary";
 type WorkspaceExportOptions = {
+  activePane: Pane;
+  splitSelectedRef: RefObject<Note | null>;
+  splitIsNoteLoading: boolean;
   selectedRef: RefObject<Note | null>;
   isNoteLoading: boolean;
   flushEditorDraftRef: RefObject<() => void>;
@@ -21,6 +25,9 @@ function libraryExportErrorCode(frame: HTMLIFrameElement) {
 }
 
 export function useWorkspaceExport({
+  activePane,
+  splitSelectedRef,
+  splitIsNoteLoading,
   selectedRef,
   isNoteLoading,
   flushEditorDraftRef,
@@ -32,9 +39,17 @@ export function useWorkspaceExport({
   const [imageExportSnapshot, setImageExportSnapshot] = useState<ImageExportSnapshot | null>(null);
   const libraryExportInFlight = useRef(false);
 
+  const exportTarget = useCallback(
+    (pane: Pane) => {
+      if (pane === "secondary") return splitIsNoteLoading ? null : splitSelectedRef.current;
+      return isNoteLoading ? null : selectedRef.current;
+    },
+    [isNoteLoading, selectedRef, splitIsNoteLoading, splitSelectedRef],
+  );
+
   const handleExportNote = useCallback(async () => {
-    const note = selectedRef.current;
-    if (!note || isNoteLoading) return;
+    const note = exportTarget(activePane);
+    if (!note) return;
 
     try {
       flushEditorDraftRef.current();
@@ -55,10 +70,10 @@ export function useWorkspaceExport({
     flushEditorDraftRef,
     flushPendingSaves,
     hasUnsavedWork,
-    isNoteLoading,
+    activePane,
+    exportTarget,
     notifyError,
     notifyWarning,
-    selectedRef,
   ]);
 
   const handleExportLibrary = useCallback(async () => {
@@ -115,12 +130,15 @@ export function useWorkspaceExport({
     }
   }, [flushEditorDraftRef, flushPendingSaves, hasUnsavedWork, notifyError, notifyWarning]);
 
-  const handleExportImage = useCallback(() => {
-    flushEditorDraftRef.current();
-    const note = selectedRef.current;
-    if (!note || isNoteLoading) return;
-    setImageExportSnapshot({ title: note.title, contentMarkdown: note.contentMarkdown });
-  }, [flushEditorDraftRef, isNoteLoading, selectedRef]);
+  const handleExportImage = useCallback(
+    (pane: Pane = activePane) => {
+      flushEditorDraftRef.current();
+      const note = exportTarget(pane);
+      if (!note) return;
+      setImageExportSnapshot({ title: note.title, contentMarkdown: note.contentMarkdown });
+    },
+    [flushEditorDraftRef, exportTarget, activePane],
+  );
   const closeImageExport = useCallback(() => setImageExportSnapshot(null), []);
 
   return {

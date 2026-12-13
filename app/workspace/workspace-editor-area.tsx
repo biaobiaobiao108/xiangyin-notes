@@ -151,7 +151,7 @@ export type WorkspaceEditorAreaProps = {
   saveNoteNow: (noteId?: string) => void;
   requestConflictReload: () => void;
   requestSplitConflictReload: (noteId: string) => void;
-  handleExportImage: () => void;
+  handleExportImage: (pane: "primary" | "secondary") => void;
   toggleFavorite: () => void;
   handleToggleFavoriteNote: (target: NoteSummary) => Promise<void>;
   moveToTrash: () => void;
@@ -331,7 +331,7 @@ export const WorkspaceEditorArea = memo(function WorkspaceEditorArea({
           saveState === "missing" ? () => requestDraftRecovery(renderedNote.id) : saveNoteNow
         }
         onReloadNote={requestConflictReload}
-        onExportImage={handleExportImage}
+        onExportImage={() => handleExportImage("primary")}
         onToggleFavorite={toggleFavorite}
         onMoveToTrash={moveToTrash}
         onRestore={restoreFromTrash}
@@ -458,7 +458,7 @@ export const WorkspaceEditorArea = memo(function WorkspaceEditorArea({
                     : saveNoteNow(splitRenderedNote.id)
                 }
                 onReloadNote={() => requestSplitConflictReload(splitRenderedNote.id)}
-                onExportImage={handleExportImage}
+                onExportImage={() => handleExportImage("secondary")}
                 onToggleFavorite={() =>
                   void handleToggleFavoriteNote(toNoteSummary(splitRenderedNote))
                 }

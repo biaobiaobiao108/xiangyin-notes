@@ -110,6 +110,9 @@ export function useWorkspaceRuntime({
   const { flushPendingSaves, flushDraftRecoveries, hasUnsavedWork } = saveQueue;
 
   const exportState = useWorkspaceExport({
+    activePane: splitState.splitNoteId && !isMobileViewport ? splitState.activePane : "primary",
+    splitSelectedRef: splitState.splitSelectedRef,
+    splitIsNoteLoading: splitState.splitIsNoteLoading,
     selectedRef,
     isNoteLoading,
     flushEditorDraftRef,
