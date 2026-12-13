@@ -47,8 +47,7 @@ type LibraryAsset = {
   created_at: number;
 };
 
-function safeName(name: string) {
-  const characters = Array.from(name.trim().replace(/[\\/:*?"<>|\x00-\x1f]/gu, "_")).slice(0, 80);
+export function truncateExportName(characters: string[]) {
   const encoder = new TextEncoder();
   let result = "";
   let bytes = 0;
@@ -58,6 +57,12 @@ function safeName(name: string) {
     result += character;
     bytes += size;
   }
+  return result;
+}
+
+function safeName(name: string) {
+  const characters = Array.from(name.trim().replace(/[\\/:*?"<>|\x00-\x1f]/gu, "_")).slice(0, 80);
+  let result = truncateExportName(characters);
   result = result.replace(/[. ]+$/u, "");
   return result || "未命名笔记";
 }

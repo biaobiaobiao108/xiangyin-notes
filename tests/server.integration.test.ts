@@ -3659,12 +3659,21 @@ describe("Bun Server API", () => {
       "/api/notes",
       {
         method: "POST",
-        body: JSON.stringify({ title: "其他笔记", contentMarkdown: "不应被一起导出" }),
+        body: JSON.stringify({ title: "汉".repeat(100), contentMarkdown: "不应被一起导出" }),
       },
       login.cookie,
     );
     expect(firstNote.response.status).toBe(201);
     expect(otherNote.response.status).toBe(201);
+    const longName = await handleRequest(
+      new Request("http://xiangying.test/api/notes/" + otherNote.body?.note.id + "/export", {
+        headers: { Cookie: login.cookie ?? "" },
+      }),
+      { database, environment, clientRoot: "dist/client", assetRoot },
+    );
+    const disposition = decodeURIComponent(longName.headers.get("Content-Disposition")!);
+    expect(disposition).toEndWith("汉".repeat(60) + ".md");
+    expect(disposition).not.toContain("汉".repeat(61));
 
     const response = await handleRequest(
       new Request(`http://xiangying.test/api/notes/${firstNote.body?.note.id}/export`, {

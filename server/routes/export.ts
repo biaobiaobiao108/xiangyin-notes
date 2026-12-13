@@ -1,6 +1,6 @@
 import { normalizeNoteId } from "../../shared/note-id";
 import { first, jsonError, type RouteContext, type UserRow } from "../core";
-import { handleLibraryExport } from "./library-export";
+import { handleLibraryExport, truncateExportName } from "./library-export";
 
 type ExportNoteRow = {
   title: string;
@@ -8,15 +8,15 @@ type ExportNoteRow = {
 };
 
 function safeMarkdownFilename(title: string) {
-  const safeTitle = Array.from(
-    title
-      .trim()
-      .replace(/[\\/:*?"<>|\0\r\n]/g, "_")
-      .replace(/\.md$/iu, ""),
-  )
-    .slice(0, 100)
-    .join("");
-  const baseName = safeTitle && !/^\.+$/u.test(safeTitle) ? safeTitle : "未命名笔记";
+  const safeTitle = truncateExportName(
+    Array.from(
+      title
+        .trim()
+        .replace(/[\\/:*?"<>|\0\r\n]/g, "_")
+        .replace(/\.md$/iu, ""),
+    ).slice(0, 100),
+  ).replace(/[. ]+$/u, "");
+  const baseName = safeTitle || "未命名笔记";
   const windowsReservedName = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/iu.test(baseName);
   return `${windowsReservedName ? `_${baseName}` : baseName}.md`;
 }
