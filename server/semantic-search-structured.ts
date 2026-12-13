@@ -1,6 +1,14 @@
 import type { SemanticConfig, SemanticEnvironment } from "./semantic-config";
 import { textCharacters } from "./semantic-chunks";
-import type { SqliteDatabase } from "./core";
+import {
+  NOTE_FROM,
+  NOTE_LIST_SELECT,
+  parseIndexedTags,
+  toNote,
+  type NoteRow,
+  type SqliteDatabase,
+} from "./core";
+import { normalizeSearchTitle } from "./search-text";
 import type { ScoredNote, SemanticSearchInput } from "./semantic-search";
 import {
   cachedRerankPassages,
@@ -112,6 +120,22 @@ export function structuredSearchProgress(
     .get(...scopeParams)!;
 }
 
+function uniqueExactTitleNote(
+  database: SqliteDatabase,
+  { visible, scopeParams }: ReturnType<typeof structuredSearchScope>,
+  query: string,
+) {
+  const rows = database
+    .query<NoteRow & { tags_json: string }, string[]>(
+      `SELECT ${NOTE_LIST_SELECT}
+       FROM ${NOTE_FROM} WHERE ${visible} AND n.title_normalized = ? LIMIT 2`,
+    )
+    .all(...scopeParams, normalizeSearchTitle(query));
+  if (rows.length !== 1) return null;
+  const row = rows[0]!;
+  return toNote(row, parseIndexedTags(row.tags_json));
+}
+
 function hanLetterShare(text: string) {
   const total = text.match(/\p{L}/gu)?.length ?? 0;
   return total ? (text.match(/\p{Script=Han}/gu)?.length ?? 0) / total : 0;
@@ -154,10 +178,9 @@ export async function structuredSearchResults({
   const scope = structuredSearchScope(userId, input);
   const { scopeParams, visible } = scope;
   const operationQuery = isOperationQuery(query);
+  const titleLookup = !operationQuery && !isAnswerQuery(query) && !FIELD_QUERY.test(query);
   const topicQuery =
-    !operationQuery &&
-    !isAnswerQuery(query) &&
-    !FIELD_QUERY.test(query) &&
+    titleLookup &&
     !/[?？]|(?:是否|有没有|能不能|多少|多久)|^(?:can|could|would|does|do|is|are|which|where|when|why|what|how)\s/iu.test(
       query,
     );
@@ -404,6 +427,12 @@ export async function structuredSearchResults({
     minimumScore,
     readPassage: (id, ordinal) => readPassage.get(config.hash, id, ordinal, ...scopeParams),
   });
+  // A title match is a navigation fallback, not a reason to skip passage retrieval.
+  // Keep the top passage result and avoid replacing evidence on an already ranked note.
+  const exactTitle = titleLookup ? uniqueExactTitleNote(database, scope, query) : null;
+  if (exactTitle && !notes.some(({ id }) => id === exactTitle.id)) {
+    notes.splice(1, 0, exactTitle);
+  }
   const returned = notes.slice(0, limit);
   const { pending, failed } = structuredSearchProgress(database, scope);
   const rerankDegraded = modelCandidates.length > 0 && !reranked && rerank.status !== "disabled";
@@ -415,7 +444,7 @@ export async function structuredSearchResults({
   );
   return {
     notes: returned,
-    total: byNote.size,
+    total: byNote.size + (exactTitle && !byNote.has(exactTitle.id) ? 1 : 0),
     reranked: Boolean(reranked),
     rerankStatus: rerank.status,
     lexicalStatus,

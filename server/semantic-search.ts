@@ -1,11 +1,4 @@
-import {
-  NOTE_FROM,
-  NOTE_LIST_SELECT,
-  type NoteRow,
-  parseIndexedTags,
-  type SqliteDatabase,
-  toNote,
-} from "./core";
+import type { SqliteDatabase } from "./core";
 import {
   cachedQueryVector,
   type CachedVectorRow,
@@ -32,21 +25,12 @@ import {
   readCandidateVectorBatch,
   readNoteVectors,
 } from "./semantic-index-store";
-import {
-  isAnswerQuery,
-  isOperationQuery,
-  SEMANTIC_EVIDENCE_CANDIDATES,
-  SEMANTIC_EVIDENCE_SCORE_GAP,
-} from "./semantic-evidence";
-import { FIELD_QUERY } from "./semantic-evidence-policy";
+import { SEMANTIC_EVIDENCE_CANDIDATES, SEMANTIC_EVIDENCE_SCORE_GAP } from "./semantic-evidence";
 import {
   rankScoredNotes,
-  structuredSearchProgress,
   structuredLexicalCandidates,
   structuredSearchResults,
-  structuredSearchScope,
 } from "./semantic-search-structured";
-import { normalizeSearchTitle } from "./search-text";
 import { embed } from "./semantic-embedding";
 import { SEMANTIC_PASSAGE_POOL } from "./semantic-hybrid";
 import { legacySearchResults } from "./semantic-search-legacy";
@@ -155,34 +139,6 @@ export async function semanticSearch(
     Math.min(requestedLimit ?? SEMANTIC_SEARCH_LIMIT, SEMANTIC_SEARCH_LIMIT),
   );
   const structured = useStructured(config);
-  if (structured && !isAnswerQuery(query) && !isOperationQuery(query) && !FIELD_QUERY.test(query)) {
-    const scope = structuredSearchScope(userId, input);
-    const { visible, scopeParams } = scope;
-    const exact = database
-      .query<NoteRow & { tags_json: string }, string[]>(
-        `
-        SELECT ${NOTE_LIST_SELECT}
-        FROM ${NOTE_FROM} WHERE ${visible} AND n.title_normalized = ? LIMIT 2
-      `,
-      )
-      .all(...scopeParams, normalizeSearchTitle(query));
-    if (exact.length === 1) {
-      const row = exact[0]!;
-      const { pending, failed } = structuredSearchProgress(database, scope);
-      return {
-        notes: [toNote(row, parseIndexedTags(row.tags_json))],
-        total: 1,
-        reranked: false,
-        rerankStatus: "disabled" as const,
-        lexicalStatus: "success" as const,
-        degraded: false,
-        incomplete: pending > 0 || failed > 0,
-        pending,
-        failed,
-        truncated: false,
-      };
-    }
-  }
   let vector: Float32Array;
   let lexical: Array<{ id: string; ordinal: number }> = [];
   let lexicalStatus: "success" | "error" = "success";
