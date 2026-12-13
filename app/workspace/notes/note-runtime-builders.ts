@@ -62,6 +62,7 @@ export function buildNoteRuntimeSyncOptions(
     activeNoteIdRef: editorState.activeNoteIdRef,
     noteAbortRef: editorState.noteAbortRef,
     noteOpeningRef: editorState.noteOpeningRef,
+    linkedSnapshotRef: editorState.linkedSnapshotRef,
     noteLoadRequestRef: editorState.noteLoadRequestRef,
     splitSelectedRef: splitState.splitSelectedRef,
     splitNoteIdRef: splitState.splitNoteIdRef,

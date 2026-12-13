@@ -1,3 +1,4 @@
+import { createCommonEditorExtensions } from "../app/editor/common-extensions";
 import { describe, expect, test } from "bun:test";
 import { Editor } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
@@ -1314,4 +1315,37 @@ describe("slash command matching", () => {
       editor.destroy();
     }
   });
+});
+
+test("bounded task tokenization keeps nested continuations and following blocks intact", () => {
+  const optimized = new Editor({
+    extensions: createCommonEditorExtensions(),
+    content: "seed",
+    contentType: "markdown",
+  });
+  const reference = new Editor({
+    extensions: [
+      StarterKit,
+      TaskList,
+      TaskItem.configure({ nested: true }),
+      createMarkdownExtension(),
+    ],
+    content: "seed",
+    contentType: "markdown",
+  });
+  try {
+    for (const text of [
+      "- [ ] task\n  continuation\n\n  - [x] inner\n- [x] next\n\n## Heading",
+      "* [ ] item\n+ [X] next\n- ordinary\n\nfollowing",
+      "- [x] done\n\n  paragraph\n\n- [ ] again\n1. numbered",
+      "- [ ] 事项\n\n# 中文标题\n\n- [X] 已完成",
+      "- [ ] a\n> quote\n\n~~~js\ncode\n~~~",
+      "- [x] end",
+    ]) {
+      expect(optimized.markdown?.parse(text)).toEqual(reference.markdown?.parse(text));
+    }
+  } finally {
+    optimized.destroy();
+    reference.destroy();
+  }
 });

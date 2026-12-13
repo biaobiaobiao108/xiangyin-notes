@@ -8,6 +8,35 @@ export function getOutlineHeadingElements(root: HTMLElement): HTMLElement[] {
   );
 }
 
+/** Last heading at or above the activation line, or -1 above the first heading. */
+export function activeHeadingIndex(
+  count: number,
+  topAt: (index: number) => number | undefined,
+  line: number,
+  ordered: boolean,
+) {
+  if (ordered) {
+    let low = 0,
+      high = count;
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2);
+      const top = topAt(mid);
+      if (top === undefined) break;
+      if (top <= line) low = mid + 1;
+      else high = mid;
+    }
+    if (low === high) return low - 1;
+  }
+  // Nested headings (for example in adjacent table cells) can be out of vertical order.
+  let active = -1;
+  for (let index = 0; index < count; index++) {
+    const top = topAt(index);
+    if (top !== undefined && top <= line) active = index;
+    else if (active >= 0) break;
+  }
+  return active;
+}
+
 export type OutlineScrollAnchor = {
   heading: HTMLElement;
   targetTop: number;

@@ -180,9 +180,10 @@ export function buildOptimizedNoteListPlan(input: {
   const candidateValue = isRanked
     ? `${scoreExpression || "0"} AS score`
     : `n.${sortColumn} AS sort_value`;
+  // Keep short-word hits on the outer side. SQLite otherwise walks every active note to probe a temporary index.
   const candidateFrom = usesFts
     ? "notes_fts JOIN notes n ON n.rowid = notes_fts.rowid"
-    : "short_matches_0 short_source JOIN notes n ON n.rowid = short_source.rowid";
+    : `short_matches_0 short_source ${view === "all" && !notebookIds.length ? "CROSS JOIN" : "JOIN"} notes n ON n.rowid = short_source.rowid`;
   const directCteName = includeLinkTitles ? "direct_candidates" : "candidates";
   const candidateCte = `${directCteName} AS MATERIALIZED (
     SELECT n.rowid AS note_rowid, n.id AS note_id, ${candidateValue}, NULL AS matched_link_title

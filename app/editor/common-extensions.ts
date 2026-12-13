@@ -23,9 +23,11 @@ const MarkdownTaskList = TaskList.extend({
   markdownTokenizer: {
     ...taskListTokenizer,
     tokenize(source, tokens, lexer) {
-      // The upstream parser skips leading blank lines, then splits the entire source.
       if (!/^(?:[^\S\n]*\n)*[^\S\n]*[-+*][^\S\n]+\[[ xX]\][^\S\n]+/u.test(source)) return undefined;
-      return taskListTokenizer.tokenize(source, tokens, lexer);
+      // A non-indented line without a list marker ends even a nested task list.
+      // Otherwise the upstream tokenizer splits the entire remaining document for each list.
+      const end = source.search(/\n(?=[^\s*+-])/u);
+      return taskListTokenizer.tokenize(end < 0 ? source : source.slice(0, end + 1), tokens, lexer);
     },
   },
 });

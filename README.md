@@ -455,7 +455,12 @@ macOS 上把 `Ctrl` 换成 `⌘`，把 `Alt` 换成 `⌥`。
 
 象映笔记使用 Bun、TypeScript、React、Bun Server 和 SQLite 构建。开发时运行 `bun run dev`，类型检查、测试和构建命令分别是 `bun run typecheck`、`bun test` 和 `bun run build`；`bun run css:budget` 检查样式总量预算，内容性能基准使用 `bun run bench:content`。
 
-生产构建完成后，可使用全局 Playwright 1.64.1 和 Chromium 运行 `bun run bench:browser` 进行浏览器性能基准。如果 Playwright 安装在其他位置，可用 `PLAYWRIGHT_MODULE` 指定其 `index.mjs` 的绝对路径。
+浏览器基准使用生产构建、临时数据库、全局 Playwright 1.64.1 和 Chromium。可用 `PLAYWRIGHT_MODULE` 指定 Playwright 的 `index.mjs` 绝对路径。
+
+- `bun run bench:browser` 分别打开 5 KB、50 KB、250 KB 和 1 MB 的合成笔记，每组运行 3 次，报告中位数。编辑器初始化包含 Markdown 初始化，资源下载与脚本执行可能重叠，各项耗时不能相加。
+- `bun run bench:stress` 切换笔记 100 次，检查图片预览与图谱关闭后的资源释放，并测量 100、500 和 2,000 个节点的布局。传入分钟数可单独测试连续输入和保存，如 `bun run bench:stress 30`。
+- `bun run bench:search` 在内存数据库中测试 1,000 至 50,000 篇笔记的搜索和双链改名。每组预热 2 次后采样 20 次，报告 P95。
+- `bun run bench:semantic tests/fixtures/semantic-zh.json holdout --warm` 使用 20 篇合成笔记和 100 条标注查询评测排名。可选的 `--warm` 会重复结构化查询。该命令会将测试文本发送到配置的嵌入服务，启用重排时还会请求重排服务。
 
 本项目采用 [MIT License](LICENSE) 开源。
 

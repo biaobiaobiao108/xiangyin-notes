@@ -16,7 +16,8 @@ const manifest = z.object({
     .array(
       z.object({
         title: z.string().min(1),
-        path: z.string().min(1),
+        path: z.string().min(1).optional(),
+        body: z.string().min(1).optional(),
         from: z.string().optional(),
         until: z.string().optional(),
         split: z.enum(["tune", "holdout"]),
@@ -41,6 +42,7 @@ async function evaluate(
   let positive = 0;
   let negative = 0;
   let recalled = 0;
+  let reciprocalRank = 0;
   let first = 0;
   let excerpt = 0;
   let anchor = 0;
@@ -65,7 +67,11 @@ async function evaluate(
     positive++;
     const best = result.notes[0];
     const expected = entry.quote;
-    if (result.notes.some((note) => note.id === entry.id)) recalled++;
+    const rank = result.notes.findIndex((note) => note.id === entry.id) + 1;
+    if (rank > 0) {
+      recalled++;
+      reciprocalRank += 1 / rank;
+    }
     if (best?.id === entry.id) {
       first++;
       const matches = (text: string | undefined) => text?.includes(expected);
@@ -86,6 +92,7 @@ async function evaluate(
     negative,
     reranked,
     recallAt10: recalled / positive,
+    mrrAt10: reciprocalRank / positive,
     correctTop1: first / positive,
     correctTop1Excerpt: excerpt / positive,
     correctTop1Anchor: anchor / positive,
@@ -95,9 +102,13 @@ async function evaluate(
   };
 }
 
-const [file, split = "holdout"] = process.argv.slice(2);
-if (!file || (split !== "holdout" && split !== "tune" && split !== "both"))
-  throw new Error("用法：bun run bench:semantic <标注 JSON> [tune|holdout|both]");
+const [file, split = "holdout", repeat] = process.argv.slice(2);
+if (
+  !file ||
+  (repeat !== undefined && repeat !== "--warm") ||
+  (split !== "holdout" && split !== "tune" && split !== "both")
+)
+  throw new Error("用法：bun run bench:semantic <标注 JSON> [tune|holdout|both] [--warm]");
 const directory = dirname(resolve(file));
 const { sources, noAnswer } = manifest.parse(await Bun.file(file).json());
 const groups: ("tune" | "holdout")[] = split === "both" ? ["tune", "holdout"] : [split];
@@ -121,11 +132,13 @@ try {
   const invalidQuotes: string[] = [];
   const splits = new Map<string, string>();
   for (const source of sources) {
-    const path = resolve(directory, source.path);
+    if ((source.path === undefined) === (source.body === undefined))
+      throw new Error("每条标注需指定 path 或 body 其中之一");
+    const path = source.path ? resolve(directory, source.path) : "inline:" + source.body;
     const previous = splits.get(path);
     if (previous && previous !== source.split) throw new Error("同一原文只能属于一个分组");
     splits.set(path, source.split);
-    const lines = (await Bun.file(path).text()).split("\n");
+    const lines = (source.body ?? (await Bun.file(path).text())).split("\n");
     const from = source.from ? lines.indexOf(source.from) : 0;
     const until = source.until ? lines.indexOf(source.until, from + 1) : lines.length;
     if (from < 0 || until <= from) throw new Error(`找不到原文范围：${source.title}`);
@@ -147,12 +160,15 @@ try {
       );
   }
   if (invalidQuotes.length) throw new Error(`标注引文不在原文中：\n${invalidQuotes.join("\n")}`);
-  const indexGeneration = async (generation: typeof config, table: string) => {
+  const indexGeneration = async (
+    generation: typeof config,
+    table: "semantic_note_chunks" | "semantic_structured_chunks",
+  ) => {
     const start = performance.now();
     const deadline = Date.now() + 600_000;
     while (Date.now() < deadline) {
       try {
-        await indexOneSemanticNote(database, generation);
+        if (!(await indexOneSemanticNote(database, generation))) await Bun.sleep(100);
       } catch (error) {
         if (Date.now() >= deadline) throw error;
         await Bun.sleep(1000);
@@ -166,7 +182,6 @@ try {
       if (progress.pending === 0 && progress.failed === 0 && jobs === 0) break;
       if (progress.failed > 0)
         throw new Error(`索引失败：${progress.failed} 篇，${progress.total} 篇总计`);
-      await Bun.sleep(500);
     }
     const finalProgress = semanticIndexProgress(database, generation.hash, generation.storage);
     const finalJobs =
@@ -179,7 +194,7 @@ try {
       );
     const row = database
       .query<{ passages: number; vectorBytes: number }, []>(
-        `SELECT count(*) AS passages, coalesce(sum(length(embedding)), 0) AS vectorBytes FROM ${table}`,
+        `SELECT count(*) AS passages, coalesce(sum(length(embedding) ${table === "semantic_structured_chunks" ? "+ coalesce(length(embedding_q8),0)" : ""}), 0) AS vectorBytes FROM ${table}`,
       )
       .get();
     return { ...row, indexMs: Math.round(performance.now() - start) };
@@ -190,9 +205,11 @@ try {
   for (const group of groups) {
     const sample = [...cases[group], ...noAnswer[group].map((query) => ({ query }))];
     const legacy = await evaluate(database, { ...env, XIANGYING_SEMANTIC_MODE: "legacy" }, sample);
-    const hybrid = await evaluate(database, { ...env, XIANGYING_SEMANTIC_MODE: "hybrid" }, sample);
+    const hybridEnv = { ...env, XIANGYING_SEMANTIC_MODE: "hybrid" };
+    const hybrid = await evaluate(database, hybridEnv, sample);
+    const warm = repeat === "--warm" ? await evaluate(database, hybridEnv, sample) : undefined;
     console.log(
-      JSON.stringify({ split: group, legacyIndex, structuredIndex, legacy, hybrid }, null, 2),
+      JSON.stringify({ split: group, legacyIndex, structuredIndex, legacy, hybrid, warm }, null, 2),
     );
   }
 } finally {

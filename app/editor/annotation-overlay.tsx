@@ -83,12 +83,7 @@ export function useEditorAnnotations({
     setEditId(null);
     composerDraftRef.current = "";
     editDraftRef.current = null;
-    refresh();
-  }, [noteId, refresh]);
-
-  useEffect(() => {
-    refresh();
-  }, [contentVersion, refresh]);
+  }, [noteId]);
 
   useEffect(() => {
     if (!editor || editor.isDestroyed) return;
@@ -100,26 +95,28 @@ export function useEditorAnnotations({
         refresh();
       });
     };
+    schedule();
     editor.on("update", schedule);
     return () => {
       if (frame) cancelAnimationFrame(frame);
       editor.off("update", schedule);
     };
-  }, [editor, refresh]);
+  }, [editor, refresh, noteId, contentVersion]);
 
+  const showRail = layoutMode === "cards" && !mobile && annotations.length > 0;
   useEffect(() => {
+    if (!showRail) return;
     const element = scrollRef.current;
     if (!element) return;
     const update = () => {
       const width = element.clientWidth;
       const documentWidth = Math.min(820, width - 96);
-      setWideEnough(!mobile && (width - documentWidth) / 2 >= RAIL_CARD_WIDTH + 24);
+      setWideEnough((width - documentWidth) / 2 >= RAIL_CARD_WIDTH + 24);
     };
-    update();
     const observer = new ResizeObserver(update);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [mobile, scrollRef]);
+  }, [showRail, scrollRef]);
 
   useEffect(() => {
     if (locked || deleted) {
@@ -275,7 +272,7 @@ export function useEditorAnnotations({
     setEditId(null);
     setExpandedId((current) => (current === id ? null : id));
   }, []);
-  const railVisible = !mobile && layoutMode === "cards" && wideEnough && annotations.length > 0;
+  const railVisible = showRail && wideEnough;
 
   useEffect(() => {
     if (!editor || editor.isDestroyed) return;

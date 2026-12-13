@@ -1,3 +1,4 @@
+import { measureEditor } from "./markdown-config";
 import { startTransition, type Dispatch, type SetStateAction } from "react";
 import type { Editor } from "@tiptap/core";
 import type { Transaction } from "@tiptap/pm/state";
@@ -53,6 +54,7 @@ export function useEditorSurfaceSync({
     });
 
     if (!syncOutline) return;
+    if (measureEditor) performance.mark("outline:start");
     const headingElements = Array.from(
       instance.view.dom.querySelectorAll<HTMLElement>(OUTLINE_HEADING_SELECTOR),
     );
@@ -80,6 +82,7 @@ export function useEditorSurfaceSync({
     outlineHeadingElementsRef.current = new Map(
       nextItems.map((item, index) => [item.id, outlineHeadingElements[index]] as const),
     );
+    if (measureEditor) performance.mark("outline:end");
     startTransition(() => onOutlineItemsChange(nextItems));
   };
   const scheduleEditorSurfaceSync = (
@@ -87,18 +90,15 @@ export function useEditorSurfaceSync({
     outlineMayHaveChanged = true,
     transaction?: Transaction,
   ) => {
-    if (transaction) {
+    if (transaction && editorTextStatsSnapshotRef.current?.doc === transaction.before) {
       editorTextStatsSnapshotRef.current = updateEditorDocumentText(
         transaction,
         editorTextStatsSnapshotRef.current,
         editorTextBlockStatsRef.current,
       );
     } else if (editorTextStatsSnapshotRef.current?.doc !== instance.state.doc) {
-      editorTextStatsSnapshotRef.current = getEditorDocumentTextSnapshot(
-        instance.state.doc,
-        editorTextStatsSnapshotRef.current,
-        editorTextBlockStatsRef.current,
-      );
+      // Build the initial snapshot in the debounced pass, after the new document is visible.
+      editorTextStatsSnapshotRef.current = null;
     }
     syncOutlineDirtyRef.current ||= outlineMayHaveChanged;
     if (syncFrameRef.current !== null) {

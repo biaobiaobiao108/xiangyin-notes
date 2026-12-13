@@ -22,6 +22,7 @@ export function useSelectedNoteLoader({
   userId,
   ready,
   selectedId,
+  linkedSnapshotRef,
   selectedRef,
   activeNoteIdRef,
   noteLoadRequestRef,
@@ -47,6 +48,7 @@ export function useSelectedNoteLoader({
 }: {
   userId: string | null;
   ready: boolean;
+  linkedSnapshotRef: React.MutableRefObject<Note | null>;
   selectedId: string | null;
   selectedRef: React.MutableRefObject<Note | null>;
   activeNoteIdRef: React.MutableRefObject<string | null>;
@@ -88,6 +90,9 @@ export function useSelectedNoteLoader({
       const pendingNote = pendingSavesRef.current.get(id);
       const failedSave = failedSavesRef.current.get(id);
       const cachedNote = readCachedServerNote(queryClient, userId, id);
+      // Consume only the snapshot from this deep link. Normal selections still revalidate.
+      const linked = linkedSnapshotRef.current;
+      linkedSnapshotRef.current = null;
       const initialNote = cachedNote ? applyNoteDraft(cachedNote, pendingNote) : null;
       activeNoteIdRef.current = id;
       if (initialNote) {
@@ -105,9 +110,11 @@ export function useSelectedNoteLoader({
           getCurrent: () => selectedRef.current,
           pendingAtStart: pendingNote,
           fetchServerNote: () =>
-            fetchServerNoteSnapshot(queryClient, userId, id, (requestSignal) =>
-              api.getNote(id, { signal: requestSignal }).then((response) => response.note),
-            ),
+            linked && linked === previousNote && linked === cachedNote
+              ? Promise.resolve(linked)
+              : fetchServerNoteSnapshot(queryClient, userId, id, (requestSignal) =>
+                  api.getNote(id, { signal: requestSignal }).then((response) => response.note),
+                ),
           pendingSaves: pendingSavesRef.current,
           failedSaves: failedSavesRef.current,
           trashOperations: trashOperationsRef.current,
@@ -195,6 +202,7 @@ export function useSelectedNoteLoader({
     [
       userId,
       queryClient,
+      linkedSnapshotRef,
       activeNoteIdRef,
       editorMarkdownDirtyNoteRef,
       failedSavesRef,

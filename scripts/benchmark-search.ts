@@ -1,0 +1,75 @@
+import assert from "node:assert/strict";
+import { openDatabase } from "../server/db";
+import { createNote } from "../server/routes/note-mutations";
+import { patchNote } from "../server/note-write";
+import { listNotes } from "../server/note-query";
+
+const db = await openDatabase(":memory:");
+function measure(size: number, query: string, expected: number) {
+  const samples: number[] = [];
+  for (let run = 0; run < 22; run++) {
+    const start = performance.now();
+    const page = listNotes(db, "bench", { query, includeMatch: true, includeTotal: true });
+    if (run >= 2) samples.push(performance.now() - start);
+    assert.ok("notes" in page, query);
+    assert.equal(page.total, expected, query);
+    assert.equal(page.notes.length > 0, expected > 0, query);
+  }
+  samples.sort((a, b) => a - b);
+  console.log(
+    JSON.stringify({
+      size,
+      query,
+      p95Ms: +samples[Math.ceil(samples.length * 0.95) - 1].toFixed(2),
+    }),
+  );
+}
+try {
+  db.exec(
+    "INSERT INTO users (id,username,password_hash,password_salt,created_at) VALUES ('bench','bench','unused','unused',1); INSERT INTO notebooks (id,user_id,name,created_at,updated_at) VALUES ('bench','bench','评测',1,1)",
+  );
+  const seed = db.transaction((from: number, to: number) => {
+    for (let i = from; i < to; i++)
+      createNote(
+        db,
+        "bench",
+        "bench",
+        "记录 " + i + (i % 101 === 0 ? " 青松档案" : ""),
+        "第 " +
+          i +
+          " 次会议讨论项目进展" +
+          (i % 97 === 0 ? " 李明负责分布式存储 SQLite FTS5 版本 C++" : ""),
+      );
+  });
+  let count = 0;
+  for (const size of [1000, 10000, 50000]) {
+    seed(count, size);
+    count = size;
+    const titleHits = Math.ceil(size / 101);
+    const contentHits = Math.ceil(size / 97);
+    for (const [query, expected] of Object.entries({
+      青松档案: titleHits,
+      分布式存储: contentHits,
+      李明: contentHits,
+      松: titleHits,
+      "SQLite FTS5": contentHits,
+      "版本 C++": contentHits,
+      项目: size,
+      零命中测试: 0,
+      钴钼: 0,
+    })) {
+      measure(size, query, expected);
+    }
+  }
+  const target = createNote(db, "bench", "bench", "旧题", "");
+  db.transaction(() => {
+    for (let i = 0; i < 1000; i++)
+      createNote(db, "bench", "bench", "参考 " + i, "[[" + target + "|旧题]]");
+  })();
+  measure(count + 1001, "旧题", 1001);
+  const result = patchNote(db, "bench", target, { version: 1, title: "新题" });
+  assert.ok("kind" in result && result.kind === "updated");
+  measure(count + 1001, "新题", 1001);
+} finally {
+  db.close();
+}

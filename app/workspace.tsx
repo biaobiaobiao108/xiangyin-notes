@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { useContextMenu } from "./context-menu";
 import { type NoteView, type User } from "../shared/types";
@@ -31,6 +31,11 @@ export type { ViewLayout } from "./workspace/use-workspace-preferences";
 export function Workspace() {
   const { ready, user, handleUnauthorized, connectionError, retry } = useWorkspaceSession();
 
+  useEffect(() => {
+    if (!new URLSearchParams(window.location.search).has("note")) return;
+    // Start the editor download while the session and linked note load.
+    void import("./editor").catch((error: unknown) => console.warn("预加载编辑器失败", error));
+  }, []);
   if (connectionError)
     return (
       <main className="app-loading" role="alert">

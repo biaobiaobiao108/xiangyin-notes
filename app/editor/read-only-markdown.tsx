@@ -25,7 +25,7 @@ export function createReadOnlyExtensions() {
 }
 
 export function ReadOnlyMarkdown({ markdown }: { markdown: string }) {
-  const initialContentRef = useRef(markdown);
+  const content = useMemo(() => prepareMarkdownForReadOnly(markdown), [markdown]);
   const rootRef = useRef<HTMLDivElement>(null);
   const extensions = useMemo(createReadOnlyExtensions, []);
   const editorProps = useMemo(() => ({ attributes: { class: "note-prose read-only-prose" } }), []);
@@ -34,7 +34,7 @@ export function ReadOnlyMarkdown({ markdown }: { markdown: string }) {
     editable: false,
     extensions,
     coreExtensionOptions: editorCoreExtensionOptions,
-    content: prepareMarkdownForReadOnly(initialContentRef.current),
+    content,
     contentType: "markdown",
     editorProps,
   });
@@ -45,12 +45,12 @@ export function ReadOnlyMarkdown({ markdown }: { markdown: string }) {
     if (!editor || editor.isDestroyed) return;
     if (previousMarkdownRef.current !== markdown) {
       previousMarkdownRef.current = markdown;
-      editor.commands.setContent(prepareMarkdownForReadOnly(markdown), {
+      editor.commands.setContent(content, {
         contentType: "markdown",
         emitUpdate: false,
       });
     }
-  }, [editor, markdown]);
+  }, [editor, markdown, content]);
 
   return (
     <div ref={rootRef} className="markdown-render-shell">

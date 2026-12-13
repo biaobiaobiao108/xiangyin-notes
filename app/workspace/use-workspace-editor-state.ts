@@ -34,6 +34,7 @@ export function useWorkspaceEditorState({
   const selectedIdRef = useRef<string | null>(null);
   selectedIdRef.current = selectedId;
   const [selectedNote, setSelectedNote] = useState<Note | null>(null);
+  const linkedSnapshotRef = useRef<Note | null>(null);
   const selectedRef = useRef<Note | null>(null);
   const activeNoteIdRef = useRef<string | null>(null);
   const noteLoadRequestRef = useRef(0);
@@ -114,6 +115,7 @@ export function useWorkspaceEditorState({
     setSelectedNote,
     setSelectedNoteMetadata,
     selectedRef,
+    linkedSnapshotRef,
     activeNoteIdRef,
     noteLoadRequestRef,
     noteAbortRef,

@@ -2,8 +2,8 @@ import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes } from "react-router";
 import { ThemeProvider } from "./theme";
 import { ErrorBoundary } from "./error-boundary";
+import { Workspace } from "./workspace";
 
-const Workspace = lazy(() => import("./workspace").then((m) => ({ default: m.Workspace })));
 const LoginPage = lazy(() => import("./auth").then((m) => ({ default: m.LoginPage })));
 const SetupPage = lazy(() => import("./auth").then((m) => ({ default: m.SetupPage })));
 

@@ -37,6 +37,8 @@ export async function startApp({ clientRoot = resolve("dist/client") } = {}) {
       CLIENT_ROOT: clientRoot,
       XIANGYING_USERNAME: username,
       XIANGYING_PASSWORD: password,
+      XIANGYING_EMBEDDING_URL: "",
+      XIANGYING_EMBEDDING_MODEL: "",
       XIANGYING_API_TOKEN: "",
       XIANGYING_MCP_TOKEN: "",
       COOKIE_SECURE: "false",

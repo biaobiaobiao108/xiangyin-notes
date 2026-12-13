@@ -1,3 +1,4 @@
+import { measureEditor } from "./markdown-config";
 import {
   useEffect,
   useLayoutEffect,
@@ -234,6 +235,7 @@ export function useNoteEditorInstance({
     onMarkdownDirtyChangeRef,
   });
 
+  if (measureEditor) performance.mark("editor:start");
   const editor = useEditor({
     injectCSS: false,
     editable: bodyEditable,
@@ -256,6 +258,7 @@ export function useNoteEditorInstance({
     },
   });
 
+  if (measureEditor) performance.mark("editor:end");
   const wikiLinkTitles = useWikiLinkTitles(editor, availableNotes);
 
   useLayoutEffect(() => {

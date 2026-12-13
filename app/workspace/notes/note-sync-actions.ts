@@ -20,6 +20,7 @@ export type UseWorkspaceNoteSyncOptions = {
   userId: string | null;
   ready: boolean;
   initialLinkedNoteId: string | null;
+  linkedSnapshotRef: MutableRefObject<Note | null>;
   pendingLinkedNoteRef: MutableRefObject<string | null>;
   selectedRef: MutableRefObject<Note | null>;
   activeNoteIdRef: MutableRefObject<string | null>;
@@ -93,7 +94,10 @@ export function openInitialLinkedNote(
       const localDraft = "localDraft" in result;
       if (controller.signal.aborted) return;
       options.invalidateCollections();
-      if (!localDraft) cacheServerNote(queryClient, userId, note);
+      if (!localDraft) {
+        cacheServerNote(queryClient, userId, note);
+        options.linkedSnapshotRef.current = note;
+      }
       options.selectedRef.current = note;
       options.setSelectedNote(noteMetadataSnapshot(note));
       options.setView(note.deletedAt !== null ? "trash" : "all");

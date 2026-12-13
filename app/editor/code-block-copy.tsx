@@ -1,11 +1,7 @@
+import { COPY_BUTTON, updateCodeCopy } from "../ui/code-copy";
 import { useEffect, useRef, useState } from "react";
 import CodeBlock from "@tiptap/extension-code-block";
-import {
-  NodeViewContent,
-  NodeViewWrapper,
-  ReactNodeViewRenderer,
-  type NodeViewProps,
-} from "@tiptap/react";
+import { ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
 import { Check, CircleAlert, Copy } from "lucide-react";
 import { isMermaidLanguage } from "../mermaid/protocol";
 import { copyPlainText } from "../ui/clipboard";
@@ -45,16 +41,13 @@ function CodeBlockCopyView(props: NodeViewProps) {
 
   const Icon = status === "copied" ? Check : status === "error" ? CircleAlert : Copy;
   const label = status === "copied" ? "代码已复制" : status === "error" ? "复制失败" : "复制代码";
-  const language = typeof node.attrs?.language === "string" ? node.attrs.language.trim() : "";
-  const isMermaid = isMermaidLanguage(language);
 
   const copyButton = (
     <button
       className={`code-block-copy-button ${status === "idle" ? "" : `is-${status}`}`}
       type="button"
       contentEditable={false}
-      data-drag-handle-anchor={isMermaid ? undefined : ""}
-      data-drag-handle-ignore={isMermaid ? "" : undefined}
+      data-drag-handle-ignore=""
       aria-label={label}
       onMouseDown={(event) => event.preventDefault()}
       onClick={() => void copy()}
@@ -65,26 +58,8 @@ function CodeBlockCopyView(props: NodeViewProps) {
       </span>
     </button>
   );
-  if (isMermaid) return <MermaidCodeBlock {...props} copyButton={copyButton} />;
-
-  return (
-    <NodeViewWrapper as="pre" className="code-block-node-view" style={{ whiteSpace: "pre-wrap" }}>
-      {language ? (
-        <span
-          className="code-block-language"
-          contentEditable={false}
-          aria-hidden="true"
-          data-drag-handle-ignore=""
-        >
-          {language}
-        </span>
-      ) : null}
-      {copyButton}
-      <NodeViewContent<"code"> as="code" />
-    </NodeViewWrapper>
-  );
+  return <MermaidCodeBlock {...props} copyButton={copyButton} />;
 }
-
 export const CodeBlockWithCopy = CodeBlock.extend({
   parseMarkdown(token, helpers) {
     if (isMermaidLanguage(token.lang) && token.raw) {
@@ -116,6 +91,78 @@ export const CodeBlockWithCopy = CodeBlock.extend({
     return `${fence}${language}\n${source}\n${fence}`;
   },
   addNodeView() {
-    return ReactNodeViewRenderer(CodeBlockCopyView);
+    const diagram = ReactNodeViewRenderer(CodeBlockCopyView, {
+      update: ({ newNode, updateProps }) => {
+        if (newNode.type.name !== "codeBlock" || !isMermaidLanguage(newNode.attrs.language))
+          return false;
+        updateProps();
+        return true;
+      },
+    });
+    return (props) => {
+      let current = props.node;
+      if (isMermaidLanguage(current.attrs.language)) return diagram(props);
+      // Keep the editable DOM in place. Moving it into a React portal forces a selection/layout read per block.
+      const dom = document.createElement("div");
+      dom.className = "node-codeBlock";
+      const pre = document.createElement("pre");
+      pre.className = "code-block-node-view";
+      pre.style.whiteSpace = "pre-wrap";
+      pre.dataset.nodeViewWrapper = "";
+      dom.append(pre);
+      const language =
+        typeof current.attrs.language === "string" ? current.attrs.language.trim() : "";
+      if (language) {
+        const badge = document.createElement("span");
+        badge.className = "code-block-language";
+        badge.contentEditable = "false";
+        badge.setAttribute("aria-hidden", "true");
+        badge.dataset.dragHandleIgnore = "";
+        badge.textContent = language;
+        pre.append(badge);
+      }
+      pre.insertAdjacentHTML("beforeend", COPY_BUTTON);
+      const button = pre.querySelector("button")!;
+      button.contentEditable = "false";
+      button.dataset.dragHandleAnchor = "";
+      button.onmousedown = (event) => event.preventDefault();
+      const code = document.createElement("code");
+      code.dataset.nodeViewContent = "";
+      pre.append(code);
+      let timer: number | undefined;
+      let destroyed = false;
+      button.onclick = async () => {
+        let status: "copied" | "error";
+        try {
+          await copyPlainText(current.textContent);
+          status = "copied";
+        } catch {
+          status = "error";
+        }
+        if (destroyed) return;
+        updateCodeCopy(button, status);
+        window.clearTimeout(timer);
+        timer = window.setTimeout(() => updateCodeCopy(button, "idle"), 1600);
+      };
+      return {
+        dom,
+        contentDOM: code,
+        update(node) {
+          if (!node.sameMarkup(current)) return false;
+          current = node;
+          return true;
+        },
+        stopEvent(event) {
+          return event.target instanceof Node && button.contains(event.target);
+        },
+        ignoreMutation(mutation) {
+          return mutation.type !== "selection" && button.contains(mutation.target);
+        },
+        destroy() {
+          destroyed = true;
+          window.clearTimeout(timer);
+        },
+      };
+    };
   },
 });

@@ -103,6 +103,7 @@ export function useWorkspaceNoteRuntime(options: UseWorkspaceNoteRuntimeOptions)
     noteLoadRequestRef: editorState.noteLoadRequestRef,
     noteAbortRef: editorState.noteAbortRef,
     noteOpeningRef: editorState.noteOpeningRef,
+    linkedSnapshotRef: editorState.linkedSnapshotRef,
     pendingSavesRef: saveQueue.pendingSavesRef,
     failedSavesRef: saveQueue.failedSavesRef,
     editorMarkdownDirtyNoteRef: editorDrafts.editorMarkdownDirtyNoteRef,

@@ -3,6 +3,7 @@ import type { Editor } from "@tiptap/core";
 import { shouldUpdateActiveOutlineFromViewport, type OutlineItem } from "../editor-metrics";
 import { cancelScrollIntent } from "../ui/scroll-intent";
 import {
+  activeHeadingIndex,
   getOutlineHeadingElements,
   getOutlineHeadingScrollTop,
   OUTLINE_HEADING_SELECTOR,
@@ -50,23 +51,19 @@ export function useEditorOutlineNavigation({
     }
 
     let activeFrame: number | null = null;
-    const getCurrentHeadings = () => {
-      // 元素映射有效时直接复用；缺失或被替换后才扫描正文补齐。
+    const headingReader = () => {
       let domHeadings: HTMLElement[] | undefined;
-      const headings = new Map<string, HTMLElement>();
-      for (const [index, item] of outlineItemsRef.current.entries()) {
-        const mappedElement = outlineHeadingElementsRef.current.get(item.id);
-        const element =
-          mappedElement && root.contains(mappedElement)
-            ? mappedElement
-            : (domHeadings ??= getOutlineHeadingElements(root))[index];
-        if (element) {
-          headings.set(item.id, element);
-          if (mappedElement !== element) outlineHeadingElementsRef.current.set(item.id, element);
-        }
-      }
-      return headings;
+      return (index: number) => {
+        const id = outlineItemsRef.current[index].id;
+        const map = outlineHeadingElementsRef.current;
+        const mapped = map.get(id);
+        if (mapped && root.contains(mapped)) return mapped;
+        const element = (domHeadings ??= getOutlineHeadingElements(root))[index];
+        if (element) map.set(id, element);
+        return element;
+      };
     };
+    let ordered = true;
     const updateActiveHeading = () => {
       if (outlineScrollAnimRef.current !== null) return;
       const anchor = outlineScrollAnchorRef.current;
@@ -80,17 +77,19 @@ export function useEditorOutlineNavigation({
         )
       )
         return;
-      const currentHeadings = getCurrentHeadings();
+      const headingAt = headingReader();
       const rootTop = root.getBoundingClientRect().top;
       const activationLine = rootTop + 32;
-      let currentId: string | null = null;
+
       const maxScrollTop = Math.max(0, root.scrollHeight - root.clientHeight);
       const items = outlineItemsRef.current;
-      for (const item of items) {
-        const element = currentHeadings.get(item.id);
-        if (element && element.getBoundingClientRect().top <= activationLine) currentId = item.id;
-        else if (currentId) break;
-      }
+      const active = activeHeadingIndex(
+        items.length,
+        (index) => headingAt(index)?.getBoundingClientRect().top,
+        activationLine,
+        ordered,
+      );
+      let currentId = items[active]?.id ?? null;
       if (!currentId && root.scrollTop >= maxScrollTop - 1) {
         currentId = items[items.length - 1]?.id ?? null;
       }
@@ -127,7 +126,11 @@ export function useEditorOutlineNavigation({
             rootMargin: "-12% 0px -68% 0px",
             threshold: [0, 1],
           });
-    for (const element of getCurrentHeadings().values()) {
+    const headingAt = headingReader();
+    for (const index of outlineItemsRef.current.keys()) {
+      const element = headingAt(index);
+      if (!element) continue;
+      if (element.parentElement !== editor?.view.dom) ordered = false;
       observer?.observe(element);
     }
     const documentObserver = new ResizeObserver(() => {
