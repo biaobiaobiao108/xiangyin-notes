@@ -39,7 +39,7 @@ test("dense expansions cap nodes and edges without dangling endpoints or isolate
     for (let b = 5; b <= 399; b++)
       root.edges.push({ source: String(a), target: String(b), count: 1 });
   const result = mergeGraph(mergeGraph(null, root), page(1, 400, 100));
-  expect(result.limited).toBe(true);
+  expect(result.nodesFull).toBe(true);
   expect(result.nodes).toHaveLength(500);
   expect(result.edges).toHaveLength(2000);
   const ids = new Set(result.nodes.map((n) => n.id));
@@ -99,5 +99,25 @@ test("a mention-only graph stays connected and respects the node limit", () => {
   });
   expect(graph.nodes).toHaveLength(500);
   expect(graph.edges).toHaveLength(499);
-  expect(graph.limited).toBe(true);
+  expect(graph.nodesFull).toBe(true);
+});
+
+test("edge truncation still admits both neighbors and mentions with connecting edges", () => {
+  const dense = page(0, 1, 50);
+  dense.truncated = true;
+  for (let i = 1; i <= 50; i++)
+    for (let j = 1; j <= 50; j++)
+      if (i !== j) dense.edges.push({ source: String(i), target: String(j), count: 1 });
+  const full = mergeGraph(null, dense);
+  expect(full.edgesTruncated).toBe(true);
+  expect(full.nodesFull).toBe(false);
+  const expanded = mergeGraph(full, page(0, 51, 1));
+  const result = mergeMentions(expanded, "0", {
+    unlinkedMentions: [mention("52", 0)],
+    nextCursor: "more",
+  });
+  expect(result.nodes).toHaveLength(53);
+  expect(result.edges).toHaveLength(2000);
+  expect(result.mentions.get("0")).toBe("more");
+  expect(new Set(result.edges.flatMap((e) => [e.source, e.target])).size).toBe(53);
 });

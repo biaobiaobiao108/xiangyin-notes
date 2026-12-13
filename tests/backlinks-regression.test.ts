@@ -581,6 +581,9 @@ test("graph mention pages match the backlink list without returning linked rows"
   expect(second.unlinkedMentions).toHaveLength(1);
   expect(second.unlinkedMentions[0].sourceNoteId).toBe(source.id);
   await request("/api/notes/" + source.id, "PATCH", { version: 1, deleted: true });
+  const stale = await request(path + "?mentionsOnly=1&cursor=" + first.nextCursor);
+  expect(stale.response.status).toBe(409);
+  expect(stale.body.error.code).toBe("BACKLINK_CURSOR_STALE");
   expect((await request(path + "?mentionsOnly=1")).body.unlinkedMentions).toEqual([]);
 });
 

@@ -18,19 +18,13 @@ export type GraphData = {
   offsets: Map<string, number | null>;
   mentions: Map<string, string>;
   mentionPages: Map<string, number>;
-  limited: boolean;
+  nodesFull: boolean;
+  edgesTruncated: boolean;
 };
-export function mergeGraph(previous: GraphData | null, page: GraphPage): GraphData {
-  const nodes = new Map(previous?.nodes.map((n) => [n.id, n]));
-  const [center] = page.nodes;
-  const offsets = new Map(previous?.offsets);
-  offsets.set(center.id, page.nextOffset);
-  for (const n of page.nodes)
-    if (nodes.has(n.id) || nodes.size < GRAPH_NODE_LIMIT) nodes.set(n.id, n);
+function boundEdges(nodes: Map<string, DisplayNode>, all: GraphEdge[]) {
   const edges = new Map<string, GraphEdge>();
   // 超过边数上限时，优先保留每个节点到展开中心的第一条连线。
   const connected = new Set<string>();
-  const all = [...(previous?.edges ?? []), ...page.edges];
   for (const edge of all) {
     if (!nodes.has(edge.source) || !nodes.has(edge.target)) continue;
     if (!connected.has(edge.source) || !connected.has(edge.target)) {
@@ -43,12 +37,26 @@ export function mergeGraph(previous: GraphData | null, page: GraphPage): GraphDa
     if (nodes.has(edge.source) && nodes.has(edge.target)) edges.set(edgeKey(edge), edge);
   }
   return {
-    nodes: [...nodes.values()],
     edges: [...edges.values()].slice(0, GRAPH_EDGE_LIMIT),
+    truncated: edges.size > GRAPH_EDGE_LIMIT,
+  };
+}
+export function mergeGraph(previous: GraphData | null, page: GraphPage): GraphData {
+  const nodes = new Map(previous?.nodes.map((n) => [n.id, n]));
+  const [center] = page.nodes;
+  const offsets = new Map(previous?.offsets);
+  offsets.set(center.id, page.nextOffset);
+  for (const n of page.nodes)
+    if (nodes.has(n.id) || nodes.size < GRAPH_NODE_LIMIT) nodes.set(n.id, n);
+  const bounded = boundEdges(nodes, [...(previous?.edges ?? []), ...page.edges]);
+  return {
+    nodes: [...nodes.values()],
+    edges: bounded.edges,
     offsets,
     mentionPages: previous?.mentionPages ?? new Map(),
     mentions: previous?.mentions ?? new Map(),
-    limited: page.truncated || nodes.size >= GRAPH_NODE_LIMIT || edges.size >= GRAPH_EDGE_LIMIT,
+    nodesFull: nodes.size >= GRAPH_NODE_LIMIT,
+    edgesTruncated: page.truncated || bounded.truncated || !!previous?.edgesTruncated,
   };
 }
 
@@ -70,7 +78,7 @@ export function mergeMentions(
     if (mention?.target === target) ordinals.set(mention.sourceNoteId, mention.ordinal);
   }
   for (const item of page.unlinkedMentions) {
-    if (nodes.size >= GRAPH_NODE_LIMIT || edges.length >= GRAPH_EDGE_LIMIT) break;
+    if (nodes.size >= GRAPH_NODE_LIMIT) break;
     const id = ["mention", target, item.sourceNoteId, item.sourceVersion, item.matchIndex].join(
       ":",
     );
@@ -85,13 +93,15 @@ export function mergeMentions(
     });
     edges.push({ source: id, target, count: 1 });
   }
+  const bounded = boundEdges(nodes, edges);
   return {
     ...graph,
     nodes: [...nodes.values()],
-    edges,
+    edges: bounded.edges,
     mentions,
     mentionPages,
-    limited: graph.limited || nodes.size >= GRAPH_NODE_LIMIT || edges.length >= GRAPH_EDGE_LIMIT,
+    nodesFull: nodes.size >= GRAPH_NODE_LIMIT,
+    edgesTruncated: graph.edgesTruncated || bounded.truncated,
   };
 }
 

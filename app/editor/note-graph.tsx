@@ -132,6 +132,7 @@ export default function NoteGraph({
   useLayoutEffect(() => {
     if (graph) count(graph);
   }, [graph]);
+  const [referenceVersions, setReferenceVersions] = useState(new Map<string, number>());
   const [pending, setPending] = useState<MentionPoint | null>(null);
   const [notice, setNotice] = useState("");
   const linkRequest = useRef<AbortController | null>(null);
@@ -171,9 +172,33 @@ export default function NoteGraph({
           next = mergeGraph(next, page);
           setGraph(next);
         }
-        if (!next || next.limited || query.offset !== 0) return;
+        if (!next || next.nodesFull || query.offset !== 0) return;
         scanning = true;
-        const page = await api.getGraphMentions(query.id, signal, query.cursor);
+        let page;
+        try {
+          page = await api.getGraphMentions(query.id, signal, query.cursor);
+        } catch (reason) {
+          if (!(
+            reason instanceof ApiError &&
+            reason.code === "BACKLINK_CURSOR_STALE" &&
+            query.cursor
+          ))
+            throw reason;
+          page = await api.getGraphMentions(query.id, signal);
+          if (signal.aborted) return;
+          const nodes = next.nodes.filter((node) => node.mention?.target !== query.id);
+          const ids = new Set(nodes.map((node) => node.id));
+          const mentionPages = new Map(next.mentionPages);
+          mentionPages.delete(query.id);
+          next = {
+            ...next,
+            nodes,
+            mentionPages,
+            edges: next.edges.filter((edge) => ids.has(edge.source) && ids.has(edge.target)),
+          };
+          if (selectedRef.current && !ids.has(selectedRef.current)) select(null);
+          setNotice("笔记已变化，已重新加载提及");
+        }
         if (signal.aborted || (!page.unlinkedMentions.length && !page.nextCursor && !query.cursor))
           return;
         next = mergeMentions(next, query.id, page);
@@ -243,6 +268,11 @@ export default function NoteGraph({
       });
       if (signal.aborted) return;
       saved = true;
+      setReferenceVersions((previous) => {
+        const next = new Map(previous);
+        for (const id of [match.target, match.sourceNoteId]) next.set(id, (next.get(id) ?? 0) + 1);
+        return next;
+      });
       const next = await refreshGraphAfterLink(graph, match, signal);
       if (signal.aborted) return;
       setGraph(next);
@@ -292,7 +322,7 @@ export default function NoteGraph({
     const cursor = graph?.mentions.get(id);
     return (
       cursor &&
-      !graph?.limited && (
+      !graph?.nodesFull && (
         <button
           className="secondary-button"
           disabled={loading || !!pending}
@@ -351,7 +381,8 @@ export default function NoteGraph({
                 返回当前笔记
               </button>
             )}
-            {graph.limited ? (
+            {graph.edgesTruncated && !graph.nodesFull && <span role="status">已隐藏部分连线</span>}
+            {graph.nodesFull ? (
               <span role="status">已达显示上限，选中笔记可切换中心</span>
             ) : (
               next != null && (
@@ -399,7 +430,7 @@ export default function NoteGraph({
                   <ExternalLink size={14} />
                   打开笔记
                 </button>
-                {!node.mention && !graph.limited && expansion !== null && (
+                {!node.mention && !graph.nodesFull && expansion !== null && (
                   <button
                     disabled={loading || !!pending}
                     onClick={() => load(node.id, expansion ?? 0)}
@@ -431,7 +462,10 @@ export default function NoteGraph({
                       onLink={() => void link(node.mention!)}
                     />
                   ) : (
-                    <References key={node.id} node={node} />
+                    <References
+                      key={node.id + ":" + (referenceVersions.get(node.id) ?? 0)}
+                      node={node}
+                    />
                   )}
                 </div>
                 <FloatingScrollbar

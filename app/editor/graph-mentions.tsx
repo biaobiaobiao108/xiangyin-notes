@@ -77,7 +77,7 @@ export async function refreshGraphAfterLink(
       const refreshed = await api.getGraphMentions(id, signal, cursor);
       result = mergeMentions(result, id, refreshed);
       cursor = refreshed.nextCursor ?? undefined;
-      if (!cursor || result.limited) break;
+      if (!cursor || result.nodesFull) break;
     }
   }
   return result;
