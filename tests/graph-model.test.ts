@@ -1,6 +1,6 @@
 import { test, expect } from "bun:test";
 import { mergeGraph, mergeMentions, noteIds, sourceId } from "../app/editor/graph-model";
-import type { GraphPage } from "../shared/note-graph";
+import { GRAPH_EDGE_LIMIT, type GraphPage } from "../shared/note-graph";
 
 function page(root: number, start: number, size: number): GraphPage {
   const nodes = [root, ...Array.from({ length: size }, (_, i) => start + i)].map((n) => ({
@@ -39,7 +39,8 @@ test("dense expansions cap nodes and edges without dangling endpoints or isolate
     for (let b = 5; b <= 399; b++)
       root.edges.push({ source: String(a), target: String(b), count: 1 });
   const result = mergeGraph(mergeGraph(null, root), page(1, 400, 100));
-  expect(result.limited).toBe(true);
+  expect(result.nodeLimitReached).toBe(true);
+  expect(result.edgesTruncated).toBe(true);
   expect(result.nodes).toHaveLength(500);
   expect(result.edges).toHaveLength(2000);
   const ids = new Set(result.nodes.map((n) => n.id));
@@ -92,6 +93,40 @@ test("every occurrence has a separate point even when the source already links t
   expect(other.nodes).toHaveLength(expanded.nodes.length + 1);
 });
 
+test("truncated edges do not stop pagination or hide new mention connections", () => {
+  const root = page(0, 1, 100);
+  for (let source = 1; source <= 20 && root.edges.length < GRAPH_EDGE_LIMIT; source++) {
+    for (let target = 1; target <= 100 && root.edges.length < GRAPH_EDGE_LIMIT; target++) {
+      if (source !== target)
+        root.edges.push({ source: String(source), target: String(target), count: 1 });
+    }
+  }
+  root.truncated = true;
+  const first = mergeGraph(null, root);
+  expect(first.edges).toHaveLength(GRAPH_EDGE_LIMIT);
+  expect(first.edgesTruncated).toBe(true);
+  expect(first.nodeLimitReached).toBe(false);
+  expect(first.offsets.get("0")).toBe(100);
+
+  const next = mergeGraph(first, { ...page(0, 101, 1), nextOffset: null });
+  expect(next.nodeLimitReached).toBe(false);
+  expect(next.offsets.get("0")).toBeNull();
+  expect(noteIds(next)).toContain("101");
+  expect(next.edges).toContainEqual({ source: "0", target: "101", count: 1 });
+
+  const withMention = mergeMentions(next, "0", {
+    unlinkedMentions: [mention("101", 10)],
+    nextCursor: "more",
+  });
+  const point = withMention.nodes.find((node) => node.mention);
+  expect(point?.mention?.sourceNoteId).toBe("101");
+  expect(withMention.edges).toContainEqual({ source: point?.id, target: "0", count: 1 });
+  expect(withMention.edges).toHaveLength(GRAPH_EDGE_LIMIT);
+  expect(withMention.mentions.get("0")).toBe("more");
+  expect(withMention.nodeLimitReached).toBe(false);
+  expect(withMention.edgesTruncated).toBe(true);
+});
+
 test("a mention-only graph stays connected and respects the node limit", () => {
   const root = mergeGraph(null, page(0, 1, 0));
   const graph = mergeMentions(root, "0", {
@@ -99,5 +134,5 @@ test("a mention-only graph stays connected and respects the node limit", () => {
   });
   expect(graph.nodes).toHaveLength(500);
   expect(graph.edges).toHaveLength(499);
-  expect(graph.limited).toBe(true);
+  expect(graph.nodeLimitReached).toBe(true);
 });

@@ -171,7 +171,7 @@ export default function NoteGraph({
           next = mergeGraph(next, page);
           setGraph(next);
         }
-        if (!next || next.limited || query.offset !== 0) return;
+        if (!next || next.nodeLimitReached || query.offset !== 0) return;
         scanning = true;
         const page = await api.getGraphMentions(query.id, signal, query.cursor);
         if (signal.aborted || (!page.unlinkedMentions.length && !page.nextCursor && !query.cursor))
@@ -292,7 +292,7 @@ export default function NoteGraph({
     const cursor = graph?.mentions.get(id);
     return (
       cursor &&
-      !graph?.limited && (
+      !graph?.nodeLimitReached && (
         <button
           className="secondary-button"
           disabled={loading || !!pending}
@@ -351,8 +351,8 @@ export default function NoteGraph({
                 返回当前笔记
               </button>
             )}
-            {graph.limited ? (
-              <span role="status">已达显示上限，选中笔记可切换中心</span>
+            {graph.nodeLimitReached ? (
+              <span role="status">已达节点上限，选中笔记可切换中心</span>
             ) : (
               next != null && (
                 <button disabled={loading || !!pending} onClick={() => load(center, next)}>
@@ -361,6 +361,9 @@ export default function NoteGraph({
               )
             )}
             {moreMentions(center)}
+            {graph.edgesTruncated && !graph.nodeLimitReached && (
+              <span role="status">部分连线未显示</span>
+            )}
           </div>
           {graph.nodes.length === 1 && !loading && !error && (
             <p className="graph-empty">
@@ -399,7 +402,7 @@ export default function NoteGraph({
                   <ExternalLink size={14} />
                   打开笔记
                 </button>
-                {!node.mention && !graph.limited && expansion !== null && (
+                {!node.mention && !graph.nodeLimitReached && expansion !== null && (
                   <button
                     disabled={loading || !!pending}
                     onClick={() => load(node.id, expansion ?? 0)}
