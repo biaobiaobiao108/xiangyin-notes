@@ -93,33 +93,29 @@ export function fusePassages(
     });
   }
   const ranked = [...combined.values()].sort((a, b) => b.fusion - a.fusion);
-  const best = new Map<string, (typeof ranked)[number]>();
-  for (const passage of ranked) if (!best.has(passage.id)) best.set(passage.id, passage);
-  const selected = new Map<string, (typeof ranked)[number]>();
-  const reserve = (list: PassageCandidate[], target: number) => {
-    for (const passage of list) {
-      if (selected.size >= target) break;
-      const match = best.get(passage.id);
-      if (match && !selected.has(match.id)) selected.set(match.id, match);
+  const result: (typeof ranked)[number][] = [];
+  const selected = new Set<string>();
+  const counts = new Map<string, number>();
+  function reserve(list: PassageCandidate[], target: number, perNote = 1) {
+    for (const { id, ordinal } of list) {
+      if (result.length >= target) break;
+      const key = `${id}:${ordinal}`;
+      const match = combined.get(key);
+      const count = counts.get(id) ?? 0;
+      if (!match || selected.has(key) || count >= perNote) continue;
+      selected.add(key);
+      counts.set(id, count + 1);
+      result.push(match);
     }
-  };
-  // Give both branches first-pass capacity before considering repeat notes.
+  }
+  // 两路命中同篇的不同段落时，全文席位仍须保留实际命中的段落。
   reserve(dense, 1);
-  reserve(lexical, 2);
+  reserve(lexical, 2, passagesPerNote);
   reserve(ranked, 4);
   reserve(dense, topic ? 19 : 9);
-  reserve(lexical, topic ? 21 : 14);
+  reserve(lexical, topic ? 21 : 14, passagesPerNote);
   reserve(ranked, 24);
-  const result = [...selected.values()];
-  const counts = new Map<string, number>();
-  for (const passage of ranked) {
-    if (result.length >= 24) break;
-    const first = selected.get(passage.id);
-    const count = counts.get(passage.id) ?? 1;
-    if (!first || first.ordinal === passage.ordinal || count >= passagesPerNote) continue;
-    counts.set(passage.id, count + 1);
-    result.push(passage);
-  }
+  reserve(ranked, 24, passagesPerNote);
   return result;
 }
 

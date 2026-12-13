@@ -1,6 +1,14 @@
 import type { SemanticConfig, SemanticEnvironment } from "./semantic-config";
 import { textCharacters } from "./semantic-chunks";
-import type { SqliteDatabase } from "./core";
+import {
+  NOTE_FROM,
+  NOTE_LIST_SELECT,
+  type NoteRow,
+  parseIndexedTags,
+  type SqliteDatabase,
+  toNote,
+} from "./core";
+import { normalizeSearchTitle } from "./search-text";
 import type { ScoredNote, SemanticSearchInput } from "./semantic-search";
 import {
   cachedRerankPassages,
@@ -70,10 +78,10 @@ export function structuredLexicalCandidates(
   const terms = passageTerms(query, true).slice(0, 32);
   if (!terms.length) return [];
   return database
-    .query<{ id: string; ordinal: number }, string[]>(
+    .query<{ id: string; ordinal: number; version: number }, string[]>(
       `
       WITH hits AS MATERIALIZED (
-        SELECT c.note_id AS id, c.ordinal, bm25(semantic_structured_fts) AS score
+        SELECT c.note_id AS id, c.ordinal, i.version, bm25(semantic_structured_fts) AS score
         FROM semantic_structured_fts
         JOIN semantic_structured_chunks c ON c.id = semantic_structured_fts.rowid
         JOIN semantic_structured_index i ON i.note_id = c.note_id AND i.config_hash = ?
@@ -83,7 +91,7 @@ export function structuredLexicalCandidates(
       ), ranked AS (
         SELECT *, ROW_NUMBER() OVER (PARTITION BY id ORDER BY score, ordinal) AS position FROM hits
       )
-      SELECT id, ordinal FROM ranked WHERE position <= 3
+      SELECT id, ordinal, version FROM ranked WHERE position <= 3
       ORDER BY position, score, id, ordinal LIMIT ${SEMANTIC_PASSAGE_POOL}
     `,
     )
@@ -142,7 +150,7 @@ export async function structuredSearchResults({
   input: SemanticSearchInput;
   query: string;
   scores: Map<string, ScoredNote>;
-  lexical: { id: string; ordinal: number }[];
+  lexical: ReturnType<typeof structuredLexicalCandidates>;
   limit: number;
   truncated: boolean;
   dimensionsChanged: boolean;
@@ -171,6 +179,11 @@ export async function structuredSearchResults({
         .map(({ ordinal }) => ({ id, ordinal })),
     ),
   ];
+  // 查询向量返回前，另一端可能已重建同一序号的段落。
+  const currentIndex = database.query<{ version: number }, [string, string]>(
+    "SELECT i.version FROM semantic_structured_index i JOIN notes n ON n.id=i.note_id AND n.semantic_revision=i.version WHERE i.note_id = ? AND i.config_hash = ?",
+  );
+  lexical = lexical.filter((hit) => currentIndex.get(hit.id, config.hash)?.version === hit.version);
   const candidates = fusePassages(dense, lexical, operationQuery ? 3 : 2, topicQuery);
   const lexicalNotes = new Set(lexical.map(({ id }) => id));
   const sentOrdinals = new Set(candidates.map(({ id, ordinal }) => `${id}:${ordinal}`));
@@ -181,9 +194,9 @@ export async function structuredSearchResults({
     Boolean(env.XIANGYING_RERANK_URL?.trim()) &&
     /\p{Script=Latin}/u.test(query) &&
     /^[\p{Script=Latin}\p{M}\p{N}\p{P}\p{S}\s]+$/u.test(query);
-  const lexicalOrdinals = latinTopic
-    ? new Set(lexical.map(({ id, ordinal }) => `${id}:${ordinal}`))
-    : undefined;
+  const lexicalOrdinals = new Set(lexical.map(({ id, ordinal }) => `${id}:${ordinal}`));
+  const isLexical = ({ id, ordinal }: { id: string; ordinal: number }) =>
+    lexicalOrdinals.has(`${id}:${ordinal}`);
   const readPassage = database.query<StructuredPassageRow, (string | number)[]>(`
     SELECT i.version, c.text, c.start_offset, c.end_offset, c.heading,
       (SELECT max(c2.ordinal) FROM semantic_structured_chunks c2 WHERE c2.note_id = n.id) AS last_ordinal
@@ -222,7 +235,7 @@ export async function structuredSearchResults({
       }
     }
     if (
-      lexicalOrdinals &&
+      latinTopic &&
       row &&
       note?.ordinal === ordinal &&
       !lexicalOrdinals.has(`${candidate.id}:${ordinal}`)
@@ -371,8 +384,10 @@ export async function structuredSearchResults({
   for (const passage of ordered) {
     const matches = byNote.get(passage.id);
     const title = titleById.get(passage.id);
-    if (matches) matches.push(passage);
-    else if (
+    if (matches) {
+      if (!reranked && isLexical(passage) && !isLexical(matches[0])) matches.unshift(passage);
+      else matches.push(passage);
+    } else if (
       reranked
         ? (!noAnswer && passage.relevance !== undefined && passage.relevance >= minimumScore) ||
           passage.id === topicLocation ||
@@ -381,8 +396,7 @@ export async function structuredSearchResults({
             title &&
             passage.heading !== "[]" &&
             evidenceMatchesTargets(title, passage.heading, targets))
-        : lexicalNotes.has(passage.id) ||
-          (scores.get(passage.id)?.score ?? -Infinity) >= config.minScore
+        : isLexical(passage) || (scores.get(passage.id)?.score ?? -Infinity) >= config.minScore
     ) {
       byNote.set(passage.id, [passage]);
     }
@@ -404,7 +418,28 @@ export async function structuredSearchResults({
     minimumScore,
     readPassage: (id, ordinal) => readPassage.get(config.hash, id, ordinal, ...scopeParams),
   });
+  let total = byNote.size;
   const returned = notes.slice(0, limit);
+  if (!isAnswerQuery(query) && !operationQuery && !FIELD_QUERY.test(query)) {
+    const exact = database
+      .query<NoteRow & { tags_json: string }, string[]>(
+        `
+        SELECT ${NOTE_LIST_SELECT}
+        FROM ${NOTE_FROM} WHERE ${visible} AND n.title_normalized = ? LIMIT 2
+      `,
+      )
+      .all(...scopeParams, normalizeSearchTitle(query));
+    if (exact.length === 1) {
+      const row = exact[0]!;
+      if (!byNote.has(row.id)) total++;
+      if (!returned.some((note) => note.id === row.id)) {
+        const match =
+          notes.find((note) => note.id === row.id) ?? toNote(row, parseIndexedTags(row.tags_json));
+        if (returned.length === limit) returned.pop();
+        returned.push(match);
+      }
+    }
+  }
   const { pending, failed } = structuredSearchProgress(database, scope);
   const rerankDegraded = modelCandidates.length > 0 && !reranked && rerank.status !== "disabled";
   const finalDegraded = degraded || rerankDegraded;
@@ -415,7 +450,7 @@ export async function structuredSearchResults({
   );
   return {
     notes: returned,
-    total: byNote.size,
+    total,
     reranked: Boolean(reranked),
     rerankStatus: rerank.status,
     lexicalStatus,

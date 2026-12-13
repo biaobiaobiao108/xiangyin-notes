@@ -2414,3 +2414,74 @@ test("structured config hash tracks short chunk merging", () => {
   expect(structuredSemanticConfig(config).hash).toBe(plain.hash);
   expect(structuredSemanticConfig({ ...config, mergeShortChunks: true }).hash).not.toBe(plain.hash);
 });
+
+test("hybrid title navigation coexists with lexical section evidence and survives embedding failure", async () => {
+  const db = await openDatabase(":memory:");
+  let offline = false;
+  let beforeReply: (() => Promise<void>) | undefined;
+  const provider = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch() {
+      await beforeReply?.();
+      return offline
+        ? new Response(null, { status: 503 })
+        : Response.json({ data: [{ index: 0, embedding: [1, 0] }] });
+    },
+  });
+  try {
+    db.exec(
+      "INSERT INTO users (id,username,password_hash,password_salt,created_at) VALUES ('u','u','h','s',1); INSERT INTO notebooks (id,user_id,name,created_at,updated_at) VALUES ('b','u','B',1,1)",
+    );
+    const env = {
+      XIANGYING_EMBEDDING_URL: String(provider.url),
+      XIANGYING_EMBEDDING_MODEL: "navigation",
+      XIANGYING_SEMANTIC_MODE: "hybrid",
+    };
+    const config = structuredSemanticConfig(semanticConfig(env)!);
+    const guide = createNote(
+      db,
+      "u",
+      "b",
+      "手册",
+      "## 前言\n\n" + "旧说明".repeat(90) + "\n\n## 实际章节\n\n松柏养护指南",
+    );
+    for (let i = 0; i < 27; i++) createNote(db, "u", "b", "资料" + i, "无关数据");
+    const embed = async (input: string | string[]) =>
+      [input].flat().map((text) => Float32Array.from(text.includes("实际章节") ? [0, 1] : [1, 0]));
+    while (await indexOneSemanticNote(db, config, new Set(), embed)) {}
+    expect(activateStructuredIndex(db, config)).toBe(true);
+    const exact = createNote(db, "u", "b", "松柏养护", "待索引");
+    const result = await semanticSearch(db, env, "u", { query: "松柏养护" });
+    expect(result.notes?.map((n) => n.id)).toContain(exact);
+    expect(result.notes?.find((n) => n.id === guide)?.semanticEvidence?.heading).toEqual([
+      "实际章节",
+    ]);
+    offline = true;
+    beforeReply = async () => {
+      db.query("UPDATE notes SET content_markdown=?,version=version+1 WHERE id=?").run(
+        "完全不同的正文",
+        guide,
+      );
+      while (await indexOneSemanticNote(db, config, new Set(), embed)) {}
+    };
+    const changed = await semanticSearch(db, env, "u", { query: "松柏养护指南" });
+    expect(changed.degraded).toBe(true);
+    expect(
+      db
+        .query<{ content_markdown: string }, [string]>(
+          "SELECT content_markdown FROM notes WHERE id=?",
+        )
+        .get(guide)?.content_markdown,
+    ).toBe("完全不同的正文");
+    expect(changed.notes?.map((n) => n.id)).not.toContain(guide);
+    beforeReply = undefined;
+    const fallback = createNote(db, "u", "b", "离线导航", "待索引");
+    const degraded = await semanticSearch(db, env, "u", { query: "离线导航" });
+    expect(degraded.notes?.map((n) => n.id)).toContain(fallback);
+    expect(degraded.degraded).toBe(true);
+  } finally {
+    provider.stop(true);
+    db.close();
+  }
+});
