@@ -58,14 +58,14 @@ test("int8 search reads quantized structured vectors and caches the query", asyn
       failed: 0,
       incomplete: false,
     });
-    expect(requests).toHaveLength(0);
+    expect(requests).toEqual(["苹果"]);
     const first = await semanticSearch(database, env, "u", { query: "苹果 香蕉" });
     expect(first.notes?.[0]?.id).toBe(note);
     expect(first.notes?.[0]?.semanticScore).toBeCloseTo(1, 5);
-    expect(requests.length).toBe(1);
+    expect(requests).toEqual(["苹果", "苹果 香蕉"]);
     const second = await semanticSearch(database, env, "u", { query: "苹果 香蕉" });
     expect(second.notes?.[0]?.id).toBe(note);
-    expect(requests.length).toBe(1);
+    expect(requests).toEqual(["苹果", "苹果 香蕉"]);
 
     const wrongEncoding = await semanticSearch(
       database,
