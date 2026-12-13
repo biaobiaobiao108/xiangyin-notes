@@ -142,13 +142,14 @@ bun run semantic:rebuild ./data/xiangying-notes-dev.sqlite
 按下方 Docker 示例部署时，使用同一个数据卷及当前运行版本的镜像执行：
 
 ```bash
-docker stop xiangying-notes
-docker run --rm -v xiangying-notes-data:/data --entrypoint bun ghcr.io/biaobiaobiao108/xiangyin-notes:latest dist/server/semantic-rebuild.js
-docker start xiangying-notes
+IMAGE_ID=$(docker inspect --format '{{.Image}}' xiangying-notes) &&
+docker stop xiangying-notes &&
+docker run --rm --pull=never -v xiangying-notes-data:/data --entrypoint bun "$IMAGE_ID" dist/server/semantic-rebuild.js &&
+docker start xiangying-notes &&
 docker logs -f xiangying-notes
 ```
 
-重建期间会再次调用嵌入服务并可能产生费用。请先确认镜像版本与服务版本一致，不要同时运行多个服务或重建命令。
+重建期间会再次调用嵌入服务并可能产生费用。不要同时运行多个服务或重建命令。重建失败时容器会保持停止。排查错误后可重试，或执行 `docker start xiangying-notes` 恢复原服务。
 
 已有结构化索引需要转为 Int8 存储时，先把 `XIANGYING_EMBEDDING_ENCODING` 设为 `int8`，再停止服务运行量化命令。命令只读取并转换本地 Float32 向量，不调用嵌入端点；它会删除 Float32 列，完成后必须保持 `int8`，切回 `f32` 需要重新生成结构化向量。完成后运行 `bun run db:vacuum` 归还磁盘空间：
 
