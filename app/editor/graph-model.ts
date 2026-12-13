@@ -49,7 +49,8 @@ export function mergeGraph(previous: GraphData | null, page: GraphPage): GraphDa
   offsets.set(center.id, page.nextOffset);
   for (const n of page.nodes)
     if (nodes.has(n.id) || nodes.size < GRAPH_NODE_LIMIT) nodes.set(n.id, n);
-  const { edges, truncated } = mergeDisplayEdges(nodes, [...(previous?.edges ?? []), ...page.edges]);
+  const previousEdges = previous?.edges ?? [];
+  const { edges, truncated } = mergeDisplayEdges(nodes, [...previousEdges, ...page.edges]);
   return {
     nodes: [...nodes.values()],
     edges,

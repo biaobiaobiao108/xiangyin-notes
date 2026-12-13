@@ -119,8 +119,9 @@ test("truncated edges do not stop pagination or hide new mention connections", (
     nextCursor: "more",
   });
   const point = withMention.nodes.find((node) => node.mention);
-  expect(point?.mention?.sourceNoteId).toBe("101");
-  expect(withMention.edges).toContainEqual({ source: point?.id, target: "0", count: 1 });
+  if (!point) throw new Error("expected a mention point");
+  expect(point.mention?.sourceNoteId).toBe("101");
+  expect(withMention.edges).toContainEqual({ source: point.id, target: "0", count: 1 });
   expect(withMention.edges).toHaveLength(GRAPH_EDGE_LIMIT);
   expect(withMention.mentions.get("0")).toBe("more");
   expect(withMention.nodeLimitReached).toBe(false);
