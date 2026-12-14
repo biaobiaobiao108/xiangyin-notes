@@ -414,6 +414,15 @@ describe("Memo API", () => {
     );
     expect(updated.response.status).toBe(200);
     expect(updated.body?.memo).toMatchObject({ version: 2, tags: ["生活"] });
+    const refreshed = await request(
+      `/api/memos/facets?from=${firstTime - 60_000}&to=${thirdTime + 60_000}&timeZone=Asia%2FShanghai`,
+      {},
+      cookie,
+    );
+    expect(refreshed.body?.tags).toEqual([
+      { tag: "生活", count: 2 },
+      { tag: "工作", count: 1 },
+    ]);
     expect((await request("/api/memos?query=alpha", {}, cookie)).body?.memos).toHaveLength(0);
     expect(
       (await request(`/api/memos?query=${encodeURIComponent("已更新")}`, {}, cookie)).body?.memos,

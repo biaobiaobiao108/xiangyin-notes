@@ -1,3 +1,4 @@
+import { memoDayFormatter } from "../server/routes/memo-list";
 import { createXiangyingMarked } from "../shared/markdown-lexer";
 
 const marked = createXiangyingMarked();
@@ -23,20 +24,12 @@ for (const length of [50_000, 200_000, 500_000, 1_000_000]) {
 }
 
 console.log("Memo facets");
-const formatter = new Intl.DateTimeFormat("en-CA", {
-  timeZone: "Asia/Shanghai",
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-});
+const formatDay = memoDayFormatter("Asia/Shanghai");
 for (const rows of [1_000, 10_000, 50_000]) {
   measure(`${rows.toLocaleString("en-US")} rows`, () => {
     const counts = new Map<string, number>();
     for (let index = 0; index < rows; index += 1) {
-      const parts = formatter.formatToParts(new Date(1_767_225_600_000 + index * 60_000));
-      const value = (type: "year" | "month" | "day") =>
-        parts.find((part) => part.type === type)?.value ?? "";
-      const date = `${value("year")}-${value("month")}-${value("day")}`;
+      const date = formatDay(1_767_225_600_000 + index * 60_000);
       counts.set(date, (counts.get(date) ?? 0) + 1);
     }
   });

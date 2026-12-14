@@ -202,6 +202,63 @@ function parseTimeZone(value: string | null) {
   }
 }
 
+type MemoDatabase = RouteContext["options"]["database"];
+const tagCache = new WeakMap<
+  MemoDatabase,
+  { userId: string; changes: number; version: number; tags: MemoTagCount[] }
+>();
+
+function memoTagCounts(database: MemoDatabase, userId: string) {
+  // total_changes tracks local writes, data_version tracks other SQLite connections.
+  const { changes, version } = database
+    .query<{ changes: number; version: number }, []>(
+      "SELECT total_changes() AS changes, data_version AS version FROM pragma_data_version",
+    )
+    .get()!;
+  const cached = tagCache.get(database);
+  if (
+    !database.inTransaction &&
+    cached?.userId === userId &&
+    cached.changes === changes &&
+    cached.version === version
+  )
+    return cached.tags;
+  // 标签列表是整库导航：不随搜索、日期区间或当前标签筛选变化，
+  // 这样列表和月历变化时仍能切换到其他标签。days 才反映当前筛选范围。
+  const tagRows = all<{ tag: string; count: number }>(
+    database,
+    `
+      SELECT MIN(tag) AS tag, COUNT(*) AS count
+      FROM memo_tags
+      WHERE user_id = ?
+      GROUP BY tag_normalized
+      ORDER BY count DESC, tag COLLATE NOCASE ASC
+    `,
+    userId,
+  );
+  const tags: MemoTagCount[] = tagRows.map((row) => ({ tag: row.tag, count: Number(row.count) }));
+  if (!database.inTransaction) tagCache.set(database, { userId, changes, version, tags });
+  return tags;
+}
+
+export function memoDayFormatter(timeZone: string) {
+  const formatter = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+  // ICU versions differ on the default en-CA date order.
+  if (/^\d{4}-\d{2}-\d{2}$/.test(formatter.format(0))) return formatter.format;
+  return (created_at: number) => {
+    const parts = formatter.formatToParts(created_at);
+    const year = parts.find((part) => part.type === "year")!.value;
+    const month = parts.find((part) => part.type === "month")!.value;
+    const day = parts.find((part) => part.type === "day")!.value;
+    return `${year}-${month}-${day}`;
+  };
+}
+
 export function memoFacets(ctx: RouteContext, user: UserRow) {
   const { url, options } = ctx;
   const from = parseTimestamp(url.searchParams.get("from"));
@@ -217,41 +274,19 @@ export function memoFacets(ctx: RouteContext, user: UserRow) {
   const timeZone = parseTimeZone(url.searchParams.get("timeZone"));
   if (!timeZone) return jsonError(400, "INVALID_TIME_ZONE", "timeZone 必须是有效的 IANA 时区");
 
-  const formatter = new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  });
+  const formatDay = memoDayFormatter(timeZone);
   const filter = buildMemoFilter(user.id, query, tag, from, to);
   const timestamps = options.database.query<{ created_at: number }, SqlValue[]>(
     `SELECT m.created_at FROM memos m WHERE ${filter.where.join(" AND ")}`,
   );
   const counts = new Map<string, number>();
   for (const { created_at } of timestamps.iterate(...filter.params)) {
-    const parts = formatter.formatToParts(created_at);
-    const year = parts.find((part) => part.type === "year")!.value;
-    const month = parts.find((part) => part.type === "month")!.value;
-    const day = parts.find((part) => part.type === "day")!.value;
-    const date = `${year}-${month}-${day}`;
+    const date = formatDay(created_at);
     counts.set(date, (counts.get(date) ?? 0) + 1);
   }
   const days: MemoDayCount[] = Array.from(counts, ([date, count]) => ({ date, count })).sort(
     (left, right) => left.date.length - right.date.length || left.date.localeCompare(right.date),
   );
-  // 标签列表是整库导航：不随搜索、日期区间或当前标签筛选变化，
-  // 这样列表和月历变化时仍能切换到其他标签。days 才反映当前筛选范围。
-  const tagRows = all<{ tag: string; count: number }>(
-    options.database,
-    `
-      SELECT MIN(tag) AS tag, COUNT(*) AS count
-      FROM memo_tags
-      WHERE user_id = ?
-      GROUP BY tag_normalized
-      ORDER BY count DESC, tag COLLATE NOCASE ASC
-    `,
-    user.id,
-  );
-  const tags: MemoTagCount[] = tagRows.map((row) => ({ tag: row.tag, count: Number(row.count) }));
+  const tags = memoTagCounts(options.database, user.id);
   return json({ days, tags } satisfies MemoFacets);
 }

@@ -140,7 +140,9 @@ export function buildOptimizedNoteListPlan(input: {
   const shortCtes: string[] = [];
   const shortParams: SqlValue[] = [];
   shortTokens.forEach((term, index) => {
-    shortCtes.push(`short_matches_${index} AS MATERIALIZED (
+    // Stream the outer rowids. Other terms are probed repeatedly and need a reusable index.
+    const stream = index === 0 && !ftsTokens.length && !includeLinkTitles;
+    shortCtes.push(`short_matches_${index} AS ${stream ? "NOT MATERIALIZED" : "MATERIALIZED"} (
       SELECT rowid FROM notes_short_fts WHERE notes_short_fts MATCH ?
       UNION
       SELECT rowid FROM notes_title_short_fts WHERE notes_title_short_fts MATCH ?
@@ -185,7 +187,9 @@ export function buildOptimizedNoteListPlan(input: {
     ? "notes_fts JOIN notes n ON n.rowid = notes_fts.rowid"
     : `short_matches_0 short_source ${view === "all" && !notebookIds.length ? "CROSS JOIN" : "JOIN"} notes n ON n.rowid = short_source.rowid`;
   const directCteName = includeLinkTitles ? "direct_candidates" : "candidates";
-  const candidateCte = `${directCteName} AS MATERIALIZED (
+  // Preserve shared candidates and evaluate bm25 inside the FTS query.
+  const materialize = includeTotal || includeLinkTitles || (isRanked && usesFts);
+  const candidateCte = `${directCteName} AS ${materialize ? "MATERIALIZED" : "NOT MATERIALIZED"} (
     SELECT n.rowid AS note_rowid, n.id AS note_id, ${candidateValue}, NULL AS matched_link_title
     FROM ${candidateFrom}
     WHERE ${conditions.join(" AND ")}

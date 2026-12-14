@@ -5,6 +5,26 @@ import { patchNote } from "../server/note-write";
 import { listNotes } from "../server/note-query";
 
 const db = await openDatabase(":memory:");
+function measureNextPage(query: string) {
+  const first = listNotes(db, "bench", { query });
+  assert.ok("notes" in first && first.nextCursor);
+  const cursor = first.nextCursor;
+  const expected = listNotes(db, "bench", { query, cursor });
+  assert.ok("notes" in expected);
+  const times: number[] = [];
+  for (let i = 0; i < 22; i++) {
+    const start = performance.now();
+    const page = listNotes(db, "bench", { query, cursor, includeTotal: false });
+    if (i >= 2) times.push(performance.now() - start);
+    assert.ok("notes" in page);
+    assert.equal(page.total, undefined);
+    assert.deepEqual(page.notes, expected.notes);
+    assert.equal(page.nextCursor, expected.nextCursor);
+  }
+  times.sort((a, b) => a - b);
+  console.log(JSON.stringify({ query, page: 2, p95Ms: +times[18]!.toFixed(2) }));
+}
+
 function measure(size: number, query: string, expected: number) {
   const samples: number[] = [];
   for (let run = 0; run < 22; run++) {
@@ -61,6 +81,7 @@ try {
       measure(size, query, expected);
     }
   }
+  for (const query of ["", "项目", "李明"]) measureNextPage(query);
   const target = createNote(db, "bench", "bench", "旧题", "");
   db.transaction(() => {
     for (let i = 0; i < 1000; i++)
