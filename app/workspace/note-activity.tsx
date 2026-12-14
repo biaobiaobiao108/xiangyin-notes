@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useMemo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { browserTimeZone, localDateKey, parseLocalDate } from "../memos/memo-date";
 import { FloatingScrollbar } from "../floating-scrollbar";
@@ -74,6 +74,9 @@ export function activityRange(today: string, year: number | null) {
 function level(n: number) {
   return n >= 7 ? 4 : n >= 4 ? 3 : n >= 2 ? 2 : n;
 }
+function dayLabel(day: string, counts: Map<string, number>) {
+  return day + " · 新建 " + (counts.get(day) ?? 0) + " 篇";
+}
 export function Activity({
   user,
   today,
@@ -83,7 +86,8 @@ export function Activity({
   setDate,
 }: Selection & { user: string; today: string }) {
   const zone = browserTimeZone();
-  const { from, to } = activityRange(today, year);
+  const range = useMemo(() => activityRange(today, year), [today, year]);
+  const { from, to } = range;
   const [backward, setBackward] = useState(false);
   const latest = Number(today.slice(0, 4));
   const query = useQuery({
@@ -96,11 +100,17 @@ export function Activity({
     }),
     refetchOnMount: "always",
   });
-  const { offset, dates, columns, months } = activityRange(
-    query.data?.today ?? today,
-    query.data ? query.data.year : year,
+  const shownYear = query.data ? query.data.year : year;
+  const shownToday = query.data?.today ?? today;
+  const { offset, dates, columns, months } = useMemo(
+    () =>
+      shownYear === year && shownToday === today ? range : activityRange(shownToday, shownYear),
+    [shownYear, shownToday, range, year, today],
   );
-  const counts = new Map(query.data?.days.map((d) => [d.date, d.count]));
+  const counts = useMemo(
+    () => new Map(query.data?.days.map((d) => [d.date, d.count])),
+    [query.data?.days],
+  );
   const total = Array.from(counts.values()).reduce((a, b) => a + b, 0);
   const [hover, setHover] = useState<string | null>(null);
   const scroll = useRef<HTMLDivElement>(null);
@@ -124,7 +134,46 @@ export function Activity({
     setBackward((next ?? latest) < (year ?? latest));
     setYear(next);
   }
-  const label = (day: string) => day + " · 新建 " + (counts.get(day) ?? 0) + " 篇";
+
+  const cells = useMemo(
+    () =>
+      dates.map((day, i) => (
+        <button
+          key={day}
+          style={{
+            gridColumn: Math.floor((i + offset) / 7) + 1,
+            gridRow: ((i + offset) % 7) + 2,
+          }}
+          data-level={level(counts.get(day) ?? 0)}
+          aria-label={dayLabel(day, counts)}
+          aria-pressed={date === day}
+          tabIndex={day === active ? 0 : -1}
+          onPointerEnter={(event) => {
+            if (event.pointerType !== "touch") setHover(day);
+          }}
+          onFocus={(event) => {
+            if (event.currentTarget.matches(":focus-visible")) setHover(day);
+          }}
+          onClick={() => {
+            setHover(null);
+            setDate(day === date ? null : day);
+          }}
+          onKeyDown={(e) => {
+            const delta: Record<string, number> = {
+              ArrowLeft: -7,
+              ArrowRight: 7,
+              ArrowDown: 1,
+              ArrowUp: -1,
+            };
+            const step = delta[e.key];
+            if (!step) return;
+            e.preventDefault();
+            e.currentTarget.parentElement?.querySelectorAll("button")[i + step]?.focus();
+          }}
+        />
+      )),
+    [active, counts, date, dates, offset, setDate],
+  );
   return (
     <section className="footprint" aria-label="笔记足迹">
       <div className="activity-head">
@@ -174,7 +223,7 @@ export function Activity({
               <div
                 className="heat"
                 style={{ gridTemplateColumns: "repeat(" + columns + ",1fr)" }}
-                onMouseLeave={() => setHover(null)}
+                onPointerLeave={() => setHover(null)}
                 onBlur={() => setHover(null)}
               >
                 {months.map((m) => (
@@ -182,34 +231,7 @@ export function Activity({
                     {m.label}
                   </span>
                 ))}
-                {dates.map((day, i) => (
-                  <button
-                    key={day}
-                    style={{
-                      gridColumn: Math.floor((i + offset) / 7) + 1,
-                      gridRow: ((i + offset) % 7) + 2,
-                    }}
-                    data-level={level(counts.get(day) ?? 0)}
-                    aria-label={label(day)}
-                    aria-pressed={date === day}
-                    tabIndex={day === active ? 0 : -1}
-                    onMouseEnter={() => setHover(day)}
-                    onFocus={() => setHover(day)}
-                    onClick={() => setDate(day === date ? null : day)}
-                    onKeyDown={(e) => {
-                      const delta: Record<string, number> = {
-                        ArrowLeft: -7,
-                        ArrowRight: 7,
-                        ArrowDown: 1,
-                        ArrowUp: -1,
-                      };
-                      const step = delta[e.key];
-                      if (!step) return;
-                      e.preventDefault();
-                      e.currentTarget.parentElement?.querySelectorAll("button")[i + step]?.focus();
-                    }}
-                  />
-                ))}
+                {cells}
               </div>
             </div>
             <FloatingScrollbar
@@ -221,7 +243,7 @@ export function Activity({
             />
           </div>
           <div className="activity-foot">
-            <span>{label(hover ?? active)}</span>
+            <span>{dayLabel(hover ?? active, counts)}</span>
             <div>
               少
               {[0, 1, 2, 3, 4].map((l) => (

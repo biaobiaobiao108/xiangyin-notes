@@ -281,9 +281,29 @@
 .footprint [data-level="4"] {
   --tone: var(--accent-ink);
 }
-.heat button:is(:hover, :focus-visible, [aria-pressed="true"]) {
-  outline: 2px solid var(--ink);
-  outline-offset: 1px;
+.desk .heat button {
+  position: relative;
+  transform: none;
+  transition: none;
+  scroll-margin: 4px;
+}
+@media (hover: hover) {
+  .heat button[aria-pressed="false"]:hover {
+    box-shadow: inset 0 0 0 1px var(--muted);
+  }
+}
+.desk .heat button:focus-visible {
+  box-shadow:
+    inset 0 0 0 1px var(--canvas),
+    inset 0 0 0 3px var(--focus-ring);
+}
+.heat button[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border: 2px solid var(--ink);
+  border-radius: var(--radius-sm);
+  pointer-events: none;
 }
 .activity-foot {
   justify-content: space-between;
@@ -423,15 +443,8 @@
   .heat-wrap {
     animation: desk-year var(--motion-panel) var(--motion-ease-out);
   }
-  .heat button {
-    transition:
-      transform var(--motion-fast),
-      outline-color var(--motion-fast);
-    outline: 2px solid transparent;
-    outline-offset: 1px;
-  }
-  .heat button[aria-pressed="true"] {
-    animation: desk-select var(--motion-panel) ease-out;
+  .heat button[aria-pressed="true"]::after {
+    animation: desk-select var(--motion-micro) var(--motion-ease-out);
   }
 }
 @keyframes desk-year {
@@ -442,10 +455,10 @@
 }
 @keyframes desk-select {
   from {
-    transform: scale(0.82);
+    opacity: 0.4;
   }
-  60% {
-    transform: scale(1.08);
+  to {
+    opacity: 1;
   }
 }
 @container (max-width:360px) {
