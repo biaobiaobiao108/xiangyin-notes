@@ -30,6 +30,8 @@ USER bun
 EXPOSE 3000
 VOLUME ["/data"]
 
+# 大型知识库升级时会重建全文索引，服务尚未监听端口时健康检查会失败，
+# 30 分钟启动窗口避免重建期间被误判为不健康；应用就绪后按 30 秒间隔检查。
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30m --retries=3 CMD \
     port="${PORT:-3000}"; \
     port="${port#"${port%%[![:space:]]*}"}"; \
