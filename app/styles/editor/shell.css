@@ -41,7 +41,7 @@
   padding-bottom: max(50vh, 260px);
 }
 .editor-document--entering {
-  animation: note-fade-in var(--motion-content) var(--motion-ease-out);
+  animation: note-fade-in var(--motion-content) var(--motion-page-easing);
 }
 @keyframes page-content-in {
   from {
@@ -55,8 +55,8 @@
 }
 @keyframes note-fade-in {
   from {
-    opacity: 0.82;
-    transform: translateY(4px);
+    opacity: 0.25;
+    transform: translateY(8px);
   }
   to {
     opacity: 1;

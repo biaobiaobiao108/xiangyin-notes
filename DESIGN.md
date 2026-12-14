@@ -123,7 +123,7 @@
   - 面板与抽屉展开 (`--motion-panel`): `220ms`
   - 布局重排 (`--motion-layout`): `280ms`
 
-工作区切页时，主内容从下方 12px 上移归位，透明度从 20% 增至 100%，使用 `--motion-layout` 和 `--motion-page-easing`（ease-out）。侧栏保持原位。切换笔记分类时仅列表内容使用同一节奏，单篇笔记切换保留 180ms。开启减少动态效果时立即切换。
+工作区切页时，主内容从下方 12px 上移归位，透明度从 20% 增至 100%，使用 `--motion-layout` 和 `--motion-page-easing`（ease-out）。侧栏保持原位。切换笔记分类时仅列表内容使用同一节奏，列表内切换笔记时，标题和正文同步从下方 8px 上移归位，透明度从 25% 增至 100%，使用 `--motion-content`（180ms）和 `--motion-page-easing`。开启减少动态效果时立即切换。
 
 ## 8. 禁止的 AI 模板化反模式 (Prohibited Slop Patterns)
 
