@@ -1,3 +1,4 @@
+import { NOTE_SEARCH_REVISION_KEY, type SqliteDatabase } from "../db";
 import {
   NOTE_FROM,
   NOTE_LIST_SELECT,
@@ -43,18 +44,42 @@ export async function recentNotes(ctx: RouteContext, user: string) {
   });
 }
 
-export function reviewNote(ctx: RouteContext, user: string) {
-  const params = ctx.url.searchParams;
-  const zone = parseTimeZone(params.get("timeZone"));
-  const offset = Number(params.get("offset") ?? 0);
-  if (!zone || !Number.isSafeInteger(offset) || offset < 0)
-    return jsonError(400, "INVALID_ARGUMENT", "回顾参数无效");
-  const format = calendarDayFormatter(zone);
-  const today = format(Date.now());
+// 每个数据库只保留最近一次回顾的候选，避免按任意时区无限累积。
+const reviews = new WeakMap<
+  SqliteDatabase,
+  {
+    user: string;
+    today: string;
+    zone: string;
+    revision: string;
+    anniversary: string[];
+    older: string[];
+  }
+>();
+
+function reviewCandidates(
+  database: SqliteDatabase,
+  user: string,
+  today: string,
+  zone: string,
+  format: (time: number) => string,
+) {
+  const revision = database
+    .query<{ value: string }, [string]>("SELECT value FROM app_metadata WHERE key=?")
+    .get(NOTE_SEARCH_REVISION_KEY)?.value;
+  const cached = reviews.get(database);
+  if (
+    cached &&
+    cached.user === user &&
+    cached.today === today &&
+    cached.zone === zone &&
+    cached.revision === revision
+  )
+    return cached;
   const cutoff = new Date(Date.parse(today) - 30 * 86400000).toISOString().slice(0, 10);
   const anniversary: string[] = [],
     older: string[] = [];
-  const rows = ctx.options.database.query<{ id: string; created_at: number }, [string, number]>(
+  const rows = database.query<{ id: string; created_at: number }, [string, number]>(
     "SELECT id,created_at FROM notes WHERE user_id=? AND deleted_at IS NULL AND created_at<? AND (trim(title) NOT IN ('','未命名笔记') OR length(trim(content_markdown, char(9,10,13,32)))>0) ORDER BY created_at DESC,id DESC",
   );
   for (const row of rows.iterate(user, Date.parse(cutoff) / 1000 + 86400)) {
@@ -63,6 +88,20 @@ export function reviewNote(ctx: RouteContext, user: string) {
     if (date.slice(5) === today.slice(5)) anniversary.push(row.id);
     else older.push(row.id);
   }
+
+  const candidates = { anniversary, older };
+  if (revision !== undefined) reviews.set(database, { user, today, zone, revision, ...candidates });
+  return candidates;
+}
+export function reviewNote(ctx: RouteContext, user: string) {
+  const params = ctx.url.searchParams;
+  const zone = parseTimeZone(params.get("timeZone"));
+  const offset = Number(params.get("offset") ?? 0);
+  if (!zone || !Number.isSafeInteger(offset) || offset < 0)
+    return jsonError(400, "INVALID_ARGUMENT", "回顾参数无效");
+  const format = calendarDayFormatter(zone);
+  const today = format(Date.now());
+  const { anniversary, older } = reviewCandidates(ctx.options.database, user, today, zone, format);
   const total = anniversary.length + older.length;
   const index = total ? offset % total : 0;
   const seed = Date.parse(today) / 86400000;

@@ -1,5 +1,6 @@
+import { queryKeys } from "../core/query-keys";
 import { DeskTransition } from "./desk-transition";
-import { readVisits } from "./reading-history";
+import { useVisits } from "./reading-history";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useLayoutEffect, useState, type RefObject } from "react";
 import { Plus, RefreshCw, Star, ChevronRight, NotebookTabs } from "lucide-react";
@@ -44,10 +45,10 @@ function Notes({ p, favorites = false }: { p: Props; favorites?: boolean }) {
   const view = favorites ? "favorites" : "all";
   const date = favorites ? null : p.date;
   const recent = !favorites && !date && p.recent;
-  const [visits] = useState(() => readVisits(p.user));
+  const visits = useVisits(p.user, recent);
   const ids = recent ? visits.map((v) => v.id) : [];
   const list = useInfiniteQuery({
-    queryKey: ["desk", p.user, view, date, recent, ids],
+    queryKey: [...queryKeys.workbench(p.user), view, date, recent, ids],
     initialPageParam: undefined as string | undefined,
     queryFn: ({ signal, pageParam }) =>
       recent
@@ -153,7 +154,7 @@ function Review({ p, today }: { p: Props; today: string }) {
   const [offset, setOffset] = useState(0);
   const zone = browserTimeZone();
   const review = useQuery({
-    queryKey: ["desk", p.user, "review", today, zone, offset],
+    queryKey: [...queryKeys.workbench(p.user), "review", today, zone, offset],
     queryFn: ({ signal }) => api.reviewNote(zone, offset, { signal }),
     refetchOnMount: "always",
   });
@@ -193,7 +194,7 @@ function Review({ p, today }: { p: Props; today: string }) {
 }
 function Rail({ p, today }: { p: Props; today: string }) {
   const tasks = useQuery({
-    queryKey: ["desk", p.user, "tasks"],
+    queryKey: [...queryKeys.workbench(p.user), "tasks"],
     queryFn: ({ signal }) => api.listTasks({ status: "open", limit: 5 }, { signal }),
     refetchOnMount: "always",
   });
@@ -221,7 +222,7 @@ function Rail({ p, today }: { p: Props; today: string }) {
                 setBusy(t);
                 try {
                   await p.toggle(t);
-                  await client.invalidateQueries({ queryKey: ["desk", p.user] });
+                  await client.invalidateQueries({ queryKey: queryKeys.workbench(p.user) });
                 } finally {
                   setBusy(null);
                 }

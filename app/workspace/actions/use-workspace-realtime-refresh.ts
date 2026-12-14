@@ -1,3 +1,5 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { queryKeys } from "../../core/query-keys";
 import { useCallback, type Dispatch, type SetStateAction } from "react";
 import type { WorkspaceChangeMessage } from "../../../shared/realtime";
 import {
@@ -9,6 +11,7 @@ import { useWorkspaceRealtime } from "../use-realtime";
 type Ref<T> = { current: T };
 type Setter<T> = Dispatch<SetStateAction<T>>;
 export function useWorkspaceRealtimeRefresh({
+  currentUserKey,
   ready,
   pendingRealtimeRefreshRef,
   realtimeRefreshTimerRef,
@@ -26,6 +29,7 @@ export function useWorkspaceRealtimeRefresh({
   refreshSplitNoteFromRemote,
   patchNoteFromRemote,
 }: {
+  currentUserKey: string;
   ready: boolean;
   pendingRealtimeRefreshRef: Ref<RealtimeRefreshPlan>;
   realtimeRefreshTimerRef: Ref<ReturnType<typeof setTimeout> | null>;
@@ -43,6 +47,7 @@ export function useWorkspaceRealtimeRefresh({
   refreshSplitNoteFromRemote: (id: string) => Promise<void>;
   patchNoteFromRemote: (id: string) => Promise<void>;
 }) {
+  const client = useQueryClient();
   const handleRealtimeChange = useCallback(
     (message?: WorkspaceChangeMessage) => {
       accumulateRealtimeRefresh(
@@ -56,6 +61,8 @@ export function useWorkspaceRealtimeRefresh({
         const next = pendingRealtimeRefreshRef.current;
         pendingRealtimeRefreshRef.current = emptyRealtimeRefreshPlan();
         if (next.memos && memosOpen) setMemoRefreshToken((value) => value + 1);
+        if (next.notes || next.noteIds.size || next.notebooks)
+          void client.invalidateQueries({ queryKey: queryKeys.workbench(currentUserKey) });
         if (next.tasks) setTaskRefreshToken((value) => value + 1);
         if (next.kanban) setKanbanRefreshToken((value) => value + 1);
         if (next.notebooks) void refreshNotebooks();
@@ -82,6 +89,8 @@ export function useWorkspaceRealtimeRefresh({
       }, 50);
     },
     [
+      client,
+      currentUserKey,
       deferredQuery,
       memosOpen,
       activeNoteIdRef,

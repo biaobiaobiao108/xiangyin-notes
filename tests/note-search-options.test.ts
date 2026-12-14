@@ -570,3 +570,30 @@ test("rejects search cursors with invalid numeric values", async () => {
     f.database.close();
   }
 });
+
+test("creation bounds constrain search totals, pages and relevance cursor scope", async () => {
+  const f = await fixture();
+  try {
+    for (const title of ["needle one", "needle two", "needle three"]) f.create(title, "");
+    f.database.exec(
+      "UPDATE notes SET created_at=CASE title WHEN 'needle one' THEN 100 WHEN 'needle two' THEN 101 ELSE 102 END",
+    );
+    for (const query of ["needle", "ne"]) {
+      const base =
+        "query=" + query + "&sort=relevance&limit=1&includeTotal=1&createdFrom=100000&createdTo=";
+      const first = await (await f.list(base + "102000")).json();
+      expect(first.total).toBe(2);
+      expect(first.nextCursor).toBeTruthy();
+      const cursor = "&cursor=" + encodeURIComponent(first.nextCursor);
+      const second = await (await f.list(base + "102000" + cursor)).json();
+      expect([first.notes[0].createdAt, second.notes[0].createdAt].sort()).toEqual([100, 101]);
+      expect(second.total).toBe(2);
+      expect((await (await f.list(base + "103000" + cursor)).json()).error.code).toBe(
+        "INVALID_CURSOR",
+      );
+    }
+  } finally {
+    await waitForOrphanAssetCleanup(f.database);
+    f.database.close();
+  }
+});

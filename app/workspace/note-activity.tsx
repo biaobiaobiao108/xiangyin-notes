@@ -1,3 +1,4 @@
+import { queryKeys } from "../core/query-keys";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useMemo, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -91,7 +92,7 @@ export function Activity({
   const [backward, setBackward] = useState(false);
   const latest = Number(today.slice(0, 4));
   const query = useQuery({
-    queryKey: ["desk", user, "activity", from, to, zone],
+    queryKey: [...queryKeys.workbench(user), "activity", from, to, zone],
     placeholderData: keepPreviousData,
     queryFn: async ({ signal }) => ({
       ...(await api.noteActivity(from, to, zone, { signal })),

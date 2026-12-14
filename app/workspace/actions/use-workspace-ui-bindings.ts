@@ -22,6 +22,7 @@ export function useWorkspaceUiBindings(
   useWorkspaceShortcuts(buildShortcutsOptions(sources, content, command, toggleSidebar));
 
   useWorkspaceRealtimeRefresh({
+    currentUserKey: sources.currentUserKey,
     ready: sources.ready,
     pendingRealtimeRefreshRef: sources.pendingRealtimeRefreshRef,
     realtimeRefreshTimerRef: sources.realtimeRefreshTimerRef,

@@ -82,6 +82,7 @@ export function buildOptimizedNoteListPlan(input: {
   view: NoteView;
   sort: SearchSort;
   notebookIds: string[];
+  created: { from: number; to: number } | null;
   searchTokens: string[];
   ftsTokens: string[];
   shortTokens: string[];
@@ -120,6 +121,10 @@ export function buildOptimizedNoteListPlan(input: {
   for (const notebookId of notebookIds) {
     noteConditions.push("n.notebook_id = ?");
     noteParams.push(notebookId);
+  }
+  if (input.created) {
+    noteConditions.push("n.created_at >= ? AND n.created_at < ?");
+    noteParams.push(input.created.from, input.created.to);
   }
   const isRanked = sort === "relevance";
 

@@ -189,6 +189,10 @@ describe("Bun Server API", () => {
     expect((await review()).body).toMatchObject({ total: 2, note: { id: ids[0] } });
     expect((await review(1)).body?.note.id).toBe(ids[1]);
     expect((await review(2)).body?.note.id).toBe(ids[0]);
+    database.query("UPDATE notes SET deleted_at=1 WHERE id=?").run(ids[0]!);
+    expect((await review()).body).toMatchObject({ total: 1, note: { id: ids[1] } });
+    database.query("UPDATE notes SET deleted_at=NULL WHERE id=?").run(ids[0]!);
+    expect((await review()).body).toMatchObject({ total: 2, note: { id: ids[0] } });
     const summaries = (values: unknown[]) =>
       request(
         "/api/notes/summaries",

@@ -19,6 +19,7 @@ export function effectiveNoteSearchMode(scope: NoteListQueryScope) {
 }
 
 export const queryKeys = {
+  workbench: (user: string) => ["desk", user] as const,
   notebooks: (userId: string) => ["notebooks", userId] as const,
   tasks: (userId: string, filters: TaskQueryFilters) => ["tasks", userId, filters] as const,
   tasksPrefix: (userId: string) => ["tasks", userId] as const,

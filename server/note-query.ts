@@ -107,11 +107,11 @@ export function listNotes(database: SqliteDatabase, userId: string, input: NoteL
   const searchTokens = parsedSearch?.tokens ?? [];
   const filterNotebookIds: string[] = [];
 
+  const created = creationRange(input.createdFrom, input.createdTo);
   if (input.createdFrom != null || input.createdTo != null) {
-    const range = creationRange(input.createdFrom, input.createdTo);
-    if (!range) return operationError("INVALID_ARGUMENT", "创建时间范围无效");
+    if (!created) return operationError("INVALID_ARGUMENT", "创建时间范围无效");
     conditions.push("n.created_at >= ? AND n.created_at < ?");
-    params.push(range.from, range.to);
+    params.push(created.from, created.to);
   }
   if (view === "trash") conditions.push("n.deleted_at IS NOT NULL");
   else conditions.push("n.deleted_at IS NULL");
@@ -138,7 +138,17 @@ export function listNotes(database: SqliteDatabase, userId: string, input: NoteL
   const scope =
     sort === "relevance"
       ? new Bun.CryptoHasher("sha256")
-          .update(JSON.stringify([userId, query, notebookId, view, normalizedTagFilters, tagMode]))
+          .update(
+            JSON.stringify([
+              userId,
+              query,
+              notebookId,
+              view,
+              normalizedTagFilters,
+              tagMode,
+              created,
+            ]),
+          )
           .digest("hex")
       : undefined;
   const cursor = decodeNoteListCursor(input.cursor ?? null, sort);
@@ -177,6 +187,7 @@ export function listNotes(database: SqliteDatabase, userId: string, input: NoteL
           view: view as NoteView,
           sort,
           notebookIds: filterNotebookIds,
+          created,
           searchTokens,
           ftsTokens: parsedSearch.ftsTokens,
           shortTokens: parsedSearch.directTokens,
