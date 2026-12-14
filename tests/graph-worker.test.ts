@@ -24,13 +24,16 @@ test("graph suspends hidden layouts, settles once and stays idle until dragged",
   worker.onerror = (event) => settled.reject(new Error(event.message));
   try {
     send({ type: "visibility", hidden: true });
-    send(layout);
+    const ids = Array.from({ length: 100 }, (_, i) => String(i));
+    send({ ...layout, ids, edges: ids.slice(1).map((_, i) => [Math.floor(i / 3), i + 1]) });
     await Bun.sleep(100);
     expect(frames).toHaveLength(0);
     send({ type: "visibility", hidden: false });
     await settled.promise;
     const count = frames.length;
-    expect(count).toBeGreaterThan(1);
+    // Check the animation budget independently of scheduler delays on CI.
+    expect(count).toBeGreaterThanOrEqual(56);
+    expect(count).toBeLessThanOrEqual(70);
     expect(frames.filter((frame) => frame.done)).toHaveLength(1);
     await Bun.sleep(80);
     expect(frames).toHaveLength(count);

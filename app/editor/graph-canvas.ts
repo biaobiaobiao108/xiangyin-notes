@@ -1,6 +1,6 @@
 import { parseCssTime } from "../animation";
 import { GraphFade } from "./graph-fade";
-import { labelX, placeGraphLabels } from "./graph-labels";
+import { focusGraphLabel, labelX, placeGraphLabels } from "./graph-labels";
 import {
   sourceId,
   type GraphData,
@@ -19,6 +19,31 @@ type Actions = {
   error: () => void;
   scale: (value: number) => void;
 };
+
+export function hitGraphNode(
+  point: Point,
+  screen: readonly Point[],
+  grid: ReadonlyMap<number, readonly number[]>,
+  hover: number,
+  touch = false,
+) {
+  let best = -1,
+    min = touch ? 22 : 14;
+  for (const dx of [-48, 0, 48])
+    for (const dy of [-48, 0, 48]) {
+      for (const i of grid.get(cell(point.x + dx, point.y + dy)) ?? []) {
+        const d = distance(point, screen[i]);
+        if (d < min) {
+          best = i;
+          min = d;
+        }
+      }
+    }
+  // Allow a small exit margin only when no node is under the pointer.
+  if (best < 0 && !touch && hover >= 0 && screen[hover] && distance(point, screen[hover]) < 17)
+    return hover;
+  return best;
+}
 
 export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
   const ctx = canvas.getContext("2d")!;
@@ -373,28 +398,33 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
       labelsDirty = false;
     }
     if (titles.advance(now, duration)) repaint();
+    // A hidden focus title takes over only the space it needs. Fade conflicting text
+    // out in the first half of the transition before drawing its replacement.
+    const blocked = new Map<number, number>();
+    for (const [i, weight] of weights) {
+      if (!screen[i] || titles.weights.has(i + 1) || titles.weights.has(-i - 1)) continue;
+      const extra = focusGraphLabel(
+        i,
+        { width, height, screen, radius, halfWidth },
+        titles.weights.keys(),
+      );
+      if (!extra) continue;
+      for (const key of extra.conflicts) blocked.set(key, (blocked.get(key) ?? 0) + weight);
+      const opacity = Math.max(0, weight * 2 - 1);
+      if (opacity > 0) drawLabel(i, extra.side, opacity, 1);
+    }
     for (const [key, opacity] of titles.weights) {
       const i = Math.abs(key) - 1;
       if (!screen[i]) continue;
+      const visibility = 1 - 2 * (blocked.get(key) ?? 0);
+      if (visibility <= 0) continue;
       const hoverWeight = weights.get(i) ?? 0;
       drawLabel(
         i,
         Math.sign(key),
-        Math.max(opacity, hoverWeight) * (1 - 0.55 * dim(i)),
+        Math.max(opacity, hoverWeight) * (1 - 0.55 * dim(i)) * visibility,
         hoverWeight,
       );
-    }
-    // Reveal a suppressed title on top without displacing neighboring labels.
-    for (const [i, weight] of weights) {
-      if (!screen[i] || titles.weights.has(i + 1) || titles.weights.has(-i - 1)) continue;
-      const p = screen[i];
-      if (p.x < 0 || p.x > width || p.y < 0 || p.y > height) continue;
-      const side =
-        p.y + radius(i) + 27 > height ||
-        (p.y > height - 108 && Math.abs(p.x - width / 2) < 96 + halfWidth(i))
-          ? -1
-          : 1;
-      drawLabel(i, side, weight, 1);
     }
     ctx.globalAlpha = 1;
     function drawLabel(i: number, side: number, opacity: number, highlight: number) {
@@ -483,21 +513,6 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
       reduced: reduced.matches,
     });
   }
-  function hit(point: Point, touch = false) {
-    let best = -1,
-      min = touch ? 22 : 14;
-    for (const dx of [-48, 0, 48])
-      for (const dy of [-48, 0, 48]) {
-        for (const i of grid.get(cell(point.x + dx, point.y + dy)) ?? []) {
-          const d = distance(point, screen[i]);
-          if (d < min) {
-            best = i;
-            min = d;
-          }
-        }
-      }
-    return best;
-  }
   function local(e: MouseEvent) {
     const box = canvas.getBoundingClientRect();
     return { x: e.clientX - box.left, y: e.clientY - box.top };
@@ -540,7 +555,7 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
         return;
       }
       moved = false;
-      drag = hit(origin, e.pointerType === "touch");
+      drag = hitGraphNode(origin, screen, grid, hover, e.pointerType === "touch");
     },
     { signal },
   );
@@ -551,8 +566,7 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
         prev = pointers.get(e.pointerId);
       if (!prev) {
         if (pointers.size || e.pointerType === "touch") return;
-        const next =
-          hover >= 0 && screen[hover] && distance(p, screen[hover]) < 17 ? hover : hit(p);
+        const next = hitGraphNode(p, screen, grid, hover);
         if (next !== hover) {
           hover = next;
           canvas.style.cursor = hover < 0 ? "grab" : "pointer";

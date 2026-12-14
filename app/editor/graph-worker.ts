@@ -100,8 +100,8 @@ self.onmessage = ({ data }: MessageEvent<LayoutInput>) => {
     const radius = 54 * Math.sqrt(++added + 1);
     return { id, x: anchor.x + radius * Math.cos(angle), y: anchor.y + radius * Math.sin(angle) };
   });
-  // Larger layouts need more cooling steps to separate dense clusters.
-  const steps = particles.length <= 100 ? 48 : particles.length <= 500 ? 54 : 72;
+  // Warmup consumes about 20% of the steps. Leave ~62 visible frames at 60 Hz.
+  const steps = reduced ? (particles.length <= 100 ? 48 : particles.length <= 500 ? 54 : 72) : 78;
   simulation.alphaDecay(1 - Math.pow(simulation.alphaMin(), 1 / steps));
   const pairs = new Map<number, { source: number; target: number }>();
   for (const [a, b] of data.edges)

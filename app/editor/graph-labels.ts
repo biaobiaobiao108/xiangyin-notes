@@ -74,3 +74,42 @@ export function placeGraphLabels({
   }
   return placed;
 }
+
+export function focusGraphLabel(
+  index: number,
+  {
+    width,
+    height,
+    screen,
+    radius,
+    halfWidth,
+  }: Pick<LabelLayout, "width" | "height" | "screen" | "radius" | "halfWidth">,
+  visible: Iterable<number>,
+) {
+  const point = screen[index];
+  if (point.x < 0 || point.x > width || point.y < 0 || point.y > height) return null;
+  const w = halfWidth(index);
+  const x = labelX(point.x, w, width);
+  const offset = radius(index) + 15;
+  const candidates = [1, -1]
+    .map((side) => ({ side, y: point.y + side * offset, conflicts: new Set<number>() }))
+    .filter(
+      ({ y }) =>
+        y >= 12 &&
+        y <= height - 12 &&
+        (Math.abs(x - width / 2) >= w + 96 || Math.abs(y - height + 38) >= 35),
+    );
+  if (!candidates.length) return null;
+  for (const key of visible) {
+    const i = Math.abs(key) - 1;
+    if (!screen[i]) continue;
+    const otherWidth = halfWidth(i);
+    if (Math.abs(x - labelX(screen[i].x, otherWidth, width)) >= w + otherWidth) continue;
+    const otherY = screen[i].y + Math.sign(key) * (radius(i) + 15);
+    for (const candidate of candidates)
+      if (Math.abs(candidate.y - otherY) < 20) candidate.conflicts.add(key);
+  }
+  return candidates.reduce((best, candidate) =>
+    candidate.conflicts.size < best.conflicts.size ? candidate : best,
+  );
+}

@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { parseCssTime } from "../app/animation";
 import { GraphFade } from "../app/editor/graph-fade";
-import { placeGraphLabels } from "../app/editor/graph-labels";
+import { hitGraphNode } from "../app/editor/graph-canvas";
+import { focusGraphLabel, placeGraphLabels } from "../app/editor/graph-labels";
 
 test("a pan keeps the visible labels and their sides, including a title above its node", () => {
   const screen = Array.from({ length: 135 }, (_, i) => ({
@@ -70,4 +71,39 @@ test("graph motion uses the same milliseconds with production CSS minification",
   expect(parseCssTime("160ms", 0)).toBe(160);
   expect(parseCssTime(".16s", 0)).toBe(160);
   expect(parseCssTime("0s", 160)).toBe(0);
+});
+
+test("a closer node wins inside the previous hover margin for both hover and click", () => {
+  const screen = [
+    { x: 10, y: 20 },
+    { x: 22.5, y: 20 },
+  ];
+  const grid = new Map([[0, [0, 1]]]);
+  const atSecond = { x: 22, y: 20 };
+  expect(hitGraphNode(atSecond, screen, grid, 0)).toBe(1);
+  expect(hitGraphNode(atSecond, screen, grid, -1)).toBe(1);
+  expect(hitGraphNode({ x: 38, y: 20 }, screen, grid, 1)).toBe(1);
+  expect(hitGraphNode({ x: 40, y: 20 }, screen, grid, 1)).toBe(-1);
+});
+
+test("a hidden title prefers free space and otherwise displaces only intersecting labels", () => {
+  const layout = {
+    width: 1080,
+    height: 680,
+    screen: [
+      { x: 540, y: 340 },
+      { x: 640, y: 340 },
+      { x: 660, y: 340 },
+      { x: 680, y: 340 },
+    ],
+    radius: () => 6,
+    halfWidth: () => 44,
+  };
+  const visible = new Set([1, 2]);
+  expect(focusGraphLabel(3, layout, visible)).toEqual({ side: -1, conflicts: new Set(), y: 319 });
+  visible.add(-3);
+  const focus = focusGraphLabel(3, layout, visible);
+  expect(focus?.side).toBe(1);
+  expect(focus?.conflicts).toEqual(new Set([2]));
+  expect([...visible]).toEqual([1, 2, -3]);
 });
