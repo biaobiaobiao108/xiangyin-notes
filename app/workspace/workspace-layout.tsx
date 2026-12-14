@@ -378,7 +378,9 @@ export function WorkspaceLayout({
             scroll={scroll}
             user={currentUserKey}
             mobile={isMobileViewport}
-            library={() => panels.setWorkbenchOpen(false)}
+            library={() =>
+              isMobileViewport ? mobile.openMobileHome() : panels.setWorkbenchOpen(false)
+            }
             create={uiActions.handleNewInboxNote}
             creating={noteCreation.creatingNote}
             quick={openQuickMemo}

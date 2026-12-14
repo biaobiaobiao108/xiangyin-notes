@@ -1,6 +1,7 @@
 import { replaceWikiLinksWithText } from "../../../shared/wiki-links";
 import { ChevronDown, ChevronLeft, ListTodo } from "lucide-react";
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -59,6 +60,11 @@ export function TasksPanel({
   onBack?: () => void;
 }) {
   const listRef = useRef<HTMLDivElement>(null);
+  const [listElement, setListElement] = useState<HTMLDivElement | null>(null);
+  const setListRef = useCallback((element: HTMLDivElement | null) => {
+    listRef.current = element;
+    setListElement((current) => (current === element ? current : element));
+  }, []);
   const loadMoreRef = useRef<HTMLElement | null>(null);
   const statusMenuRef = useRef<HTMLDivElement>(null);
   const notebookMenuRef = useRef<HTMLDivElement>(null);
@@ -97,7 +103,7 @@ export function TasksPanel({
     tasks.length,
   );
   const scrollEdges = useScrollEdges(
-    listRef,
+    listElement,
     `${loading}\0${notebookId ?? ""}\0${status}\0${tasks.length}\0${virtualList.totalHeight}`,
   );
   const activeVirtualGroupId =
@@ -440,7 +446,7 @@ export function TasksPanel({
           <div
             id="tasks-scroll-region"
             className="tasks-scroll floating-scrollbar-target"
-            ref={listRef}
+            ref={setListRef}
             onKeyDown={virtualList.moveTabFocus}
             onFocusCapture={virtualList.onFocusCapture}
             onBlurCapture={virtualList.onBlurCapture}

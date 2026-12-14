@@ -58,6 +58,7 @@ export function useWorkspaceCommandActions(
   const {
     openMobileHome,
     openMobileList,
+    openMobileWorkbench,
     openMobileTasks,
     openMobileKanban,
     openMobileMemos,
@@ -90,6 +91,7 @@ export function useWorkspaceCommandActions(
     requestListTransition,
     refreshNotes: reloadNotes,
     openMobileList,
+    openMobileWorkbench,
     openMobileTasks,
     openMobileKanban,
     openMobileMemos,

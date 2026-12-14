@@ -29,6 +29,7 @@ export type UseWorkspaceNavigationOptions = {
   requestListTransition: () => void;
   refreshNotes: () => void;
   openMobileList: Mobile["openMobileList"];
+  openMobileWorkbench: Mobile["openMobileWorkbench"];
   openMobileTasks: Mobile["openMobileTasks"];
   openMobileKanban: Mobile["openMobileKanban"];
   openMobileMemos: Mobile["openMobileMemos"];
@@ -84,6 +85,12 @@ export async function openCollectionDestination(
   options.kanbanReturnRef.current = false;
   if (collection === "workbench") {
     options.setWorkbenchOpen?.(true);
+    options.openMobileWorkbench({
+      view: "all",
+      notebookId: undefined,
+      query: "",
+      searchOrigin: null,
+    });
     return;
   }
   const openMobile = {

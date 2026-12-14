@@ -32,6 +32,41 @@ const context: MobileListContext = {
 };
 
 describe("mobile page navigation", () => {
+  test("fresh workbench launch keeps home behind it for system back", () => {
+    const history = new TestHistory();
+    const navigation = new MobileNavigationHistory(
+      history,
+      { ...context, workbenchOpen: true },
+      "desk",
+    );
+    expect(history.entries).toHaveLength(2);
+    expect(history.index).toBe(1);
+
+    navigation.back();
+    expect(navigation.restore(history.state)).toMatchObject({
+      page: "home",
+      context: { workbenchOpen: false },
+    });
+    history.go(1);
+    expect(navigation.restore(history.state)).toMatchObject({
+      page: "home",
+      context: { workbenchOpen: true },
+    });
+  });
+  test("opening workbench from mobile home adds a history step", () => {
+    const history = new TestHistory();
+    const home = { ...context, workbenchOpen: false };
+    const navigation = new MobileNavigationHistory(history, home, "session");
+    navigation.open("home", { ...context, workbenchOpen: true });
+    navigation.open("home", { ...context, workbenchOpen: true });
+    expect(history.entries).toHaveLength(2);
+
+    navigation.back();
+    expect(navigation.restore(history.state)).toMatchObject({
+      page: "home",
+      context: { workbenchOpen: false },
+    });
+  });
   test("workbench notes return directly to the workbench", () => {
     const history = new TestHistory();
     const navigation = new MobileNavigationHistory(
