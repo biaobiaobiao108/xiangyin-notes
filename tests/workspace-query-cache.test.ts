@@ -170,6 +170,13 @@ describe("note list cache updates", () => {
     expect(next?.pages[0]?.nextCursor).toBe("next");
   });
 
+  test("removing a later search result updates the first-page total without counting again", () => {
+    const data = { ...current, pages: [current.pages[0]!, { notes: [third], nextCursor: null }] };
+    const next = removeNotesFromListCachePages(data, new Set([third.id]));
+    expect(next?.pages[0]).toMatchObject({ total: 2 });
+    expect(next?.pages[1]).toEqual({ notes: [], nextCursor: null });
+  });
+
   test("leaves the cache untouched when the note is absent", () => {
     expect(removeNotesFromListCachePages(current, new Set(["missing"]))).toBe(current);
   });

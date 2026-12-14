@@ -59,6 +59,18 @@ try {
   await page.goto(app.url + "/app?note=" + ids[0]);
   const editor = page.locator('[aria-label="笔记正文"][contenteditable="true"]');
   await editor.waitFor();
+  const initialImage = editor.locator("img.note-image").first();
+  await initialImage.waitFor({ state: "attached" });
+  assert.equal(await initialImage.getAttribute("loading"), "eager");
+  await initialImage.evaluate((image) => image.decode());
+  const sessionRequests = await page.evaluate(
+    () =>
+      performance.getEntriesByName(
+        new URL("/api/bootstrap?session=1", location.href).href,
+        "resource",
+      ).length,
+  );
+  assert.equal(sessionRequests, 1);
   const client = await page.context().newCDPSession(page);
   async function memory(stage) {
     await client.send("HeapProfiler.collectGarbage");

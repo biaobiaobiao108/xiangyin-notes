@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { useContextMenu } from "./context-menu";
 import { type NoteView, type User } from "../shared/types";
@@ -13,7 +13,6 @@ import { useThemePreference } from "./theme";
 import { useWorkspacePreferences } from "./workspace/use-workspace-preferences";
 import { useWorkspaceTaskData } from "./workspace/panels/use-workspace-task-data";
 import { useWorkspaceNotebookData } from "./workspace/use-workspace-notebook-data";
-import { useWorkspaceSession } from "./workspace/use-workspace-session";
 import { useWorkspaceSplitState } from "./workspace/split/use-workspace-split-state";
 import { WorkspaceLayout } from "./workspace/workspace-layout";
 import { useWorkspaceDialogs } from "./workspace/use-workspace-dialogs";
@@ -28,41 +27,13 @@ import { AppQueryProvider } from "./core/query-provider";
 
 export type { ViewLayout } from "./workspace/use-workspace-preferences";
 
-export function Workspace() {
-  const { ready, user, handleUnauthorized, connectionError, retry } = useWorkspaceSession();
-
-  useEffect(() => {
-    if (!new URLSearchParams(window.location.search).has("note")) return;
-    // Start the editor download while the session and linked note load.
-    void import("./editor").catch((error: unknown) => console.warn("预加载编辑器失败", error));
-  }, []);
-  if (connectionError)
-    return (
-      <main className="app-loading" role="alert">
-        <span>{connectionError}</span>
-        <button className="secondary-button" type="button" onClick={retry}>
-          重试
-        </button>
-      </main>
-    );
-  if (!ready || !user)
-    return (
-      <main className="app-loading">
-        <span className="loading-ring" />
-        <span>正在进入你的空间……</span>
-      </main>
-    );
-
-  return <WorkspaceContent ready={ready} user={user} handleUnauthorized={handleUnauthorized} />;
-}
-
 type WorkspaceContentProps = {
   ready: boolean;
   user: User;
   handleUnauthorized: () => void;
 };
 
-function WorkspaceContent({ ready, user, handleUnauthorized }: WorkspaceContentProps) {
+export function Workspace({ ready, user, handleUnauthorized }: WorkspaceContentProps) {
   return (
     <WorkspaceUIStoreProvider>
       <AppQueryProvider>

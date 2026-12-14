@@ -57,7 +57,6 @@ export function useNotesListQuery({
             },
             { signal },
           ),
-    gcTime: query.trim() ? 60_000 : undefined,
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) =>
       "nextCursor" in lastPage ? (lastPage.nextCursor ?? undefined) : undefined,
