@@ -13,6 +13,7 @@ import {
   FilePenLine,
   FilePlus2,
   LayoutPanelLeft,
+  House,
   ListTodo,
   LoaderCircle,
   NotebookPen,
@@ -215,6 +216,8 @@ export const Sidebar = memo(function Sidebar({
   onMoveNotesToNotebook,
   onTrashNotes,
   tasksActive,
+  workbenchActive,
+  onWorkbench,
   onOpenTasks,
   memoActive,
   onOpenMemo,
@@ -243,6 +246,8 @@ export const Sidebar = memo(function Sidebar({
   onMoveNotesToNotebook?: (ids: string[], notebookId: string) => Promise<void>;
   onTrashNotes?: (ids: string[]) => Promise<void>;
   tasksActive: boolean;
+  workbenchActive?: boolean;
+  onWorkbench?: () => void;
   onOpenTasks: () => void;
   memoActive: boolean;
   onOpenMemo: () => void;
@@ -344,9 +349,26 @@ export const Sidebar = memo(function Sidebar({
       </div>
       <nav className="main-nav">
         <ul>
+          {onWorkbench && (
+            <li>
+              <button
+                className={"nav-item" + (workbenchActive ? " is-active" : "")}
+                aria-current={workbenchActive ? "page" : undefined}
+                onClick={onWorkbench}
+              >
+                <House size={18} />
+                <span>工作台</span>
+              </button>
+            </li>
+          )}
           {navItems.map((item) => {
             const isActive =
-              !tasksActive && !kanbanActive && !memoActive && view === item.id && !notebookId;
+              !workbenchActive &&
+              !tasksActive &&
+              !kanbanActive &&
+              !memoActive &&
+              view === item.id &&
+              !notebookId;
             const dropHandler =
               item.id === "inbox" && systemInbox && onMoveNotesToNotebook
                 ? (ids: string[]) => onMoveNotesToNotebook(ids, systemInbox.id)

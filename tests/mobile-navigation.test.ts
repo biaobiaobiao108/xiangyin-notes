@@ -32,6 +32,20 @@ const context: MobileListContext = {
 };
 
 describe("mobile page navigation", () => {
+  test("workbench notes return directly to the workbench", () => {
+    const history = new TestHistory();
+    const navigation = new MobileNavigationHistory(
+      history,
+      { ...context, workbenchOpen: true },
+      "desk",
+    );
+    navigation.open("editor", { ...context, noteId: "n" });
+    navigation.back();
+    expect(navigation.restore(history.state)).toMatchObject({
+      page: "home",
+      context: { workbenchOpen: true },
+    });
+  });
   test("task panel stays visible while open except in the mobile editor", () => {
     expect(shouldShowTasksPanel(true, true, "home")).toBe(true);
     expect(shouldShowTasksPanel(true, true, "list")).toBe(true);

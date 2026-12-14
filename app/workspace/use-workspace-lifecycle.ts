@@ -33,6 +33,7 @@ type WorkspaceLifecycleOptions = {
   selectNote: (id: string | null) => void;
   setTasksOpen: Dispatch<SetStateAction<boolean>>;
   setKanbanOpen: Dispatch<SetStateAction<boolean>>;
+  setWorkbenchOpen: (open: boolean) => void;
   setMemosOpen: Dispatch<SetStateAction<boolean>>;
   setView: Dispatch<SetStateAction<NoteView>>;
   setNotebookId: Dispatch<SetStateAction<string | undefined>>;
@@ -66,6 +67,7 @@ export function useWorkspaceLifecycle({
   selectNote,
   setTasksOpen,
   setKanbanOpen,
+  setWorkbenchOpen,
   setMemosOpen,
   setView,
   setNotebookId,
@@ -108,6 +110,7 @@ export function useWorkspaceLifecycle({
     setOutlineOpen(false);
     setTasksOpen(page === "tasks");
     setKanbanOpen(page === "kanban");
+    setWorkbenchOpen(page === "home" && !!context.workbenchOpen);
     setMemosOpen(page === "memos");
     setView(context.view);
     setNotebookId(context.notebookId);

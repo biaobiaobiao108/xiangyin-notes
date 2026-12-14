@@ -36,6 +36,7 @@ export type MobileNotebookHomeProps = {
   onEditNotebook: (notebook: Notebook) => void;
   onDeleteNotebook: (notebook: Notebook) => void;
   onLogout: () => void;
+  onWorkbench?: () => void;
   onOpenTasks?: () => void;
   onOpenMemo?: () => void;
   onOpenKanban?: () => void;
@@ -54,6 +55,7 @@ export const MobileNotebookHome = memo(function MobileNotebookHome({
   onEditNotebook,
   onDeleteNotebook,
   onLogout,
+  onWorkbench,
   onOpenTasks,
   onOpenMemo,
   onOpenKanban,
@@ -91,6 +93,11 @@ export const MobileNotebookHome = memo(function MobileNotebookHome({
           className="mobile-home-scroll floating-scrollbar-target"
         >
           <nav aria-label="笔记分类" className="mobile-home-group">
+            {onWorkbench && (
+              <button className="mobile-notebook-link" onClick={onWorkbench}>
+                工作台
+              </button>
+            )}
             <ul>
               {navItems.map((item) => {
                 const Icon = item.icon;

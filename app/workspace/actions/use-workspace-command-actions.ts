@@ -82,6 +82,7 @@ export function useWorkspaceCommandActions(
     setQueryDraft,
     setTasksOpen,
     setKanbanOpen,
+    setWorkbenchOpen: panels.setWorkbenchOpen,
     setMemosOpen,
     setCardEditingNoteId,
     kanbanReturnRef,

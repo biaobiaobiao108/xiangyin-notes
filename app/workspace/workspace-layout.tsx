@@ -1,5 +1,7 @@
+import { Workbench } from "./workbench";
 import type { SemanticSearchNotice } from "./helpers";
 import {
+  useRef,
   lazy,
   Suspense,
   useCallback,
@@ -92,6 +94,8 @@ export type WorkspaceLayoutInput = {
     | "selectView"
     | "openTasks"
     | "openKanban"
+    | "openWorkbench"
+    | "openWorkbenchNote"
     | "openMemos"
     | "openKanbanNote"
     | "selectNotebook"
@@ -273,7 +277,10 @@ export function WorkspaceLayout({
     !isNoteLoading,
   );
   const isCardsLayout = !isMobileViewport && viewLayout === "cards";
-  const showCardsGrid = !tasksOpen && !kanbanOpen && isCardsLayout && cardEditingNoteId === null;
+  const scroll = useRef(0);
+  const home = panels.workbenchOpen && (!isMobileViewport || mobilePage === "home");
+  const showCardsGrid =
+    !home && !tasksOpen && !kanbanOpen && isCardsLayout && cardEditingNoteId === null;
   const editorContentInert = isMobileViewport && mobilePage !== "editor";
   if (mobilePage === "editor") mobileEditorVisitedRef.current = true;
   const mountEditor = !isMobileViewport || mobileEditorVisitedRef.current;
@@ -332,6 +339,8 @@ export function WorkspaceLayout({
             onCollapse={toggleSidebar}
             onMoveNotesToNotebook={collectionActions.handleMoveNotesToNotebook}
             onTrashNotes={collectionActions.handleTrashNotes}
+            workbenchActive={home}
+            onWorkbench={navigation.openWorkbench}
             tasksActive={tasksOpen}
             onOpenTasks={navigation.openTasks}
             memoActive={memosOpen}
@@ -340,57 +349,79 @@ export function WorkspaceLayout({
             onOpenKanban={navigation.openKanban}
           />
         )}
-        <WorkspaceCollections
-          isMobileViewport={isMobileViewport}
-          mobilePage={mobilePage}
-          memosOpen={memosOpen}
-          quickMemoOpen={quickMemo !== null}
-          tasksOpen={tasksOpen}
-          kanbanOpen={kanbanOpen}
-          view={view}
-          notebooks={notebooks}
-          notebookId={notebookId}
-          reorderingNotebooks={reorderingNotebooks}
-          notes={notes}
-          tasks={tasks}
-          tasksTotal={currentTaskSnapshot?.total ?? 0}
-          hasMoreTasks={currentTaskSnapshot !== null && currentTaskSnapshot.nextCursor !== null}
-          tasksMoreLoading={tasksMoreLoading}
-          tasksMoreError={tasksMoreError}
-          taskNotebookId={taskNotebookId}
-          taskStatus={taskStatus}
-          tasksLoading={tasksLoading}
-          busyTasks={busyTasks}
-          tasksError={tasksError}
-          kanbanColumns={kanbanData.kanbanColumns}
-          kanbanLoading={kanbanData.kanbanLoading}
-          onReorderNotebooks={handleReorderNotebooks}
-          onSelectView={navigation.selectView}
-          onSelectNotebook={navigation.selectNotebook}
-          onCreateNotebook={uiActions.handleCreateNotebook}
-          onEditNotebook={uiActions.handleEditNotebook}
-          onDeleteNotebook={uiActions.handleDeleteNotebook}
-          onLogout={commands.logout}
-          onOpenTasks={navigation.openTasks}
-          onOpenMemos={navigation.openMemos}
-          onOpenKanban={navigation.openKanban}
-          onBackMobilePage={mobile.backMobilePage}
-          onMemoConverted={uiActions.handleMemoConverted}
-          onRetryTasks={uiActions.handleRetryTasks}
-          onTaskNotebookChange={taskData.setTaskNotebookId}
-          onTaskStatusChange={taskData.setTaskStatus}
-          onSelectTask={taskActions.selectTask}
-          onToggleTask={taskActions.handleToggleTask}
-          onLoadMoreTasks={taskData.loadMoreTasks}
-          onOpenKanbanNote={navigation.openKanbanNote}
-          onCreateKanbanNote={kanbanData.handleCreateNoteInColumn}
-          onAddExistingKanbanNote={kanbanData.handleAddExistingNote}
-          onMoveKanbanCard={kanbanData.handleMoveCard}
-          onTrashKanbanCard={kanbanData.handleTrashCard}
-          onLoadMoreKanbanColumn={kanbanData.loadMoreKanbanColumn}
-          onToggleFavoriteKanbanCard={kanbanData.handleToggleFavoriteCard}
-        />
-        {!tasksOpen && !kanbanOpen && !memosOpen && !isCardsLayout && (
+        {home ? (
+          <Workbench
+            scroll={scroll}
+            user={currentUserKey}
+            mobile={isMobileViewport}
+            library={() => panels.setWorkbenchOpen(false)}
+            create={uiActions.handleNewInboxNote}
+            creating={noteCreation.creatingNote}
+            quick={openQuickMemo}
+            note={navigation.openWorkbenchNote}
+            view={navigation.selectView}
+            memos={navigation.openMemos}
+            tasks={navigation.openTasks}
+            select={(task) => {
+              panels.setWorkbenchOpen(false);
+              taskActions.selectTask(task);
+            }}
+            toggle={taskActions.handleToggleTask}
+          />
+        ) : (
+          <WorkspaceCollections
+            onWorkbench={navigation.openWorkbench}
+            isMobileViewport={isMobileViewport}
+            mobilePage={mobilePage}
+            memosOpen={memosOpen}
+            quickMemoOpen={quickMemo !== null}
+            tasksOpen={tasksOpen}
+            kanbanOpen={kanbanOpen}
+            view={view}
+            notebooks={notebooks}
+            notebookId={notebookId}
+            reorderingNotebooks={reorderingNotebooks}
+            notes={notes}
+            tasks={tasks}
+            tasksTotal={currentTaskSnapshot?.total ?? 0}
+            hasMoreTasks={currentTaskSnapshot !== null && currentTaskSnapshot.nextCursor !== null}
+            tasksMoreLoading={tasksMoreLoading}
+            tasksMoreError={tasksMoreError}
+            taskNotebookId={taskNotebookId}
+            taskStatus={taskStatus}
+            tasksLoading={tasksLoading}
+            busyTasks={busyTasks}
+            tasksError={tasksError}
+            kanbanColumns={kanbanData.kanbanColumns}
+            kanbanLoading={kanbanData.kanbanLoading}
+            onReorderNotebooks={handleReorderNotebooks}
+            onSelectView={navigation.selectView}
+            onSelectNotebook={navigation.selectNotebook}
+            onCreateNotebook={uiActions.handleCreateNotebook}
+            onEditNotebook={uiActions.handleEditNotebook}
+            onDeleteNotebook={uiActions.handleDeleteNotebook}
+            onLogout={commands.logout}
+            onOpenTasks={navigation.openTasks}
+            onOpenMemos={navigation.openMemos}
+            onOpenKanban={navigation.openKanban}
+            onBackMobilePage={mobile.backMobilePage}
+            onMemoConverted={uiActions.handleMemoConverted}
+            onRetryTasks={uiActions.handleRetryTasks}
+            onTaskNotebookChange={taskData.setTaskNotebookId}
+            onTaskStatusChange={taskData.setTaskStatus}
+            onSelectTask={taskActions.selectTask}
+            onToggleTask={taskActions.handleToggleTask}
+            onLoadMoreTasks={taskData.loadMoreTasks}
+            onOpenKanbanNote={navigation.openKanbanNote}
+            onCreateKanbanNote={kanbanData.handleCreateNoteInColumn}
+            onAddExistingKanbanNote={kanbanData.handleAddExistingNote}
+            onMoveKanbanCard={kanbanData.handleMoveCard}
+            onTrashKanbanCard={kanbanData.handleTrashCard}
+            onLoadMoreKanbanColumn={kanbanData.loadMoreKanbanColumn}
+            onToggleFavoriteKanbanCard={kanbanData.handleToggleFavoriteCard}
+          />
+        )}
+        {!home && !tasksOpen && !kanbanOpen && !memosOpen && !isCardsLayout && (
           <NoteListPanel
             notes={noteList.visibleNotes}
             listStatus={noteList.status}
@@ -469,7 +500,8 @@ export function WorkspaceLayout({
             inert={isMobileViewport && mobilePage !== "list"}
           />
         )}
-        {!memosOpen &&
+        {!home &&
+          !memosOpen &&
           (!showCardsGrid || isMobileViewport) &&
           (!kanbanOpen || (isMobileViewport && mobilePage === "editor")) && (
             <WorkspaceEditorArea
@@ -577,7 +609,7 @@ export function WorkspaceLayout({
               listTransitionToken={listTransitionToken}
             />
           )}
-        {isMobileViewport && mobilePage !== "editor" && mobilePage !== "memos" && (
+        {!home && isMobileViewport && mobilePage !== "editor" && mobilePage !== "memos" && (
           <MobileBottomBar
             query={queryDraft}
             setQuery={navigation.handleQueryDraftChange}

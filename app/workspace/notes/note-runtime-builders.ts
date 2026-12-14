@@ -25,6 +25,7 @@ export type UseWorkspaceNoteRuntimeOptions = {
   mobile: ReturnType<typeof useMobileNavigation>;
   persistence: ReturnType<typeof useWorkspacePersistence>;
   dialogs: ReturnType<typeof useWorkspaceDialogs>;
+  setWorkbenchOpen?: (v: boolean) => void;
   setMemosOpen: (value: boolean) => void;
   setCardEditingNoteId: React.Dispatch<React.SetStateAction<string | null>>;
   flushEditorDraftRef: MutableRefObject<() => void>;

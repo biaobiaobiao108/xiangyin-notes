@@ -61,6 +61,7 @@ export type WorkspaceCollectionsProps = {
   onEditNotebook: (notebook: Notebook) => void;
   onDeleteNotebook: (notebook: Notebook) => void;
   onLogout: () => void;
+  onWorkbench?: () => void;
   onOpenTasks: () => void;
   onOpenMemos: () => void;
   onOpenKanban: () => void;
@@ -116,6 +117,7 @@ export const WorkspaceCollections = memo(function WorkspaceCollections({
   onEditNotebook,
   onDeleteNotebook,
   onLogout,
+  onWorkbench,
   onOpenTasks,
   onOpenMemos,
   onOpenKanban,
@@ -155,6 +157,7 @@ export const WorkspaceCollections = memo(function WorkspaceCollections({
             onEditNotebook={onEditNotebook}
             onDeleteNotebook={onDeleteNotebook}
             onLogout={onLogout}
+            onWorkbench={onWorkbench}
             onOpenTasks={onOpenTasks}
             onOpenMemo={onOpenMemos}
             onOpenKanban={onOpenKanban}

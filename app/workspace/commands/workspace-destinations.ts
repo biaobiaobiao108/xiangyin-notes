@@ -1,6 +1,6 @@
 import type { SetStateAction } from "react";
 
-export type WorkspaceCollectionDestination = "tasks" | "kanban" | "memos";
+export type WorkspaceCollectionDestination = "workbench" | "tasks" | "kanban" | "memos";
 export type WorkspaceDestination = "none" | WorkspaceCollectionDestination;
 
 export type WorkspaceDestinationState = {

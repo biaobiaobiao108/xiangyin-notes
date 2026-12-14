@@ -36,6 +36,7 @@ export type WorkspaceUIState = {
   dispatchDestination: (action: WorkspaceDestinationAction) => void;
   setTasksOpen: (value: SetStateAction<boolean>) => void;
   setKanbanOpen: (value: SetStateAction<boolean>) => void;
+  setWorkbenchOpen: (value: boolean) => void;
   setMemosOpen: (value: SetStateAction<boolean>) => void;
   setCardEditingNoteId: (value: SetStateAction<string | null>) => void;
   setMemoRefreshToken: (value: SetStateAction<number>) => void;
@@ -153,6 +154,7 @@ export function createWorkspaceUIStore() {
         ),
       setTasksOpen: (value) => setDestination("tasks", value),
       setKanbanOpen: (value) => setDestination("kanban", value),
+      setWorkbenchOpen: (value) => setDestination("workbench", value),
       setMemosOpen: (value) => setDestination("memos", value),
       setCardEditingNoteId: (value) =>
         set((state) => {
@@ -195,7 +197,12 @@ export function createWorkspaceUIStore() {
 const WorkspaceUIStoreContext = createContext<StoreApi<WorkspaceUIState> | null>(null);
 
 export function WorkspaceUIStoreProvider({ children }: { children: ReactNode }) {
-  const [store] = useState(createWorkspaceUIStore);
+  const [store] = useState(() => {
+    const store = createWorkspaceUIStore();
+    if (!new URLSearchParams(window.location.search).get("note"))
+      store.getState().setWorkbenchOpen(true);
+    return store;
+  });
   return (
     <WorkspaceUIStoreContext.Provider value={store}>{children}</WorkspaceUIStoreContext.Provider>
   );

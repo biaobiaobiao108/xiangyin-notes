@@ -3,6 +3,8 @@ import { useWorkspaceUISlice } from "../workspace-ui-store";
 
 export function useWorkspacePanels() {
   const {
+    workbenchOpen,
+    setWorkbenchOpen,
     tasksOpen,
     kanbanOpen,
     memosOpen,
@@ -14,6 +16,8 @@ export function useWorkspacePanels() {
     setMemoRefreshToken,
     setCardEditingNoteId,
   } = useWorkspaceUISlice((state) => ({
+    workbenchOpen: state.destination === "workbench",
+    setWorkbenchOpen: state.setWorkbenchOpen,
     tasksOpen: state.destination === "tasks",
     kanbanOpen: state.destination === "kanban",
     memosOpen: state.destination === "memos",
@@ -28,6 +32,8 @@ export function useWorkspacePanels() {
   const mobileEditorVisitedRef = useRef(false);
 
   return {
+    workbenchOpen,
+    setWorkbenchOpen,
     tasksOpen,
     setTasksOpen,
     kanbanOpen,

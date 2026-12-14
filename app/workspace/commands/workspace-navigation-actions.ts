@@ -21,6 +21,7 @@ export type UseWorkspaceNavigationOptions = {
   setQueryDraft: Setter<string>;
   setTasksOpen: Setter<boolean>;
   setKanbanOpen: Setter<boolean>;
+  setWorkbenchOpen?: (open: boolean) => void;
   setMemosOpen: Setter<boolean>;
   setCardEditingNoteId: Setter<string | null>;
   kanbanReturnRef: Ref<boolean>;
@@ -47,6 +48,7 @@ export function navigateToView(options: UseWorkspaceNavigationOptions, next: Not
   options.navigationIntentRef.current += 1;
   options.setTasksOpen(false);
   options.setKanbanOpen(false);
+  options.setWorkbenchOpen?.(false);
   options.setMemosOpen(false);
   options.kanbanReturnRef.current = false;
   if (options.view !== next || options.notebookId || options.query) {
@@ -62,14 +64,14 @@ export function navigateToView(options: UseWorkspaceNavigationOptions, next: Not
 
 export async function openCollectionDestination(
   options: UseWorkspaceNavigationOptions,
-  collection: "tasks" | "kanban" | "memos",
+  collection: "workbench" | "tasks" | "kanban" | "memos",
 ) {
   const intent = ++options.navigationIntentRef.current;
   options.flushSecondaryDraft();
   await options.flushPendingSaves("now");
   if (intent !== options.navigationIntentRef.current) return;
   if (options.hasUnsavedWork()) {
-    const label = { tasks: "任务", kanban: "看板", memos: "随记" }[collection];
+    const label = { workbench: "工作台", tasks: "任务", kanban: "看板", memos: "随记" }[collection];
     options.notifyWarning(`仍有内容未保存，请保存成功后再查看${label}`);
     return;
   }
@@ -80,6 +82,10 @@ export async function openCollectionDestination(
   options.setKanbanOpen(collection === "kanban");
   options.setMemosOpen(collection === "memos");
   options.kanbanReturnRef.current = false;
+  if (collection === "workbench") {
+    options.setWorkbenchOpen?.(true);
+    return;
+  }
   const openMobile = {
     tasks: options.openMobileTasks,
     kanban: options.openMobileKanban,
@@ -88,11 +94,16 @@ export async function openCollectionDestination(
   openMobile[collection]({ view: "all", notebookId: undefined, query: "", searchOrigin: null });
 }
 
-export function navigateToKanbanNote(options: UseWorkspaceNavigationOptions, noteId: string) {
+export function navigateToKanbanNote(
+  options: UseWorkspaceNavigationOptions,
+  noteId: string,
+  fromKanban = true,
+) {
   options.navigationIntentRef.current += 1;
   options.flushEditorDraftRef.current();
   options.flushSecondaryDraft();
-  options.kanbanReturnRef.current = true;
+  options.setWorkbenchOpen?.(false);
+  options.kanbanReturnRef.current = fromKanban;
   options.setKanbanOpen(false);
   options.setQuery("");
   options.setView("all");
@@ -110,6 +121,7 @@ export function navigateToNotebook(
   options.navigationIntentRef.current += 1;
   options.setTasksOpen(false);
   options.setKanbanOpen(false);
+  options.setWorkbenchOpen?.(false);
   options.setMemosOpen(false);
   options.kanbanReturnRef.current = false;
   if (options.notebookId !== notebookIdToSelect || options.view !== "all" || options.query) {
@@ -132,6 +144,7 @@ export function applyWorkspaceQueryChange(options: UseWorkspaceNavigationOptions
   options.navigationIntentRef.current += 1;
   options.setTasksOpen(false);
   options.setKanbanOpen(false);
+  options.setWorkbenchOpen?.(false);
   options.setMemosOpen(false);
   options.kanbanReturnRef.current = false;
   if (next) {

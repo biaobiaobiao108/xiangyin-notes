@@ -88,6 +88,7 @@ function WorkspaceContentBody({ ready, user, handleUnauthorized }: WorkspaceCont
       searchOrigin: searchOriginRef.current,
       tasksOpen: panels.tasksOpen,
       kanbanOpen: panels.kanbanOpen,
+      workbenchOpen: panels.workbenchOpen,
       memosOpen: panels.memosOpen,
     },
     (context, page) => mobileRestoreRef.current(context, page),

@@ -26,6 +26,7 @@ export function useWorkspaceNoteRuntime(options: UseWorkspaceNoteRuntimeOptions)
     notices,
     mobile,
     persistence,
+    setWorkbenchOpen,
     setMemosOpen,
     setCardEditingNoteId,
     flushEditorDraftRef,
@@ -134,6 +135,7 @@ export function useWorkspaceNoteRuntime(options: UseWorkspaceNoteRuntimeOptions)
 
   const revealCreatedNote = (note: Note, target: { view: NoteView; notebookId?: string }) => {
     flushEditorDraftRef.current();
+    setWorkbenchOpen?.(false);
     setMemosOpen(false);
     notebookData.invalidateNotebookRequests();
     noteList.invalidateAllNoteLists();

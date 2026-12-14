@@ -46,6 +46,8 @@ export function useWorkspaceNavigation(options: UseWorkspaceNavigationOptions) {
   }, [changeQuery]);
 
   return {
+    openWorkbench: () => openCollectionDestination(optionsRef.current, "workbench"),
+    openWorkbenchNote: (id: string) => navigateToKanbanNote(optionsRef.current, id, false),
     selectView,
     openTasks,
     openKanban,

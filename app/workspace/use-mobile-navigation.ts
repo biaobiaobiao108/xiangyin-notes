@@ -35,6 +35,7 @@ export type MobileListContext = {
   searchOrigin: { view: NoteView; notebookId?: string } | null;
   tasksOpen?: boolean;
   kanbanOpen?: boolean;
+  workbenchOpen?: boolean;
   memosOpen?: boolean;
 };
 type NavigationEntry = {
@@ -98,7 +99,8 @@ export class MobileNavigationHistory {
       return;
     }
     // Direct links and home compose still have a real list entry to return to.
-    if (page === "editor" && this.entry.page === "home") this.open("list", context);
+    if (page === "editor" && this.entry.page === "home" && !this.entry.context.workbenchOpen)
+      this.open("list", context);
     this.entry = { session: this.session, page, depth: this.entry.depth + 1, context };
     this.write(true);
   }
@@ -150,7 +152,8 @@ export function useMobileNavigation(
         if (contextRef.current.kanbanOpen) navigation.open("kanban", contextRef.current);
         else if (contextRef.current.tasksOpen) navigation.open("tasks", contextRef.current);
         else if (contextRef.current.memosOpen) navigation.open("memos", contextRef.current);
-        else if (contextRef.current.noteId) navigation.open("editor", contextRef.current);
+        else if (!contextRef.current.workbenchOpen && contextRef.current.noteId)
+          navigation.open("editor", contextRef.current);
         setMobilePage(navigation.page);
       }
     };
@@ -169,6 +172,7 @@ export function useMobileNavigation(
     context.searchOrigin,
     context.tasksOpen,
     context.kanbanOpen,
+    context.workbenchOpen,
     context.memosOpen,
     isMobileViewport,
     ensureHistory,
