@@ -71,12 +71,20 @@ export const api = {
     request<{ user: User }>("/api/auth/login", { method: "POST", body: JSON.stringify(payload) }),
   logout: () => request<{ ok: true }>("/api/auth/logout", { method: "POST" }),
   me: () => request<{ user: User }>("/api/me"),
+  noteActivity: (from: number, to: number, timeZone: string, options?: RequestOptions) =>
+    request<{ days: { date: string; count: number }[] }>(
+      "/api/notes/activity?" +
+        new URLSearchParams({ from: String(from), to: String(to), timeZone }),
+      options,
+    ),
   listNotes: (
     params: {
       view: NoteView;
       query?: string;
       notebookId?: string;
       cursor?: string;
+      created?: { from: number; to: number } | null;
+      limit?: number;
       includeTotal?: boolean;
     },
     options?: RequestOptions,
@@ -85,6 +93,12 @@ export const api = {
     if (params.query) search.set("query", params.query);
     if (params.notebookId) search.set("notebookId", params.notebookId);
     if (params.cursor) search.set("cursor", params.cursor);
+    if (params.created) {
+      search.set("createdFrom", String(params.created.from));
+      search.set("createdTo", String(params.created.to));
+      search.set("sort", "created");
+    }
+    if (params.limit) search.set("limit", String(params.limit));
     if (params.includeTotal === false) search.set("includeTotal", "0");
     return request<{
       notes: NoteSummary[];

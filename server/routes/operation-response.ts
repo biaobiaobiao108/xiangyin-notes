@@ -25,6 +25,8 @@ export function operationErrorResponse<T extends { error: { code: string } }>(re
 
 export function noteListInput(params: URLSearchParams): NoteListInput {
   return {
+    createdFrom: params.get("createdFrom"),
+    createdTo: params.get("createdTo"),
     view: params.get("view"),
     query: params.get("query"),
     notebookId: params.get("notebookId"),

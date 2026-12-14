@@ -13,7 +13,8 @@ import {
   toNote,
   type UserRow,
 } from "../core";
-import { listNotes, readNote } from "../note-query";
+import { parseTimeZone, calendarDayFormatter } from "./memo-list";
+import { creationRange, listNotes, readNote } from "../note-query";
 import { createNoteEntry, patchNote, type NewNoteInput, type NotePatch } from "../note-write";
 import { publishWorkspaceChange } from "../realtime";
 import { assetPathsForNotes, removeAssetFiles } from "./assets";
@@ -86,6 +87,21 @@ export async function handleNotesRoute(
 
   if (resource !== "notes") return null;
 
+  if (segments.length === 2 && segments[1] === "activity" && method === "GET") {
+    const range = creationRange(url.searchParams.get("from"), url.searchParams.get("to"));
+    const zone = parseTimeZone(url.searchParams.get("timeZone"));
+    if (!range || !zone) return jsonError(400, "INVALID_ARGUMENT", "时间范围或时区无效");
+    const day = calendarDayFormatter(zone);
+    const counts = new Map<string, number>();
+    const rows = database.query<{ created_at: number }, [string, number, number]>(
+      "SELECT created_at FROM notes WHERE user_id=? AND deleted_at IS NULL AND created_at>=? AND created_at<? ORDER BY created_at",
+    );
+    for (const row of rows.iterate(user.id, range.from, range.to)) {
+      const key = day(row.created_at * 1000);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return json({ days: Array.from(counts, ([date, count]) => ({ date, count })) });
+  }
   if (!id && method === "GET") {
     const result = listNotes(database, user.id, noteListInput(url.searchParams));
     return "error" in result ? operationErrorResponse(result) : json(result);

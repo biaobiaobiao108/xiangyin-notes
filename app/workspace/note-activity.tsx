@@ -1,0 +1,221 @@
+import { useQuery } from "@tanstack/react-query";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { api } from "../api";
+import { browserTimeZone, localDateKey, parseLocalDate } from "../memos/memo-date";
+import { FloatingScrollbar } from "../floating-scrollbar";
+
+export type Selection = {
+  date: string | null;
+  year: number | null;
+  setDate: (v: string | null) => void;
+  setYear: (v: number | null) => void;
+};
+
+export function Clock({ sync }: { sync: (day: string) => void }) {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = () => {
+      clearTimeout(timer);
+      const next = new Date();
+      setNow(next);
+      sync(localDateKey(next));
+      timer = setTimeout(tick, 60000 - (Date.now() % 60000));
+    };
+    tick();
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, [sync]);
+  return (
+    <h1>
+      <time>
+        {now.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false })}
+      </time>
+      <span>
+        {now.toLocaleDateString("zh-CN", { month: "long", day: "numeric", weekday: "long" })}
+      </span>
+    </h1>
+  );
+}
+
+export function activityRange(today: string, year: number | null) {
+  const now = parseLocalDate(today)!;
+  const end = year
+    ? new Date(year + 1, 0, 1)
+    : new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  const start = year
+    ? new Date(year, 0, 1)
+    : new Date(end.getFullYear() - 1, end.getMonth(), end.getDate());
+  const offset = (start.getDay() + 6) % 7;
+  const dates: string[] = [];
+  const months: { column: number; label: string }[] = [];
+  for (const d = new Date(start); d < end; d.setDate(d.getDate() + 1)) {
+    if (d.getDate() === 1)
+      months.push({
+        column: Math.floor((dates.length + offset) / 7) + 1,
+        label: d.getMonth() + 1 + "月",
+      });
+    dates.push(localDateKey(d));
+  }
+  const columns = Math.ceil((dates.length + offset) / 7);
+  return {
+    from: start.getTime(),
+    to: end.getTime(),
+    offset,
+    dates,
+    columns,
+    months: months.filter((m) => m.column < columns),
+  };
+}
+function level(n: number) {
+  return n >= 7 ? 4 : n >= 4 ? 3 : n >= 2 ? 2 : n;
+}
+export function Activity({
+  user,
+  today,
+  date,
+  year,
+  setYear,
+  setDate,
+}: Selection & { user: string; today: string }) {
+  const zone = browserTimeZone();
+  const { from, to, offset, dates, columns, months } = activityRange(today, year);
+  const latest = Number(today.slice(0, 4));
+  const query = useQuery({
+    queryKey: ["desk", user, "activity", from, to, zone],
+    queryFn: ({ signal }) => api.noteActivity(from, to, zone, { signal }),
+    refetchOnMount: "always",
+  });
+  const counts = new Map(query.data?.days.map((d) => [d.date, d.count]));
+  const total = Array.from(counts.values()).reduce((a, b) => a + b, 0);
+  const [hover, setHover] = useState<string | null>(null);
+  const scroll = useRef<HTMLDivElement>(null);
+
+  const active = date && dates.includes(date) ? date : dates[dates.length - 1]!;
+  useLayoutEffect(() => {
+    const el = scroll.current;
+    if (!el) return;
+    function align(target: HTMLDivElement) {
+      const cell = target.querySelector<HTMLElement>('[tabindex="0"]');
+      target.scrollLeft = cell ? cell.offsetLeft - target.clientWidth / 2 : target.scrollWidth;
+    }
+    align(el);
+    const observer = new ResizeObserver(() => align(el));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [year, query.isPending, query.isError]);
+  function change(next: number | null) {
+    setDate(null);
+    setHover(null);
+    setYear(next);
+  }
+  const label = (day: string) => day + " · 新建 " + (counts.get(day) ?? 0) + " 篇";
+  return (
+    <section className="footprint" aria-label="笔记足迹">
+      <div className="activity-head">
+        <h2>笔记足迹</h2>
+        {query.data && (
+          <span>
+            新建 {total} 篇 · 活跃 {counts.size} 天
+          </span>
+        )}
+        <div>
+          {year && <button onClick={() => change(null)}>最近一年</button>}
+          <button
+            aria-label="上一年"
+            disabled={year === 1971}
+            onClick={() => change((year ?? latest) - 1)}
+          >
+            <ChevronLeft size={16} />
+          </button>
+          {year ? year + " 年" : "最近一年"}
+          <button
+            aria-label="下一年"
+            disabled={!year}
+            onClick={() => change(year && year < latest - 1 ? year + 1 : null)}
+          >
+            <ChevronRight size={16} />
+          </button>
+        </div>
+      </div>
+      {query.isError ? (
+        <button onClick={() => query.refetch()}>加载失败，点击重试</button>
+      ) : query.isPending ? (
+        <div className="desk-loading" />
+      ) : (
+        <>
+          <div className="heat-wrap">
+            <div className="week-labels">
+              {["一", "", "三", "", "五", "", "日"].map((v, i) => (
+                <span key={i}>{v}</span>
+              ))}
+            </div>
+            <div className="heat-scroll" ref={scroll} id="heat-scroll">
+              <div
+                className="heat"
+                style={{ gridTemplateColumns: "repeat(" + columns + ",1fr)" }}
+                onMouseLeave={() => setHover(null)}
+                onBlur={() => setHover(null)}
+              >
+                {months.map((m) => (
+                  <span key={m.column} style={{ gridColumn: m.column, gridRow: 1 }}>
+                    {m.label}
+                  </span>
+                ))}
+                {dates.map((day, i) => (
+                  <button
+                    key={day}
+                    style={{
+                      gridColumn: Math.floor((i + offset) / 7) + 1,
+                      gridRow: ((i + offset) % 7) + 2,
+                    }}
+                    data-level={level(counts.get(day) ?? 0)}
+                    aria-label={label(day)}
+                    aria-pressed={date === day}
+                    tabIndex={day === active ? 0 : -1}
+                    onMouseEnter={() => setHover(day)}
+                    onFocus={() => setHover(day)}
+                    onClick={() => setDate(day === date ? null : day)}
+                    onKeyDown={(e) => {
+                      const delta: Record<string, number> = {
+                        ArrowLeft: -7,
+                        ArrowRight: 7,
+                        ArrowDown: 1,
+                        ArrowUp: -1,
+                      };
+                      const step = delta[e.key];
+                      if (!step) return;
+                      e.preventDefault();
+                      e.currentTarget.parentElement?.querySelectorAll("button")[i + step]?.focus();
+                    }}
+                  />
+                ))}
+              </div>
+            </div>
+            <FloatingScrollbar
+              placement="bottom"
+              orientation="horizontal"
+              controlsId="heat-scroll"
+              ariaLabel="笔记足迹滚动条"
+              scrollTargetRef={scroll}
+            />
+          </div>
+          <div className="activity-foot">
+            <span>{label(hover ?? active)}</span>
+            <div>
+              少
+              {[0, 1, 2, 3, 4].map((l) => (
+                <i key={l} data-level={l} />
+              ))}
+              多
+            </div>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}

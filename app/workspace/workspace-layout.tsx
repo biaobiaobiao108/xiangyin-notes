@@ -278,6 +278,8 @@ export function WorkspaceLayout({
   );
   const isCardsLayout = !isMobileViewport && viewLayout === "cards";
   const scroll = useRef(0);
+  const [deskDate, setDeskDate] = useState<string | null>(null);
+  const [deskYear, setDeskYear] = useState<number | null>(null);
   const home = panels.workbenchOpen && (!isMobileViewport || mobilePage === "home");
   const showCardsGrid =
     !home && !tasksOpen && !kanbanOpen && isCardsLayout && cardEditingNoteId === null;
@@ -360,7 +362,10 @@ export function WorkspaceLayout({
             quick={openQuickMemo}
             note={navigation.openWorkbenchNote}
             view={navigation.selectView}
-            memos={navigation.openMemos}
+            date={deskDate}
+            year={deskYear}
+            setDate={setDeskDate}
+            setYear={setDeskYear}
             tasks={navigation.openTasks}
             select={(task) => {
               panels.setWorkbenchOpen(false);

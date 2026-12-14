@@ -191,7 +191,7 @@ export function listMemos(ctx: RouteContext, user: UserRow) {
   });
 }
 
-function parseTimeZone(value: string | null) {
+export function parseTimeZone(value: string | null) {
   const timeZone = value?.trim() || "UTC";
   if (timeZone.length > 64) return null;
   try {
@@ -241,7 +241,7 @@ function memoTagCounts(database: MemoDatabase, userId: string) {
   return tags;
 }
 
-export function memoDayFormatter(timeZone: string) {
+export function calendarDayFormatter(timeZone: string) {
   const formatter = new Intl.DateTimeFormat("en-CA", {
     timeZone,
     year: "numeric",
@@ -274,7 +274,7 @@ export function memoFacets(ctx: RouteContext, user: UserRow) {
   const timeZone = parseTimeZone(url.searchParams.get("timeZone"));
   if (!timeZone) return jsonError(400, "INVALID_TIME_ZONE", "timeZone 必须是有效的 IANA 时区");
 
-  const formatDay = memoDayFormatter(timeZone);
+  const formatDay = calendarDayFormatter(timeZone);
   const filter = buildMemoFilter(user.id, query, tag, from, to);
   const timestamps = options.database.query<{ created_at: number }, SqlValue[]>(
     `SELECT m.created_at FROM memos m WHERE ${filter.where.join(" AND ")}`,

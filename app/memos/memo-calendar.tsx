@@ -109,12 +109,7 @@ export function MiniCalendar({
               onClick={() => onSelectDate(cell.date === selectedDate ? null : cell.date)}
             >
               <span>{cell.day}</span>
-              {count > 0 && (
-                <i
-                  data-density={count > 4 ? "high" : count > 1 ? "medium" : "low"}
-                  aria-hidden="true"
-                />
-              )}
+              {count > 0 && <i aria-hidden="true" />}
             </button>
           );
         })}

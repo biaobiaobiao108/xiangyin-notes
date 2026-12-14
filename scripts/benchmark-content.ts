@@ -1,4 +1,4 @@
-import { memoDayFormatter } from "../server/routes/memo-list";
+import { calendarDayFormatter } from "../server/routes/memo-list";
 import { createXiangyingMarked } from "../shared/markdown-lexer";
 
 const marked = createXiangyingMarked();
@@ -24,7 +24,7 @@ for (const length of [50_000, 200_000, 500_000, 1_000_000]) {
 }
 
 console.log("Memo facets");
-const formatDay = memoDayFormatter("Asia/Shanghai");
+const formatDay = calendarDayFormatter("Asia/Shanghai");
 for (const rows of [1_000, 10_000, 50_000]) {
   measure(`${rows.toLocaleString("en-US")} rows`, () => {
     const counts = new Map<string, number>();

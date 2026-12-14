@@ -26,7 +26,18 @@ import {
 
 const NOTE_SORTS: NoteSort[] = ["updated", "created"];
 
+// HTTP 日期边界使用毫秒，notes.created_at 使用整秒，半开区间两端都向上取整。
+export function creationRange(start: string | null | undefined, end: string | null | undefined) {
+  if (!start || !end || !/^\d+$/.test(start) || !/^\d+$/.test(end)) return null;
+  const from = Number(start),
+    to = Number(end);
+  return to > from && to <= 8640000000000000 && to - from <= 367 * 86400000
+    ? { from: Math.ceil(from / 1000), to: Math.ceil(to / 1000) }
+    : null;
+}
 export type NoteListInput = {
+  createdFrom?: string | null;
+  createdTo?: string | null;
   view?: string | null;
   query?: string | null;
   notebookId?: string | null;
@@ -96,6 +107,12 @@ export function listNotes(database: SqliteDatabase, userId: string, input: NoteL
   const searchTokens = parsedSearch?.tokens ?? [];
   const filterNotebookIds: string[] = [];
 
+  if (input.createdFrom != null || input.createdTo != null) {
+    const range = creationRange(input.createdFrom, input.createdTo);
+    if (!range) return operationError("INVALID_ARGUMENT", "创建时间范围无效");
+    conditions.push("n.created_at >= ? AND n.created_at < ?");
+    params.push(range.from, range.to);
+  }
   if (view === "trash") conditions.push("n.deleted_at IS NOT NULL");
   else conditions.push("n.deleted_at IS NULL");
   if (view === "inbox") {

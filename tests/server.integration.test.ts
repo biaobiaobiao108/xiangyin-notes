@@ -156,6 +156,55 @@ for (const { endpoint, collection, field } of [
 }
 
 describe("Bun Server API", () => {
+  test("activity and creation filters share local day boundaries and exclude trash", async () => {
+    const { cookie } = await request("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({
+        username: environment.XIANGYING_USERNAME,
+        password: environment.XIANGYING_PASSWORD,
+      }),
+    });
+    const fresh = await request(
+      "/api/notes",
+      { method: "POST", body: JSON.stringify({ title: "今天" }) },
+      cookie,
+    );
+    const timestamp = fresh.body!.note.createdAt * 1000;
+    expect(Math.abs(timestamp - Date.now())).toBeLessThan(60000);
+    const recent = await request(
+      "/api/notes/activity?timeZone=UTC&from=" + timestamp + "&to=" + (timestamp + 1000),
+      {},
+      cookie,
+    );
+    expect(recent.body?.days[0].count).toBeGreaterThan(0);
+    const from = Date.parse("2025-02-01T00:00:00+08:00"),
+      to = from + 86400000;
+    for (const [i, time] of [from - 1, from, to - 1, to, from].entries()) {
+      const result = await request(
+        "/api/notes",
+        { method: "POST", body: JSON.stringify({ title: "测试" + i }) },
+        cookie,
+      );
+      database
+        .query("UPDATE notes SET created_at=?,deleted_at=? WHERE id=?")
+        .run(Math.floor(time / 1000), i === 4 ? to / 1000 : null, result.body!.note.id);
+    }
+    const path = "/api/notes/activity?timeZone=Asia%2FShanghai&from=" + from + "&to=" + to;
+    expect((await request(path, {}, cookie)).body?.days).toEqual([
+      { date: "2025-02-01", count: 2 },
+    ]);
+    const list = await request(
+      "/api/notes?sort=created&createdFrom=" + from + "&createdTo=" + to,
+      {},
+      cookie,
+    );
+    expect(list.body?.notes.map((n: { title: string }) => n.title)).toEqual(["测试2", "测试1"]);
+    expect((await request("/api/notes?createdTo=42", {}, cookie)).response.status).toBe(400);
+    expect(
+      (await request(path.replace("Asia%2FShanghai", "wrong"), {}, cookie)).response.status,
+    ).toBe(400);
+  });
+
   test("requires a session for library exports and allows authenticated download", async () => {
     const unauthorized = await request("/api/export/library");
     expect(unauthorized.response.status).toBe(401);

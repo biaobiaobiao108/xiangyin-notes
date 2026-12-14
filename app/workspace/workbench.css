@@ -17,44 +17,13 @@
   margin: auto;
   padding: 32px 48px;
 }
-.desk header {
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
-  padding: 32px;
-  background: var(--accent-soft);
-  border-radius: var(--radius-lg);
-  margin-bottom: 32px;
-}
-.desk header > svg {
-  position: absolute;
-  inset: 0 0 0 auto;
-  width: 100%;
-  max-width: 700px;
-  height: 100%;
-  color: var(--accent-ink);
-  z-index: -1;
-  mask-image: linear-gradient(90deg, transparent, currentColor 48%);
-}
-.desk h1 {
-  font-size: 2rem;
-  margin: 0 0 24px;
-  line-height: 1.22;
-}
-.desk h1 small {
-  font-size: 1rem;
-  font-weight: 500;
-  margin-left: 8px;
-  color: var(--quiet-ink);
-}
-.desk header div,
 .desk-task,
-.desk button:not(.memo-mini-calendar *) {
+.desk button {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-.desk button:not(.memo-mini-calendar *) {
+.desk button {
   border: 0;
   background: transparent;
   color: inherit;
@@ -66,27 +35,16 @@
     background-color var(--motion-fast),
     transform var(--motion-micro);
 }
-.desk button:not(.memo-mini-calendar *):hover {
+.desk button:hover {
   background: var(--surface-muted);
   color: var(--accent-ink);
 }
 .desk button:active {
   transform: scale(0.985);
 }
-.desk header div button:not(.memo-mini-calendar *) {
-  padding: 12px 16px;
-  font-size: 14px;
-  font-weight: 500;
-  background: var(--surface);
-  color: var(--accent-ink);
-}
-.desk header div button:first-child:not(.memo-mini-calendar *) {
-  background: var(--accent);
-  color: var(--accent-contrast);
-}
 .desk-columns {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(248px, 30%);
+  grid-template-columns: minmax(0, 1fr) minmax(248px, 34%);
   gap: 48px;
 }
 .desk-columns > * {
@@ -103,7 +61,7 @@
 .desk section + section {
   margin-top: 32px;
 }
-.desk button.desk-note:not(.memo-mini-calendar *) {
+.desk button.desk-note {
   width: 100%;
   padding: 12px 8px;
   justify-content: space-between;
@@ -150,7 +108,7 @@
   height: 16px;
   flex: none;
 }
-.desk-task button:not(.memo-mini-calendar *) {
+.desk-task button {
   display: block;
   font-size: 14px;
 }
@@ -166,17 +124,6 @@
     grid-template-columns: 100%;
     gap: 32px;
   }
-  .desk header {
-    padding: 20px 16px;
-    margin: 16px 0 24px;
-  }
-  .desk header > svg {
-    opacity: 0.5;
-    mask-image: linear-gradient(90deg, transparent 30%, currentColor);
-  }
-  .desk h1 {
-    font-size: 1.45rem;
-  }
 }
 @media (max-width: 900px) {
   .app-shell .desk {
@@ -186,14 +133,222 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .desk button:not(.memo-mini-calendar *) {
+  .desk button {
     transition: none;
     transform: none;
   }
 }
-.desk .memo-mini-day:has([data-density="high"]) {
-  background: var(--accent-border);
+.desk header,
+.desk h1,
+.activity-head,
+.activity-foot,
+.activity-head div,
+.activity-foot div,
+.desk-list h2 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
 }
-.desk .memo-mini-day:has([data-density="medium"]) {
-  background: var(--accent-soft);
+.desk header {
+  margin-bottom: 32px;
+}
+.desk h1 {
+  margin: 0 auto 0 0;
+  font-size: 1rem;
+  font-weight: 500;
+  color: var(--quiet-ink);
+}
+.desk time {
+  color: var(--ink);
+  font-size: clamp(2rem, 3.5vw, 3.05rem);
+  font-weight: 600;
+  line-height: 1.22;
+  font-variant-numeric: tabular-nums;
+}
+.desk-create {
+  position: relative;
+}
+.desk .desk-create > button {
+  display: grid;
+  place-items: center;
+  background: var(--accent);
+  color: var(--accent-contrast);
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.desk-create div {
+  position: absolute;
+  right: 0;
+  top: 100%;
+  padding: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-md);
+  white-space: nowrap;
+  z-index: 2;
+}
+.desk-create div button {
+  padding: 12px;
+}
+.footprint {
+  padding-bottom: 20px;
+  margin-bottom: 24px;
+  border-bottom: 1px solid var(--border-soft);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.activity-head {
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+.activity-head h2 {
+  margin: 0;
+  color: var(--ink);
+}
+.activity-head div {
+  margin-left: auto;
+  gap: 4px;
+  color: var(--quiet-ink);
+}
+.activity-head button {
+  padding: 8px;
+}
+.activity-head button:disabled {
+  opacity: 0.4;
+}
+.heat-wrap {
+  position: relative;
+  display: flex;
+  gap: 8px;
+  font-size: 12px;
+}
+.heat-scroll {
+  min-width: 0;
+  flex: 1;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.heat-scroll::-webkit-scrollbar {
+  display: none;
+}
+.heat,
+.week-labels {
+  display: grid;
+  grid-template-rows: 20px repeat(7, 1fr);
+  gap: 4px;
+}
+.week-labels {
+  align-items: center;
+  line-height: 1;
+}
+.week-labels:before {
+  content: "";
+}
+.heat {
+  position: relative;
+  min-width: 848px;
+  padding: 4px;
+}
+.heat span {
+  white-space: nowrap;
+  width: 0;
+  overflow: visible;
+}
+.desk .heat button,
+.activity-foot i {
+  aspect-ratio: 1;
+  width: 100%;
+  min-width: 0;
+  border-radius: 20%;
+  background: var(--tone);
+}
+.footprint [data-level="0"] {
+  --tone: color-mix(in srgb,var(--muted) 12%,var(--canvas));
+}
+.footprint [data-level="1"] {
+  --tone: color-mix(in srgb,var(--accent-ink) 32%,var(--canvas));
+}
+.footprint [data-level="2"] {
+  --tone: color-mix(in srgb,var(--accent-ink) 54%,var(--canvas));
+}
+.footprint [data-level="3"] {
+  --tone: color-mix(in srgb,var(--accent-ink) 76%,var(--canvas));
+}
+.footprint [data-level="4"] {
+  --tone: var(--accent-ink);
+}
+.heat button:is(:hover, :focus-visible, [aria-pressed="true"]) {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+.activity-foot {
+  justify-content: space-between;
+  margin-top: 12px;
+  font-size: 12px;
+}
+.activity-foot div {
+  gap: 4px;
+}
+.activity-foot i {
+  width: 12px;
+}
+.desk button.desk-star {
+  width: 100%;
+  padding: 8px 0;
+  font-size: 14px;
+}
+.desk-star span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.desk-star svg {
+  flex: none;
+  color: var(--accent-ink);
+}
+.desk-list h2 button:not(:has(svg)) {
+  font-size: 13px;
+}
+.desk-list {
+  animation: desk-appear var(--motion-fast) ease-out;
+}
+@keyframes desk-appear {
+  from {
+    opacity: 0.4;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .desk-list {
+    animation: none;
+  }
+}
+@media (pointer: coarse) {
+  .heat {
+    min-width: 1484px;
+  }
+}
+@container (max-width:520px) {
+  .desk h1 {
+    flex-direction: column;
+    align-items: start;
+    gap: 4px;
+    font-size: 13px;
+  }
+  .desk header {
+    margin-bottom: 20px;
+  }
+  .activity-head {
+    gap: 4px 8px;
+  }
+  .activity-head div {
+    width: 100%;
+    justify-content: flex-end;
+  }
+  .activity-foot {
+    flex-wrap: wrap;
+  }
 }
