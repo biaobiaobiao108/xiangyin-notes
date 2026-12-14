@@ -231,7 +231,7 @@ function ResizableImageView({ node, selected, editor, updateAttributes }: NodeVi
             height={Math.round(height)}
             draggable={false}
             decoding="async"
-            loading={isExternal ? "lazy" : editor.isEditable ? "eager" : "lazy"}
+            loading="lazy"
           />
         ) : (
           <span

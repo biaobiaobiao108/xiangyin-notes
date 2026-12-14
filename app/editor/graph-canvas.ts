@@ -49,6 +49,7 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
   const screen: Point[] = [];
   const grid = new Map<number, number[]>();
   const measured = new Map<string, number>();
+  let pendingDrag: Point | null = null;
   let drag = -1,
     moved = false,
     origin: Point = { x: 0, y: 0 };
@@ -157,7 +158,13 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
   }
   const radius = (i: number) =>
     i === 0 ? 12 : Math.max(3, Math.min(9, (4 + Math.sqrt(neighbors[i].size)) * Math.sqrt(scale)));
+  function flushDrag() {
+    if (!pendingDrag) return;
+    send({ type: "drag", index: drag, point: pendingDrag });
+    pendingDrag = null;
+  }
   function draw() {
+    flushDrag();
     frame = 0;
     if (!width || !height || !ids.length || coords.length !== ids.length * 2) return;
     ctx.clearRect(0, 0, width + 1, height + 1);
@@ -404,6 +411,7 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
     { signal, passive: false },
   );
   function release() {
+    flushDrag();
     if (drag >= 0 && moved) send({ type: "drag", index: drag, point: null });
     drag = -1;
   }
@@ -459,7 +467,7 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
           x: (p.x - width / 2 - pan.x) / scale,
           y: (p.y - height / 2 - pan.y) / scale,
         };
-        send({ type: "drag", index: drag, point });
+        pendingDrag = point;
         coords[drag * 2] = point.x;
         coords[drag * 2 + 1] = point.y;
       }

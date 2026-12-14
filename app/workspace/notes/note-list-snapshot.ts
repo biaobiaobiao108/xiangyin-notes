@@ -57,10 +57,10 @@ export function buildNoteListSnapshot({
   hasNextPage,
   isMissingDraft,
 }: NoteListSnapshotOptions): NoteListSnapshot {
-  const latest = preserveNewerNoteSummaries(
-    pages.flatMap((page) => page.notes),
-    [...currentNotes],
-  ).filter((note) => !excludedNoteIds.has(note.id));
+  function* summaries() {
+    for (const page of pages) yield* page.notes;
+  }
+  const latest = preserveNewerNoteSummaries(summaries(), currentNotes, excludedNoteIds);
   const injected = new Map<string, NoteSummary>();
   for (const note of searchMode === "semantic" && query ? [] : missingDraftNotes) {
     if (shouldKeepActiveNoteInList(note, notebooks, view, query, notebookId)) {
@@ -83,12 +83,10 @@ export function buildNoteListSnapshot({
   ) {
     injected.set(active.id, toNoteSummary(active));
   }
-  const notes = sortNotes([
-    ...Array.from(injected.values()).filter(
-      (note) => !latest.some((current) => current.id === note.id),
-    ),
-    ...latest,
-  ]);
+  if (injected.size) {
+    for (const note of latest) injected.delete(note.id);
+  }
+  const notes = sortNotes(injected.size ? [...injected.values(), ...latest] : latest);
   const lastPage = pages.at(-1);
   return {
     notes,

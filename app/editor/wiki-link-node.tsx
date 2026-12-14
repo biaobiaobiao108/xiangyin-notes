@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useState } from "react";
+import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { InputRule, Node, type Editor } from "@tiptap/core";
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
 import { findWikiLinkStart, tokenizeWikiLink } from "../../shared/markdown-lexer";
@@ -23,11 +24,23 @@ export function useWikiLinkTitles(editor: Editor | null, notes: readonly NoteSum
   useEffect(() => {
     if (!editor || editor.isDestroyed) return;
     let timer: ReturnType<typeof setTimeout>;
+    // Unchanged ProseMirror blocks retain identity across edits.
+    const emptyTargets: readonly string[] = [];
+    const blockTargets = new WeakMap<ProseMirrorNode, readonly string[]>();
     const collectTargets = () => {
       const ids = new Set<string>();
-      editor.state.doc.descendants((node) => {
-        if (node.type.name === "wikiLink" && !node.attrs.alias)
-          ids.add(normalizeNoteId(node.attrs.target));
+      editor.state.doc.forEach((block) => {
+        let targets = blockTargets.get(block);
+        if (!targets) {
+          const found: string[] = [];
+          block.descendants((node) => {
+            if (node.type.name === "wikiLink" && !node.attrs.alias)
+              found.push(normalizeNoteId(node.attrs.target));
+          });
+          targets = found.length ? found : emptyTargets;
+          blockTargets.set(block, targets);
+        }
+        for (const id of targets) ids.add(id);
       });
       setTargetIds([...ids].sort().join(","));
     };

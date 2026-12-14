@@ -8,6 +8,7 @@ export type ParsedImageSource = {
 
 /** Marked leaves images after empty list markers as text; join them to the marker before Tiptap parses. */
 export function normalizeImagesInEmptyListItems(markdown: string) {
+  if (!markdown.includes("![")) return markdown;
   const lines = markdown.split(/(\r\n|\n|\r)/u);
   let probeLines: string[] | null = null;
   const candidates: Array<{

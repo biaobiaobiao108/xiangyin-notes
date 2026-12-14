@@ -135,11 +135,14 @@ export function semanticSearchNotice(
 
 export function sortNotes(notes: NoteSummary[]) {
   // A semantic result list is already ranked by the server. Scores can be absent for lexical matches.
-  return notes.some(
-    (note) => note.semanticPosition !== undefined || note.semanticScore !== undefined,
-  )
-    ? [...notes]
-    : [...notes].sort(compareUpdatedPosition);
+  let ordered = true;
+  for (let index = 0; index < notes.length; index++) {
+    const note = notes[index]!;
+    if (note.semanticPosition !== undefined || note.semanticScore !== undefined) return notes;
+    if (ordered && index > 0 && compareUpdatedPosition(notes[index - 1]!, note) > 0)
+      ordered = false;
+  }
+  return ordered ? notes : [...notes].sort(compareUpdatedPosition);
 }
 
 export type NoteUpdatedPosition = Pick<NoteSummary, "id" | "updatedAt">;
@@ -169,12 +172,20 @@ export function mergeRemoteSummary(
 }
 
 /** 列表请求期间完成的保存不能被较早读取的服务端快照覆盖。 */
-export function preserveNewerNoteSummaries(incoming: NoteSummary[], current: NoteSummary[]) {
-  const currentById = new Map(current.map((note) => [note.id, note]));
-  return incoming.map((summary) => {
+export function preserveNewerNoteSummaries(
+  incoming: Iterable<NoteSummary>,
+  current: readonly NoteSummary[],
+  excluded?: ReadonlySet<string>,
+) {
+  const currentById = new Map<string, NoteSummary>();
+  for (const note of current) currentById.set(note.id, note);
+  const result: NoteSummary[] = [];
+  for (const summary of incoming) {
+    if (excluded?.has(summary.id)) continue;
     const local = currentById.get(summary.id);
-    return local && local.version > summary.version ? local : summary;
-  });
+    result.push(local && local.version > summary.version ? local : summary);
+  }
+  return result;
 }
 
 export function shouldInjectActiveNote({

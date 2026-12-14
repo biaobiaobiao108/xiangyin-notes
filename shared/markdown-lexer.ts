@@ -7,8 +7,11 @@ export function findWikiLinkStart(source: string) {
   return source.indexOf("[[");
 }
 
+const wikiLinkPrefix = new RegExp(`^(?:${WIKI_LINK_PATTERN.source})`, "i");
+
 export function tokenizeWikiLink(source: string) {
-  const match = new RegExp(`^(?:${WIKI_LINK_PATTERN.source})`, "i").exec(source);
+  if (!source.startsWith("[[")) return undefined;
+  const match = wikiLinkPrefix.exec(source);
   if (!match) return undefined;
   return {
     type: "wikiLink",
