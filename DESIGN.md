@@ -123,6 +123,8 @@
   - 面板与抽屉展开 (`--motion-panel`): `220ms`
   - 布局重排 (`--motion-layout`): `280ms`
 
+工作区切页时，主内容从下方 12px 上移归位，透明度从 20% 增至 100%，使用 `--motion-layout` 和 `--motion-page-easing`（ease-out）。侧栏保持原位。切换笔记分类时仅列表内容使用同一节奏，单篇笔记切换保留 180ms。开启减少动态效果时立即切换。
+
 ## 8. 禁止的 AI 模板化反模式 (Prohibited Slop Patterns)
 
 1. **禁止生硬眉标 (`slop:eyebrow-and-badge`)**：对话框与卡片标题上方严禁无意义小药丸或“危险操作”眉标，直接在标题和提示中清晰呈现。

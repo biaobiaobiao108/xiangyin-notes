@@ -19,7 +19,12 @@ function makeAnimationTarget(reducedMotion = false) {
     matchMedia: () => ({ matches: reducedMotion }),
     getComputedStyle: () => ({
       getPropertyValue: (property: string) =>
-        property === "--motion-content" ? "180ms" : "cubic-bezier(0.16, 1, 0.3, 1)",
+        ({
+          "--motion-layout": "280ms",
+          "--motion-page-easing": "ease-out",
+          "--motion-content": "180ms",
+          "--motion-ease-out": "cubic-bezier(0.16, 1, 0.3, 1)",
+        })[property] ?? "",
     }),
   } as unknown as Window;
   const target = {
@@ -62,12 +67,12 @@ describe("page transition animations", () => {
 
     expect(playEntranceAnimation(fixture.target, "page-content-in")).toBe(fixture.animation);
     expect(fixture.capturedKeyframes).toEqual([
-      { opacity: 0, transform: "translateY(6px)" },
+      { opacity: 0.2, transform: "translateY(12px)" },
       { opacity: 1, transform: "translateY(0)" },
     ]);
     expect(fixture.capturedOptions).toEqual({
-      duration: 180,
-      easing: "cubic-bezier(0.16, 1, 0.3, 1)",
+      duration: 280,
+      easing: "ease-out",
       fill: "both",
     });
 
@@ -75,10 +80,20 @@ describe("page transition animations", () => {
     expect(fixture.cancelCalls).toBe(1);
   });
 
+  test("keeps note changes shorter than collection changes", () => {
+    const fixture = makeAnimationTarget();
+    playEntranceAnimation(fixture.target, "note-fade-in");
+    expect(fixture.capturedOptions).toMatchObject({
+      duration: 180,
+      easing: "cubic-bezier(0.16, 1, 0.3, 1)",
+    });
+  });
+
   test("respects reduced motion without creating an animation", () => {
     const fixture = makeAnimationTarget(true);
 
     expect(playEntranceAnimation(fixture.target, "note-fade-in")).toBeNull();
+    expect(playEntranceAnimation(fixture.target, "page-content-in")).toBeNull();
     expect(fixture.animationCalls).toBe(0);
   });
 });

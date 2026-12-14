@@ -120,6 +120,7 @@
   --motion-content: 180ms;
   --motion-panel: 220ms;
   --motion-layout: 280ms;
+  --motion-page-easing: ease-out;
   --motion-spin: 800ms;
   --motion-pulse: 1s;
   --motion-ease-out: cubic-bezier(0.16, 1, 0.3, 1);

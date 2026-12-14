@@ -131,11 +131,6 @@
   .app-shell[data-mobile-page="list"] > .editor-region {
     display: none;
   }
-  .app-shell[data-mobile-page="list"] > .note-list-panel,
-  .app-shell[data-mobile-page="home"] .mobile-home-scroll,
-  .app-shell[data-mobile-page="editor"] > .editor-region {
-    animation: page-content-in var(--motion-content) var(--motion-ease-out);
-  }
   .mobile-only {
     display: inline-grid;
   }

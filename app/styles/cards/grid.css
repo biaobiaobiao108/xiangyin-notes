@@ -32,10 +32,6 @@
   grid-column: 3;
 }
 
-.app-shell.layout-cards .editor-panel {
-  animation: page-content-in var(--motion-content) var(--motion-ease-out) both;
-}
-
 .app-shell.layout-cards .editor-panel .editor-document--entering {
   animation: none;
 }
