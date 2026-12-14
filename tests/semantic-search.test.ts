@@ -19,6 +19,7 @@ import {
   structuredSemanticConfig,
 } from "../server/semantic-config";
 import { semanticSearch } from "../server/semantic-search";
+import { embed } from "../server/semantic-embedding";
 import { formatWikiLink } from "../shared/wiki-links";
 import {
   checkSemanticSearchRateLimit,
@@ -170,6 +171,31 @@ test("invalid configuration and embedding responses fail explicitly", async () =
     expect(result).toMatchObject({ error: { code: "SEMANTIC_PROVIDER_ERROR" } });
   } finally {
     db.close();
+    await server.stop(true);
+  }
+});
+
+test("embedding endpoint redirects are rejected instead of followed", async () => {
+  const server = Bun.serve({
+    port: 0,
+    fetch: (request) => {
+      const url = new URL(request.url);
+      if (url.pathname === "/redirect") return Response.redirect(new URL("/embeddings", url), 302);
+      return Response.json({ data: [{ index: 0, embedding: [1, 0] }] });
+    },
+  });
+  try {
+    const redirected = semanticConfig({
+      XIANGYING_EMBEDDING_URL: new URL("redirect", server.url).href,
+      XIANGYING_EMBEDDING_MODEL: "m",
+    })!;
+    await expect(embed(redirected, "测试")).rejects.toThrow("嵌入端点网络错误");
+    const direct = semanticConfig({
+      XIANGYING_EMBEDDING_URL: new URL("embeddings", server.url).href,
+      XIANGYING_EMBEDDING_MODEL: "m",
+    })!;
+    expect(await embed(direct, "测试")).toEqual([Float32Array.of(1, 0)]);
+  } finally {
     await server.stop(true);
   }
 });

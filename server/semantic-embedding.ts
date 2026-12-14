@@ -47,6 +47,7 @@ export async function embed(
     response = await fetch(config.url, {
       method: "POST",
       headers,
+      redirect: "error",
       body: JSON.stringify({
         model: config.model,
         input,
