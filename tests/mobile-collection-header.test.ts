@@ -51,11 +51,8 @@ test("offers manual retry for degraded results while healthy indexing keeps poll
     degradedReason: "embedding_timeout",
   };
   expect(semanticSearchPollInterval(pending)).toBe(4_000);
-  expect(semanticSearchPollInterval(pending, 2)).toBe(8_000);
-  expect(semanticSearchPollInterval(pending, 100)).toBe(32_000);
-  expect(semanticSearchPollInterval({ ...pending, pending: 0, incomplete: false }, 100)).toBe(
-    false,
-  );
+  expect(semanticSearchPollInterval({ ...pending, pending: 0, incomplete: true })).toBe(4_000);
+  expect(semanticSearchPollInterval({ ...pending, pending: 0, incomplete: false })).toBe(false);
   expect(semanticSearchPollInterval(degraded)).toBe(false);
   expect(semanticSearchPollInterval({ ...degraded, pending: 0 })).toBe(false);
   expect(semanticSearchPollInterval({ ...pending, lexicalStatus: "error" })).toBe(false);
