@@ -156,6 +156,51 @@ for (const { endpoint, collection, field } of [
 }
 
 describe("Bun Server API", () => {
+  test("workbench summaries preserve order and review rotates anniversary first", async () => {
+    const { cookie } = await request("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({
+        username: environment.XIANGYING_USERNAME,
+        password: environment.XIANGYING_PASSWORD,
+      }),
+    });
+    const review = (offset = 0) =>
+      request("/api/notes/review?timeZone=UTC&offset=" + offset, {}, cookie);
+    expect((await review()).body?.note).toBeNull();
+    const ids: string[] = [];
+    const anniversary = new Date();
+    anniversary.setUTCFullYear(anniversary.getUTCFullYear() - 4);
+    for (const [i, title] of ["往年", "较早", "已删除", "未命名笔记", "新建"].entries()) {
+      const { body } = await request(
+        "/api/notes",
+        { method: "POST", body: JSON.stringify({ title }) },
+        cookie,
+      );
+      ids.push(body!.note.id);
+      database
+        .query("UPDATE notes SET created_at=?,deleted_at=? WHERE id=?")
+        .run(
+          Math.floor((i === 0 ? anniversary.getTime() : Date.now()) / 1000) -
+            (i === 0 || i === 4 ? 0 : 45 * 86400),
+          i === 2 ? 1 : null,
+          body!.note.id,
+        );
+    }
+    expect((await review()).body).toMatchObject({ total: 2, note: { id: ids[0] } });
+    expect((await review(1)).body?.note.id).toBe(ids[1]);
+    expect((await review(2)).body?.note.id).toBe(ids[0]);
+    const summaries = (values: unknown[]) =>
+      request(
+        "/api/notes/summaries",
+        { method: "POST", body: JSON.stringify({ ids: values }) },
+        cookie,
+      );
+    const result = await summaries([ids[1], ids[2], ids[0], ids[1], crypto.randomUUID()]);
+    expect(result.body?.notes.map((n: { id: string }) => n.id)).toEqual([ids[1], ids[0]]);
+    expect(result.body?.notes[0].contentMarkdown).toBeUndefined();
+    expect((await summaries(Array(31).fill(ids[0]))).response.status).toBe(400);
+  });
+
   test("activity and creation filters share local day boundaries and exclude trash", async () => {
     const { cookie } = await request("/api/auth/login", {
       method: "POST",

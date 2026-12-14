@@ -1,3 +1,4 @@
+import { recentNotes, reviewNote } from "./workbench";
 import { semanticSearch } from "../semantic-search";
 import { checkSemanticSearchRateLimit } from "../semantic-rate-limit";
 import { normalizeNoteId } from "../../shared/note-id";
@@ -86,6 +87,10 @@ export async function handleNotesRoute(
   if (batchResponse) return batchResponse;
 
   if (resource !== "notes") return null;
+  if (segments.length === 2 && segments[1] === "summaries" && method === "POST")
+    return recentNotes(ctx, user.id);
+  if (segments.length === 2 && segments[1] === "review" && method === "GET")
+    return reviewNote(ctx, user.id);
 
   if (segments.length === 2 && segments[1] === "activity" && method === "GET") {
     const range = creationRange(url.searchParams.get("from"), url.searchParams.get("to"));

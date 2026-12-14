@@ -1,15 +1,19 @@
+import { DeskTransition } from "./desk-transition";
+import { readVisits } from "./reading-history";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useLayoutEffect, useState, type RefObject } from "react";
-import { Plus, Star, ChevronRight, NotebookTabs } from "lucide-react";
+import { Plus, RefreshCw, Star, ChevronRight, NotebookTabs } from "lucide-react";
 import { api } from "../api";
 import { relativeDate } from "../format";
 import { FloatingScrollbar } from "../floating-scrollbar";
-import { dayBounds, localDateKey } from "../memos/memo-date";
+import { browserTimeZone, dayBounds, localDateKey } from "../memos/memo-date";
 import { Activity, Clock, type Selection } from "./note-activity";
 import type { TaskSummary, NoteView } from "../../shared/types";
 import "./workbench.css";
 
 type Props = Selection & {
+  recent: boolean;
+  setRecent: (v: boolean) => void;
   user: string;
   scroll: RefObject<number>;
   mobile: boolean;
@@ -39,84 +43,155 @@ function Status({
 function Notes({ p, favorites = false }: { p: Props; favorites?: boolean }) {
   const view = favorites ? "favorites" : "all";
   const date = favorites ? null : p.date;
+  const recent = !favorites && !date && p.recent;
+  const [visits] = useState(() => readVisits(p.user));
+  const ids = recent ? visits.map((v) => v.id) : [];
   const list = useInfiniteQuery({
-    queryKey: ["desk", p.user, view, date],
+    queryKey: ["desk", p.user, view, date, recent, ids],
     initialPageParam: undefined as string | undefined,
     queryFn: ({ signal, pageParam }) =>
-      api.listNotes(
-        {
-          view,
-          created: date ? dayBounds(date) : null,
-          limit: favorites ? 5 : 8,
-          cursor: pageParam,
-          includeTotal: false,
-        },
-        { signal },
-      ),
+      recent
+        ? api.recentNotes(ids, { signal }).then((result) => ({ ...result, nextCursor: undefined }))
+        : api.listNotes(
+            {
+              view,
+              created: date ? dayBounds(date) : null,
+              limit: favorites ? 5 : 8,
+              cursor: pageParam,
+              includeTotal: false,
+            },
+            { signal },
+          ),
     getNextPageParam: (last) => last.nextCursor,
     refetchOnMount: "always",
   });
   const notes = list.data?.pages.flatMap((page) => page.notes);
   return (
-    <section className="desk-list" key={date ?? view}>
+    <section className="desk-list">
       <h2>
         {date ? (
           <>
             {date} 新建<button onClick={() => p.setDate(null)}>清除筛选</button>
           </>
-        ) : (
+        ) : favorites ? (
           <button onClick={() => p.view(view)}>
-            {favorites ? "收藏笔记" : "最近更新"}
+            收藏笔记
             <ChevronRight size={16} />
           </button>
+        ) : (
+          <>
+            <button className="desk-tab" aria-pressed={!recent} onClick={() => p.setRecent(false)}>
+              最近更新
+            </button>
+            <button className="desk-tab" aria-pressed={recent} onClick={() => p.setRecent(true)}>
+              最近打开
+            </button>
+            <button className="desk-all" onClick={() => p.view("all")}>
+              全部笔记
+              <ChevronRight size={16} />
+            </button>
+          </>
         )}
       </h2>
-      <Status
-        query={list}
-        empty={
-          notes?.length
-            ? undefined
-            : date
-              ? "当天没有新建笔记"
-              : favorites
-                ? "还没有收藏笔记"
-                : "还没有笔记"
-        }
-      />
-      {notes?.map((n) => (
-        <button
-          key={n.id}
-          className={favorites ? "desk-star" : "desk-note"}
-          onClick={() => p.note(n.id)}
-        >
-          {favorites ? (
-            <>
-              <Star size={16} />
-              <span>{n.title || "未命名笔记"}</span>
-            </>
-          ) : (
-            <>
-              <span>
-                <strong>{n.title || "未命名笔记"}</strong>
-                {n.preview && <span>{n.preview}</span>}
-                <small>
-                  {n.notebookName} · {relativeDate(date ? n.createdAt : n.updatedAt)}
-                </small>
-              </span>
-              {n.thumbnail && <img loading="lazy" src={n.thumbnail.url} alt="" />}
-            </>
-          )}
-        </button>
-      ))}
-      {date && list.hasNextPage && (
-        <button disabled={list.isFetchingNextPage} onClick={() => list.fetchNextPage()}>
-          加载更多
-        </button>
-      )}
+      <DeskTransition identity={date ?? (recent ? "recent" : view)} pending={list.isPending}>
+        <Status
+          query={list}
+          empty={
+            notes?.length
+              ? undefined
+              : date
+                ? "当天没有新建笔记"
+                : favorites
+                  ? "还没有收藏笔记"
+                  : recent
+                    ? "还没有打开过笔记"
+                    : "还没有笔记"
+          }
+        />
+        {notes?.map((n) => (
+          <button
+            key={n.id}
+            className={favorites ? "desk-star" : "desk-note"}
+            onClick={() => p.note(n.id)}
+          >
+            {favorites ? (
+              <>
+                <Star size={16} />
+                <span>{n.title || "未命名笔记"}</span>
+              </>
+            ) : (
+              <>
+                <span>
+                  <strong>{n.title || "未命名笔记"}</strong>
+                  {n.preview && <span>{n.preview}</span>}
+                  <small>
+                    {n.notebookName} ·{" "}
+                    {relativeDate(
+                      date
+                        ? n.createdAt
+                        : recent
+                          ? (visits.find((v) => v.id === n.id)?.at ?? n.updatedAt)
+                          : n.updatedAt,
+                    )}
+                  </small>
+                </span>
+                {n.thumbnail && <img loading="lazy" src={n.thumbnail.url} alt="" />}
+              </>
+            )}
+          </button>
+        ))}
+        {date && list.hasNextPage && (
+          <button disabled={list.isFetchingNextPage} onClick={() => list.fetchNextPage()}>
+            加载更多
+          </button>
+        )}
+      </DeskTransition>
     </section>
   );
 }
-function Rail({ p }: { p: Props }) {
+function Review({ p, today }: { p: Props; today: string }) {
+  const [offset, setOffset] = useState(0);
+  const zone = browserTimeZone();
+  const review = useQuery({
+    queryKey: ["desk", p.user, "review", today, zone, offset],
+    queryFn: ({ signal }) => api.reviewNote(zone, offset, { signal }),
+    refetchOnMount: "always",
+  });
+  const n = review.data?.note;
+  if (review.data && !n) return null;
+  const created = n ? localDateKey(n.createdAt * 1000) : today;
+  return (
+    <section className="desk-review">
+      <h2>
+        往日回顾
+        {(review.isPending || (review.data?.total ?? 0) > 1) && (
+          <button
+            disabled={review.isPending}
+            aria-label="换一篇"
+            onClick={() => setOffset((v) => v + 1)}
+          >
+            <RefreshCw size={16} />
+          </button>
+        )}
+      </h2>
+      <DeskTransition identity={n?.id ?? "empty"} pending={review.isPending}>
+        <Status query={review} />
+        {n && (
+          <button className="review-note" onClick={() => p.note(n.id)}>
+            <small>
+              {created} · {(Date.parse(today) - Date.parse(created)) / 86400000} 天前
+            </small>
+            {n.thumbnail && <img alt="" src={n.thumbnail.url} />}
+            <strong>{n.title || "未命名笔记"}</strong>
+            {n.preview && <span>{n.preview}</span>}
+            <small>{n.notebookName}</small>
+          </button>
+        )}
+      </DeskTransition>
+    </section>
+  );
+}
+function Rail({ p, today }: { p: Props; today: string }) {
   const tasks = useQuery({
     queryKey: ["desk", p.user, "tasks"],
     queryFn: ({ signal }) => api.listTasks({ status: "open", limit: 5 }, { signal }),
@@ -126,6 +201,7 @@ function Rail({ p }: { p: Props }) {
   const client = useQueryClient();
   return (
     <aside>
+      <Review key={today} today={today} p={p} />
       <section>
         <h2>
           <button onClick={p.tasks}>
@@ -254,7 +330,7 @@ export function Workbench(p: Props) {
           <Activity {...p} today={today} />
           <div className="desk-columns">
             <Notes p={p} />
-            <Rail p={p} />
+            <Rail p={p} today={today} />
           </div>
         </div>
       </div>

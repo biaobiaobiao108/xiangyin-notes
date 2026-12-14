@@ -71,6 +71,17 @@ export const api = {
     request<{ user: User }>("/api/auth/login", { method: "POST", body: JSON.stringify(payload) }),
   logout: () => request<{ ok: true }>("/api/auth/logout", { method: "POST" }),
   me: () => request<{ user: User }>("/api/me"),
+  recentNotes: (ids: string[], options?: RequestOptions) =>
+    request<{ notes: NoteSummary[] }>("/api/notes/summaries", {
+      ...options,
+      method: "POST",
+      body: JSON.stringify({ ids }),
+    }),
+  reviewNote: (timeZone: string, offset: number, options?: RequestOptions) =>
+    request<{ note: NoteSummary | null; total: number }>(
+      "/api/notes/review?" + new URLSearchParams({ timeZone, offset: String(offset) }),
+      options,
+    ),
   noteActivity: (from: number, to: number, timeZone: string, options?: RequestOptions) =>
     request<{ days: { date: string; count: number }[] }>(
       "/api/notes/activity?" +

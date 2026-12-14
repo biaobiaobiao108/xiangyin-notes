@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api } from "../api";
@@ -83,13 +83,23 @@ export function Activity({
   setDate,
 }: Selection & { user: string; today: string }) {
   const zone = browserTimeZone();
-  const { from, to, offset, dates, columns, months } = activityRange(today, year);
+  const { from, to } = activityRange(today, year);
+  const [backward, setBackward] = useState(false);
   const latest = Number(today.slice(0, 4));
   const query = useQuery({
     queryKey: ["desk", user, "activity", from, to, zone],
-    queryFn: ({ signal }) => api.noteActivity(from, to, zone, { signal }),
+    placeholderData: keepPreviousData,
+    queryFn: async ({ signal }) => ({
+      ...(await api.noteActivity(from, to, zone, { signal })),
+      year,
+      today,
+    }),
     refetchOnMount: "always",
   });
+  const { offset, dates, columns, months } = activityRange(
+    query.data?.today ?? today,
+    query.data ? query.data.year : year,
+  );
   const counts = new Map(query.data?.days.map((d) => [d.date, d.count]));
   const total = Array.from(counts.values()).reduce((a, b) => a + b, 0);
   const [hover, setHover] = useState<string | null>(null);
@@ -107,10 +117,11 @@ export function Activity({
     const observer = new ResizeObserver(() => align(el));
     observer.observe(el);
     return () => observer.disconnect();
-  }, [year, query.isPending, query.isError]);
+  }, [query.data?.year, query.data?.today, query.isPending, query.isError]);
   function change(next: number | null) {
     setDate(null);
     setHover(null);
+    setBackward((next ?? latest) < (year ?? latest));
     setYear(next);
   }
   const label = (day: string) => day + " · 新建 " + (counts.get(day) ?? 0) + " 篇";
@@ -148,7 +159,12 @@ export function Activity({
         <div className="desk-loading" />
       ) : (
         <>
-          <div className="heat-wrap">
+          <div
+            key={query.data?.year ?? "now"}
+            className="heat-wrap"
+            data-backward={backward}
+            inert={query.isPlaceholderData}
+          >
             <div className="week-labels">
               {["一", "", "三", "", "五", "", "日"].map((v, i) => (
                 <span key={i}>{v}</span>

@@ -1,3 +1,4 @@
+import { useReadingHistory } from "./reading-history";
 import { Workbench } from "./workbench";
 import type { SemanticSearchNotice } from "./helpers";
 import {
@@ -287,6 +288,25 @@ export function WorkspaceLayout({
   if (mobilePage === "editor") mobileEditorVisitedRef.current = true;
   const mountEditor = !isMobileViewport || mobileEditorVisitedRef.current;
   const isSplitEditor = Boolean(splitNoteId && !isMobileViewport);
+  const [recent, setRecent] = useState(false);
+  const reading =
+    isSplitEditor && activePane === "secondary"
+      ? splitRenderedNote
+      : commandNoteReady && renderedNote?.id === selectedId
+        ? renderedNote
+        : null;
+  useReadingHistory(
+    currentUserKey,
+    !home &&
+      !showCardsGrid &&
+      !memosOpen &&
+      !editorContentInert &&
+      (!kanbanOpen || isMobileViewport) &&
+      reading &&
+      !reading.deletedAt
+      ? reading.id
+      : null,
+  );
   const mobileBackLabel = kanbanReturnRef.current
     ? "看板"
     : !isSplitEditor && tasksOpen
@@ -353,6 +373,8 @@ export function WorkspaceLayout({
         )}
         {home ? (
           <Workbench
+            recent={recent}
+            setRecent={setRecent}
             scroll={scroll}
             user={currentUserKey}
             mobile={isMobileViewport}
