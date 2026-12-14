@@ -9,6 +9,7 @@ import {
   SquareKanban,
   Pencil,
   BrainCircuit,
+  House,
   Search,
   SquarePen,
   Trash2,
@@ -93,12 +94,18 @@ export const MobileNotebookHome = memo(function MobileNotebookHome({
           className="mobile-home-scroll floating-scrollbar-target"
         >
           <nav aria-label="笔记分类" className="mobile-home-group">
-            {onWorkbench && (
-              <button className="mobile-notebook-link" onClick={onWorkbench}>
-                工作台
-              </button>
-            )}
             <ul>
+              {onWorkbench && (
+                <li>
+                  <button type="button" className="mobile-notebook-link" onClick={onWorkbench}>
+                    <span className="mobile-notebook-icon">
+                      <House size={22} />
+                    </span>
+                    <span className="mobile-notebook-name">工作台</span>
+                    <ChevronRight className="mobile-notebook-chevron" size={18} />
+                  </button>
+                </li>
+              )}
               {navItems.map((item) => {
                 const Icon = item.icon;
                 const count =

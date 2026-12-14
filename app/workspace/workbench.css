@@ -226,9 +226,18 @@
   gap: 8px;
   font-size: 12px;
 }
+.heat-scroll-shell {
+  min-width: 0;
+  overflow: hidden;
+  --scroll-edge-color: var(--canvas);
+}
+.heat-scroll-shell::before,
+.heat-scroll-shell::after {
+  z-index: 2;
+  width: 28px;
+}
 .heat-scroll {
   min-width: 0;
-  flex: 1;
   overflow-x: auto;
   scrollbar-width: none;
 }

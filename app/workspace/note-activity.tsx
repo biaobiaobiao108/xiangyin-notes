@@ -1,10 +1,11 @@
 import { queryKeys } from "../core/query-keys";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useMemo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useMemo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { browserTimeZone, localDateKey, parseLocalDate } from "../memos/memo-date";
 import { FloatingScrollbar } from "../floating-scrollbar";
+import { useScrollEdges } from "../ui/use-scroll-edges";
 
 export type Selection = {
   date: string | null;
@@ -115,6 +116,16 @@ export function Activity({
   const total = Array.from(counts.values()).reduce((a, b) => a + b, 0);
   const [hover, setHover] = useState<string | null>(null);
   const scroll = useRef<HTMLDivElement>(null);
+  const [scrollElement, setScrollElement] = useState<HTMLDivElement | null>(null);
+  const setScrollRef = useCallback((element: HTMLDivElement | null) => {
+    scroll.current = element;
+    setScrollElement(element);
+  }, []);
+  const scrollEdges = useScrollEdges(
+    scrollElement,
+    `${query.data?.year ?? ""}\0${query.data?.today ?? ""}\0${columns}`,
+    "horizontal",
+  );
 
   const active = date && dates.includes(date) ? date : dates[dates.length - 1]!;
   useLayoutEffect(() => {
@@ -220,19 +231,23 @@ export function Activity({
                 <span key={i}>{v}</span>
               ))}
             </div>
-            <div className="heat-scroll" ref={scroll} id="heat-scroll">
-              <div
-                className="heat"
-                style={{ gridTemplateColumns: "repeat(" + columns + ",1fr)" }}
-                onPointerLeave={() => setHover(null)}
-                onBlur={() => setHover(null)}
-              >
-                {months.map((m) => (
-                  <span key={m.column} style={{ gridColumn: m.column, gridRow: 1 }}>
-                    {m.label}
-                  </span>
-                ))}
-                {cells}
+            <div
+              className={`heat-scroll-shell scroll-edge scroll-edge--horizontal${scrollEdges.before ? " has-scroll-before" : ""}${scrollEdges.after ? " has-scroll-after" : ""}`}
+            >
+              <div className="heat-scroll" ref={setScrollRef} id="heat-scroll">
+                <div
+                  className="heat"
+                  style={{ gridTemplateColumns: "repeat(" + columns + ",1fr)" }}
+                  onPointerLeave={() => setHover(null)}
+                  onBlur={() => setHover(null)}
+                >
+                  {months.map((m) => (
+                    <span key={m.column} style={{ gridColumn: m.column, gridRow: 1 }}>
+                      {m.label}
+                    </span>
+                  ))}
+                  {cells}
+                </div>
               </div>
             </div>
             <FloatingScrollbar

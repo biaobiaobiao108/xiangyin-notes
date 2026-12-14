@@ -24,6 +24,22 @@
   background: linear-gradient(to top, var(--scroll-edge-color, var(--surface)), transparent);
 }
 
+.scroll-edge--horizontal::before,
+.scroll-edge--horizontal::after {
+  inset-block: 0;
+  inset-inline: auto;
+}
+
+.scroll-edge--horizontal::before {
+  inset-inline-start: 0;
+  background: linear-gradient(to right, var(--scroll-edge-color, var(--surface)), transparent);
+}
+
+.scroll-edge--horizontal::after {
+  inset-inline-end: 0;
+  background: linear-gradient(to left, var(--scroll-edge-color, var(--surface)), transparent);
+}
+
 .scroll-edge.has-scroll-before::before,
 .scroll-edge.has-scroll-after::after {
   opacity: 1;

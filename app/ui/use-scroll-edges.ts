@@ -22,6 +22,7 @@ export function computeScrollEdges(
 export function useScrollEdges(
   target: RefObject<HTMLElement | null> | HTMLElement | null,
   dependencyKey: string | number = "",
+  axis: "vertical" | "horizontal" = "vertical",
 ): ScrollEdges {
   const [scrollEdges, setScrollEdges] = useState<ScrollEdges>({ before: false, after: false });
   const scheduleUpdateRef = useRef<(() => void) | null>(null);
@@ -35,10 +36,11 @@ export function useScrollEdges(
     let previousEdges: ScrollEdges | null = null;
     const updateScrollEdges = () => {
       animationFrame = 0;
+      const horizontal = axis === "horizontal";
       const nextEdges = computeScrollEdges(
-        scrollRoot.scrollTop,
-        scrollRoot.scrollHeight,
-        scrollRoot.clientHeight,
+        horizontal ? scrollRoot.scrollLeft : scrollRoot.scrollTop,
+        horizontal ? scrollRoot.scrollWidth : scrollRoot.scrollHeight,
+        horizontal ? scrollRoot.clientWidth : scrollRoot.clientHeight,
       );
       // 滚动中间段的渐隐状态不变，不向整个面板排入重复的 React 更新。
       if (previousEdges?.before === nextEdges.before && previousEdges.after === nextEdges.after)
@@ -107,7 +109,7 @@ export function useScrollEdges(
       window.removeEventListener("resize", scheduleScrollEdgeUpdate);
       if (animationFrame) cancelAnimationFrame(animationFrame);
     };
-  }, [scrollRoot]);
+  }, [scrollRoot, axis]);
 
   useLayoutEffect(() => {
     scheduleUpdateRef.current?.();
