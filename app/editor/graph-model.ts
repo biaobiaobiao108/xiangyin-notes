@@ -107,6 +107,7 @@ export function mergeMentions(
 
 export type Point = { x: number; y: number };
 export type LayoutInput =
+  | { type: "visibility"; hidden: boolean }
   | { type: "layout"; ids: string[]; edges: [number, number][]; anchor: number; reduced: boolean }
   | { type: "drag"; index: number; point: Point | null };
 export type LayoutFrame = { positions: Float32Array; done: boolean };

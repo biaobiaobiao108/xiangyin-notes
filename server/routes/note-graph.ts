@@ -23,7 +23,8 @@ export async function noteGraph(
   // 展开时用请求体传递已有节点，避免数百个 UUID 超出代理的 URL 限制。
   let visible: string[] = [];
   if (method === "POST") {
-    const input = await readOptionalJson<{ visible?: unknown }>(request, 24000);
+    // One UUID occupies 39 bytes in a compact JSON array, plus the envelope and whitespace.
+    const input = await readOptionalJson<{ visible?: unknown }>(request, GRAPH_NODE_LIMIT * 48);
     if (!input.ok) return input.response;
     const ids = input.value?.visible;
     if (

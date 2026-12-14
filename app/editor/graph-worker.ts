@@ -12,7 +12,7 @@ import type { LayoutInput, LayoutFrame } from "./graph-model";
 
 type Particle = SimulationNodeDatum & { id: string; x: number; y: number };
 let particles: Particle[] = [];
-const simulation = forceSimulation<Particle>().stop().velocityDecay(0.48).alphaDecay(0.065);
+const simulation = forceSimulation<Particle>().stop().velocityDecay(0.48);
 let reduced = false;
 
 function publish(done: boolean) {
@@ -23,24 +23,72 @@ function publish(done: boolean) {
   });
   self.postMessage({ positions, done } satisfies LayoutFrame, { transfer: [positions.buffer] });
 }
-simulation.on("tick", () => publish(false)).on("end", () => publish(true));
+
+let hidden = false;
+let phase: "idle" | "warmup" | "animate" = "idle";
+let timer: ReturnType<typeof setTimeout> | undefined;
+
+function cancelTick() {
+  clearTimeout(timer);
+  timer = undefined;
+}
+
+function schedule(delay = 0) {
+  if (!hidden && phase !== "idle" && timer === undefined) timer = setTimeout(advance, delay);
+}
+
+function advance() {
+  timer = undefined;
+  const start = performance.now();
+  // Yield during reduced-motion layout so visibility changes and newer graphs can interrupt it.
+  do {
+    simulation.tick();
+    const alpha = simulation.alpha();
+    const done =
+      alpha <= simulation.alphaMin() ||
+      (alpha < 0.02 && particles.every((p) => Math.abs(p.vx ?? 0) + Math.abs(p.vy ?? 0) < 0.05));
+    if (done || phase !== "warmup" || (!reduced && alpha < 0.25)) {
+      if (phase === "warmup") {
+        for (let i = 1; i < particles.length; i++) {
+          particles[i].fx = null;
+          particles[i].fy = null;
+        }
+      }
+      phase = done ? "idle" : "animate";
+      publish(done);
+      schedule(Math.max(0, 16 - (performance.now() - start)));
+      return;
+    }
+  } while (performance.now() - start < 16);
+  schedule();
+}
 
 self.onmessage = ({ data }: MessageEvent<LayoutInput>) => {
+  if (data.type === "visibility") {
+    hidden = data.hidden;
+    if (hidden) cancelTick();
+    else schedule();
+    return;
+  }
   if (data.type === "drag") {
     const node = particles[data.index];
     if (!node) return;
     node.fx = data.point?.x ?? (data.index === 0 ? node.x : null);
     node.fy = data.point?.y ?? (data.index === 0 ? node.y : null);
     if (data.point) Object.assign(node, data.point);
-    if (reduced) {
-      publish(true);
+    if (reduced || particles.length === 1) {
+      if (data.point && phase === "idle" && !hidden) publish(true);
       return;
     }
-    simulation.alpha(Math.max(simulation.alpha(), 0.12)).restart();
+    simulation.alpha(Math.max(simulation.alpha(), 0.12));
+    if (phase === "idle") phase = "animate";
+    schedule();
     return;
   }
-  simulation.stop().force("links", null);
-  const old = new Map(particles.map((n) => [n.id, n]));
+  cancelTick();
+  simulation.force("links", null);
+  const old = new Map<string, Particle>();
+  for (const particle of particles) old.set(particle.id, particle);
   const anchor = old.get(data.ids[data.anchor]) ?? { x: 0, y: 0 };
   reduced = data.reduced;
   let added = 0;
@@ -52,9 +100,12 @@ self.onmessage = ({ data }: MessageEvent<LayoutInput>) => {
     const radius = 54 * Math.sqrt(++added + 1);
     return { id, x: anchor.x + radius * Math.cos(angle), y: anchor.y + radius * Math.sin(angle) };
   });
-  const pairs = new Map<string, { source: number; target: number }>();
+  // Larger layouts need more cooling steps to separate dense clusters.
+  const steps = particles.length <= 100 ? 48 : particles.length <= 500 ? 54 : 72;
+  simulation.alphaDecay(1 - Math.pow(simulation.alphaMin(), 1 / steps));
+  const pairs = new Map<number, { source: number; target: number }>();
   for (const [a, b] of data.edges)
-    pairs.set(Math.min(a, b) + ":" + Math.max(a, b), { source: a, target: b });
+    pairs.set(Math.min(a, b) * particles.length + Math.max(a, b), { source: a, target: b });
   simulation
     .nodes(particles)
     .force(
@@ -71,11 +122,7 @@ self.onmessage = ({ data }: MessageEvent<LayoutInput>) => {
     .force("x", forceX(0).strength(0.024))
     .force("y", forceY(0).strength(0.024))
     .alpha(1);
-  simulation.tick(reduced ? 105 : 18);
-  for (const p of particles.slice(1)) {
-    p.fx = null;
-    p.fy = null;
-  }
-  publish(reduced);
-  if (!reduced) simulation.alpha(0.16).restart();
+  phase = "warmup";
+  if (particles.length <= 1) simulation.alpha(0);
+  schedule();
 };

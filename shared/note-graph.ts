@@ -1,5 +1,5 @@
-export const GRAPH_NODE_LIMIT = 500;
-export const GRAPH_EDGE_LIMIT = 2000;
+export const GRAPH_NODE_LIMIT = 1000;
+export const GRAPH_EDGE_LIMIT = 4000;
 
 export type GraphNode = { id: string; title: string; notebookName: string };
 export type GraphEdge = { source: string; target: string; count: number };

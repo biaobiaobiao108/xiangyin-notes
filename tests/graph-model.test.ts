@@ -34,18 +34,18 @@ test("incremental expansion merges UUIDs, updates weights and preserves directed
 });
 
 test("dense expansions cap nodes and edges without dangling endpoints or isolated branches", () => {
-  const root = page(0, 1, 399);
+  const root = page(0, 1, 899);
   for (let a = 1; a <= 4; a++)
-    for (let b = 5; b <= 399; b++)
+    for (let b = 5; b <= 899; b++)
       root.edges.push({ source: String(a), target: String(b), count: 1 });
-  const result = mergeGraph(mergeGraph(null, root), page(1, 400, 100));
+  const result = mergeGraph(mergeGraph(null, root), page(1, 900, 100));
   expect(result.nodesFull).toBe(true);
-  expect(result.nodes).toHaveLength(500);
-  expect(result.edges).toHaveLength(2000);
+  expect(result.nodes).toHaveLength(1000);
+  expect(result.edges).toHaveLength(4000);
   const ids = new Set(result.nodes.map((n) => n.id));
   expect(new Set(result.edges.flatMap((e) => [e.source, e.target]))).toEqual(ids);
-  const overflow = mergeGraph(result, page(3, 500, 100));
-  expect(overflow.nodes).toHaveLength(500);
+  const overflow = mergeGraph(result, page(3, 1000, 100));
+  expect(overflow.nodes).toHaveLength(1000);
   expect(overflow.edges.every((e) => ids.has(e.source) && ids.has(e.target))).toBe(true);
 });
 
@@ -95,29 +95,29 @@ test("every occurrence has a separate point even when the source already links t
 test("a mention-only graph stays connected and respects the node limit", () => {
   const root = mergeGraph(null, page(0, 1, 0));
   const graph = mergeMentions(root, "0", {
-    unlinkedMentions: Array.from({ length: 501 }, (_, i) => mention("1", i * 3)),
+    unlinkedMentions: Array.from({ length: 1001 }, (_, i) => mention("1", i * 3)),
   });
-  expect(graph.nodes).toHaveLength(500);
-  expect(graph.edges).toHaveLength(499);
+  expect(graph.nodes).toHaveLength(1000);
+  expect(graph.edges).toHaveLength(999);
   expect(graph.nodesFull).toBe(true);
 });
 
 test("edge truncation still admits both neighbors and mentions with connecting edges", () => {
-  const dense = page(0, 1, 50);
+  const dense = page(0, 1, 70);
   dense.truncated = true;
-  for (let i = 1; i <= 50; i++)
-    for (let j = 1; j <= 50; j++)
+  for (let i = 1; i <= 70; i++)
+    for (let j = 1; j <= 70; j++)
       if (i !== j) dense.edges.push({ source: String(i), target: String(j), count: 1 });
   const full = mergeGraph(null, dense);
   expect(full.edgesTruncated).toBe(true);
   expect(full.nodesFull).toBe(false);
-  const expanded = mergeGraph(full, page(0, 51, 1));
+  const expanded = mergeGraph(full, page(0, 71, 1));
   const result = mergeMentions(expanded, "0", {
-    unlinkedMentions: [mention("52", 0)],
+    unlinkedMentions: [mention("72", 0)],
     nextCursor: "more",
   });
-  expect(result.nodes).toHaveLength(53);
-  expect(result.edges).toHaveLength(2000);
+  expect(result.nodes).toHaveLength(73);
+  expect(result.edges).toHaveLength(4000);
   expect(result.mentions.get("0")).toBe("more");
-  expect(new Set(result.edges.flatMap((e) => [e.source, e.target])).size).toBe(53);
+  expect(new Set(result.edges.flatMap((e) => [e.source, e.target])).size).toBe(73);
 });

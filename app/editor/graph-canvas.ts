@@ -37,6 +37,8 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
     frame = 0,
     busy = false,
     timer = 0;
+  let lastGraph: GraphData | null = null;
+  let geometryDirty = true;
   let coords: Float32Array = new Float32Array(0);
   let noteIds: string[] = [],
     mentions: boolean[] = [];
@@ -69,8 +71,18 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
     };
   }
   function repaint() {
-    if (!frame) frame = requestAnimationFrame(draw);
+    if (!document.hidden && !frame) frame = requestAnimationFrame(draw);
   }
+  function visibilityChanged() {
+    if (document.hidden) {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      flushDrag();
+    } else repaint();
+    send({ type: "visibility", hidden: document.hidden });
+  }
+  document.addEventListener("visibilitychange", visibilityChanged, { signal });
+  if (document.hidden) visibilityChanged();
   function theme() {
     colors = palette();
     measured.clear();
@@ -90,6 +102,7 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
     if (canvas.width !== pixelsX) canvas.width = pixelsX;
     if (canvas.height !== pixelsY) canvas.height = pixelsY;
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    geometryDirty = true;
     if (frame) cancelAnimationFrame(frame);
     draw();
   }
@@ -166,18 +179,22 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
   function draw() {
     flushDrag();
     frame = 0;
-    if (!width || !height || !ids.length || coords.length !== ids.length * 2) return;
+    if (document.hidden || !width || !height || !ids.length || coords.length !== ids.length * 2)
+      return;
     ctx.clearRect(0, 0, width + 1, height + 1);
-    let boundX = 1,
-      boundY = 1;
-    for (let i = 0; i < coords.length; i += 2) {
-      boundX = Math.max(boundX, Math.abs(coords[i] - coords[0]));
-      boundY = Math.max(boundY, Math.abs(coords[i + 1] - coords[1]));
+    if (geometryDirty) {
+      let boundX = 1,
+        boundY = 1;
+      for (let i = 0; i < coords.length; i += 2) {
+        boundX = Math.max(boundX, Math.abs(coords[i] - coords[0]));
+        boundY = Math.max(boundY, Math.abs(coords[i + 1] - coords[1]));
+      }
+      fitScale = Math.max(
+        0.02,
+        Math.min(1.25, (width - 112) / (2 * boundX), (height - 144) / (2 * boundY)),
+      );
+      geometryDirty = false;
     }
-    fitScale = Math.max(
-      0.02,
-      Math.min(1.25, (width - 112) / (2 * boundX), (height - 144) / (2 * boundY)),
-    );
     if (transition) {
       const { start, duration, fromScale, fromPan, toScale, toPan } = transition;
       const t = reduced.matches ? 1 : Math.min(1, (performance.now() - start) / duration);
@@ -199,7 +216,9 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
     for (let i = 0; i < ids.length; i++) {
       const x = width / 2 + pan.x + coords[2 * i] * scale,
         y = height / 2 + pan.y + coords[2 * i + 1] * scale;
-      screen[i] = { x, y };
+      const point = (screen[i] ??= { x, y });
+      point.x = x;
+      point.y = y;
       if (x < -12 || x > width + 12 || y < -12 || y > height + 12) continue;
       const key = cell(x, y);
       const bucket = grid.get(key);
@@ -293,18 +312,22 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.lineJoin = "round";
-    const priority = new Set([focus, 0, selected, ...order]);
+    const priority = new Set([focus, 0, selected]);
     const labelStart = occupied.length;
     let remaining = Math.max(
       5,
       Math.ceil(((width * height) / 13000) * Math.min(2, scale) * (busy ? 0.4 : 1)),
     );
     for (const i of priority) {
-      if (i < 0) continue;
-      const important = i === 0 || i === focus || i === selected;
-      if (!important && (!related(i) || remaining <= 0)) continue;
+      if (i >= 0) drawLabel(i, true);
+    }
+    for (const i of order) {
+      if (remaining <= 0) break;
+      if (!priority.has(i) && related(i)) drawLabel(i, false);
+    }
+    function drawLabel(i: number, important: boolean) {
       const p = screen[i];
-      if (p.x < 0 || p.x > width || p.y < 0 || p.y > height) continue;
+      if (p.x < 0 || p.x > width || p.y < 0 || p.y > height) return;
       const text = labels[i];
       ctx.font = (important ? "600 14px " : "500 12px ") + colors.font;
       const key = String(important) + text;
@@ -326,7 +349,7 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
               Math.abs(candidate - b.y) < 9 + b.h,
           ),
       );
-      if (y === undefined) continue;
+      if (y === undefined) return;
       occupied.push({ x, y, w, h: 10 });
       ctx.strokeStyle = colors.paper;
       ctx.lineWidth = 5;
@@ -339,6 +362,7 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
   worker.onmessage = ({ data }: MessageEvent<LayoutFrame>) => {
     if (data.positions.length !== ids.length * 2) return;
     coords = data.positions;
+    geometryDirty = true;
     repaint();
   };
   worker.onerror = actions.error;
@@ -350,7 +374,8 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
     lastTap = null;
     hover = -1;
     grid.clear();
-    ids = graph.nodes.map((n) => n.id);
+    const previous = lastGraph;
+    lastGraph = graph;
     noteIds = graph.nodes.map(sourceId);
     mentions = graph.nodes.map((n) => !!n.mention);
     labels = graph.nodes.map((n) => {
@@ -358,6 +383,21 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
       const title = chars.length > 16 ? chars.slice(0, 15).join("") + "…" : chars.join("");
       return n.mention ? title + " · " + n.mention.ordinal : title;
     });
+    // Pagination and title updates can leave the physical graph unchanged.
+    if (
+      previous &&
+      graph.nodes.length === ids.length &&
+      graph.nodes.every((node, i) => node.id === ids[i]) &&
+      graph.edges.length === previous.edges.length &&
+      graph.edges.every(
+        (edge, i) =>
+          edge.source === previous.edges[i].source && edge.target === previous.edges[i].target,
+      )
+    ) {
+      repaint();
+      return;
+    }
+    ids = graph.nodes.map((n) => n.id);
     const indices = new Map(ids.map((id, i) => [id, i]));
     neighbors = ids.map(() => new Set<number>());
     edges = [];
@@ -468,6 +508,7 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
           y: (p.y - height / 2 - pan.y) / scale,
         };
         pendingDrag = point;
+        geometryDirty = true;
         coords[drag * 2] = point.x;
         coords[drag * 2 + 1] = point.y;
       }
@@ -478,6 +519,7 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
   canvas.addEventListener(
     "pointerleave",
     () => {
+      if (hover < 0) return;
       hover = -1;
       repaint();
     },

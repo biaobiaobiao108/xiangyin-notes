@@ -152,7 +152,7 @@ try {
     await memory("graph closed");
     assert.equal(page.workers().length, 0);
     assert.ok(workerUrl);
-    for (const size of [100, 500, 2000]) {
+    for (const size of [100, 500, 1000, 2000]) {
       const elapsed = await page.evaluate(
         async ({ workerUrl, size }) => {
           const worker = new Worker(workerUrl, { type: "module" });

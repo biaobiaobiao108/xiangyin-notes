@@ -542,6 +542,11 @@ test("graph isolates other users, including explicit expansion IDs", async () =>
   expect((await request("/api/notes/" + foreign + "/graph")).response.status).toBe(404);
   expect((await request(path + "?offset=-1")).response.status).toBe(400);
   expect((await request(path, "POST", { visible: ["bad"] })).response.status).toBe(400);
+  const visible = Array.from({ length: 1000 }, () => crypto.randomUUID());
+  expect((await request(path, "POST", { visible })).response.status).toBe(200);
+  expect((await request(path, "POST", { visible: [...visible, root.id] })).response.status).toBe(
+    400,
+  );
 });
 
 test("graph paginates by distinct neighbors and connects new nodes to previously visible ones", async () => {
