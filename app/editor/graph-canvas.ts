@@ -1,3 +1,6 @@
+import { parseCssTime } from "../animation";
+import { GraphFade } from "./graph-fade";
+import { labelX, placeGraphLabels } from "./graph-labels";
 import {
   sourceId,
   type GraphData,
@@ -34,9 +37,12 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
     autoFit = true;
   let selected = -1,
     hover = -1,
-    frame = 0,
-    busy = false,
-    timer = 0;
+    frame = 0;
+  const emphasis = new GraphFade();
+  const titles = new GraphFade();
+  let placement = new Set<number>();
+  let labelsDirty = true;
+  let lastFocus = -1;
   let lastGraph: GraphData | null = null;
   let geometryDirty = true;
   let coords: Float32Array = new Float32Array(0);
@@ -68,6 +74,7 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
       accent: style.borderBottomColor,
       paper: style.backgroundColor,
       font: style.fontFamily,
+      duration: parseCssTime(style.getPropertyValue("--motion-fast"), 160),
     };
   }
   function repaint() {
@@ -86,6 +93,7 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
   function theme() {
     colors = palette();
     measured.clear();
+    labelsDirty = true;
     repaint();
   }
   scheme.addEventListener("change", theme, { signal });
@@ -102,7 +110,7 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
     if (canvas.width !== pixelsX) canvas.width = pixelsX;
     if (canvas.height !== pixelsY) canvas.height = pixelsY;
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-    geometryDirty = true;
+    geometryDirty = labelsDirty = true;
     if (frame) cancelAnimationFrame(frame);
     draw();
   }
@@ -119,7 +127,8 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
   } | null = null;
   resize();
   function moveView(toScale: number, toPan: Point) {
-    const duration = Number.parseFloat(getComputedStyle(canvas).getPropertyValue("--motion-fast"));
+    const { duration } = colors;
+    labelsDirty = true;
     if (reduced.matches || !(duration > 0)) {
       transition = null;
       scale = toScale;
@@ -158,15 +167,7 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
       y: to.y - height / 2 - ((from.y - height / 2 - pan.y) * next) / scale,
     };
     scale = next;
-    moving();
-  }
-  function moving() {
-    busy = true;
-    window.clearTimeout(timer);
-    timer = window.setTimeout(() => {
-      busy = false;
-      repaint();
-    }, 130);
+    labelsDirty = true;
     repaint();
   }
   const radius = (i: number) =>
@@ -196,6 +197,7 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
       geometryDirty = false;
     }
     if (transition) {
+      labelsDirty = true;
       const { start, duration, fromScale, fromPan, toScale, toPan } = transition;
       const t = reduced.matches ? 1 : Math.min(1, (performance.now() - start) / duration);
       const remaining = (1 - t) ** 3;
@@ -226,23 +228,43 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
       else grid.set(key, [i]);
     }
     const focus = hover >= 0 ? hover : selected;
-    const related = (i: number) =>
-      focus < 0 || i === focus || neighbors[focus].has(i) || noteIds[focus] === noteIds[i];
-    for (const active of [false, true]) {
-      if (active && focus < 0) continue;
+    const now = performance.now();
+    const duration = reduced.matches ? 0 : colors.duration;
+    if (lastFocus !== focus) {
+      lastFocus = focus;
+      emphasis.set(new Set(focus < 0 ? [] : [focus]), now);
+    }
+    if (emphasis.advance(now, duration)) repaint();
+    const weights = emphasis.weights;
+    let strength = 0;
+    for (const weight of weights.values()) strength += weight;
+    const dim = (i: number) => {
+      let amount = 0;
+      for (const [index, weight] of weights) {
+        if (index !== i && !neighbors[index]?.has(i) && noteIds[index] !== noteIds[i])
+          amount += weight;
+      }
+      return amount;
+    };
+    // Draw the muted network once, then blend only the incident links over it.
+    drawLinks(-1, 1);
+    for (const [index, weight] of weights) drawLinks(index, weight);
+    function drawLinks(index: number, weight: number) {
+      const active = index >= 0;
       ctx.strokeStyle = active ? colors.accent : colors.muted;
       const density = edges.length + dashed.length > 300 ? 0.6 : 1;
       const arrows = new Path2D();
       for (const group of [edges, dashed]) {
         if (!group.length) continue;
         const mention = group === dashed;
-        ctx.globalAlpha = active ? 0.92 : focus >= 0 ? 0.11 : density * (mention ? 0.72 : 0.42);
+        const normal = density * (mention ? 0.72 : 0.42);
+        ctx.globalAlpha = active ? 0.92 * weight : normal + (0.14 - normal) * strength;
         // 大量加粗的虚线曲线会拖慢画布缩放，提及用颜色和箭头突出方向。
         ctx.lineWidth = active && !mention ? 1.6 : 1;
         ctx.setLineDash(mention ? [5, 4] : []);
         ctx.beginPath();
         for (const [a, b] of group) {
-          if ((a === focus || b === focus) !== active) continue;
+          if (active && a !== index && b !== index) continue;
           const p = screen[a],
             q = screen[b];
           if (
@@ -279,15 +301,13 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
       ctx.setLineDash([]);
       if (active) ctx.stroke(arrows);
     }
-    const occupied: { x: number; y: number; w: number; h: number }[] = [
-      { x: width / 2, y: height - 38, w: 96, h: 26 },
-    ];
     for (const list of grid.values())
       for (const i of list) {
         const { x, y } = screen[i],
           r = radius(i);
-        ctx.globalAlpha = related(i) ? 1 : 0.25;
-        ctx.fillStyle = !i || focus === i || selected === i ? colors.accent : colors.ink;
+        const highlight = weights.get(i) ?? 0;
+        ctx.globalAlpha = 1 - 0.62 * dim(i);
+        ctx.fillStyle = !i ? colors.accent : colors.ink;
         ctx.strokeStyle = colors.paper;
         ctx.lineWidth = 2;
         ctx.beginPath();
@@ -299,68 +319,111 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
         }
         ctx.fill();
         ctx.stroke();
-        if (i === selected || i === hover || !i) {
+        if (highlight && i) {
+          ctx.globalAlpha = highlight;
+          if (mentions[i]) {
+            ctx.strokeStyle = colors.accent;
+            ctx.stroke();
+          } else {
+            ctx.fillStyle = colors.accent;
+            ctx.fill();
+          }
+        }
+        const ring =
+          i === 0 ? 1 - 0.62 * dim(i) : i === selected && hover >= 0 ? strength : highlight;
+        if (ring > 0) {
+          ctx.globalAlpha = ring;
           ctx.beginPath();
           ctx.arc(x, y, r + 4, 0, Math.PI * 2);
           ctx.strokeStyle = colors.accent;
-          ctx.lineWidth = i === selected ? 2 : 1;
+          ctx.lineWidth = i === selected ? 1 + ring : 1;
           ctx.stroke();
         }
-        occupied.push({ x, y, w: r + 2, h: r + 2 });
       }
     ctx.globalAlpha = 1;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.lineJoin = "round";
-    const priority = new Set([focus, 0, selected]);
-    const labelStart = occupied.length;
-    let remaining = Math.max(
-      5,
-      Math.ceil(((width * height) / 13000) * Math.min(2, scale) * (busy ? 0.4 : 1)),
-    );
-    for (const i of priority) {
-      if (i >= 0) drawLabel(i, true);
+    function font(i: number) {
+      return (i === 0 ? "600 14px " : "500 12px ") + colors.font;
     }
-    for (const i of order) {
-      if (remaining <= 0) break;
-      if (!priority.has(i) && related(i)) drawLabel(i, false);
-    }
-    function drawLabel(i: number, important: boolean) {
-      const p = screen[i];
-      if (p.x < 0 || p.x > width || p.y < 0 || p.y > height) return;
-      const text = labels[i];
-      ctx.font = (important ? "600 14px " : "500 12px ") + colors.font;
-      const key = String(important) + text;
+    function halfWidth(i: number) {
+      const key = (i === 0 ? "root:" : "node:") + labels[i];
       let w = measured.get(key);
       if (w === undefined) {
-        w = ctx.measureText(text).width / 2 + 4;
+        ctx.font = font(i);
+        w = ctx.measureText(labels[i]).width / 2 + 4;
         measured.set(key, w);
       }
-      const x = Math.max(w, Math.min(width - w, p.x));
-      const offset = radius(i) + 15;
-      const y = [p.y + offset, p.y - offset].find(
-        (candidate) =>
-          candidate >= 12 &&
-          candidate <= height - 12 &&
-          !occupied.some(
-            (b, k) =>
-              (!important || k === 0 || k >= labelStart) &&
-              Math.abs(x - b.x) < w + b.w &&
-              Math.abs(candidate - b.y) < 9 + b.h,
-          ),
+      return w;
+    }
+    // Keep sides and membership fixed while the worker settles. Hover never runs label layout.
+    if (labelsDirty) {
+      placement = placeGraphLabels({
+        width,
+        height,
+        scale,
+        screen,
+        order,
+        radius,
+        halfWidth,
+        previous: placement,
+      });
+      titles.set(placement, now);
+      labelsDirty = false;
+    }
+    if (titles.advance(now, duration)) repaint();
+    for (const [key, opacity] of titles.weights) {
+      const i = Math.abs(key) - 1;
+      if (!screen[i]) continue;
+      const hoverWeight = weights.get(i) ?? 0;
+      drawLabel(
+        i,
+        Math.sign(key),
+        Math.max(opacity, hoverWeight) * (1 - 0.55 * dim(i)),
+        hoverWeight,
       );
-      if (y === undefined) return;
-      occupied.push({ x, y, w, h: 10 });
+    }
+    // Reveal a suppressed title on top without displacing neighboring labels.
+    for (const [i, weight] of weights) {
+      if (!screen[i] || titles.weights.has(i + 1) || titles.weights.has(-i - 1)) continue;
+      const p = screen[i];
+      if (p.x < 0 || p.x > width || p.y < 0 || p.y > height) continue;
+      const side =
+        p.y + radius(i) + 27 > height ||
+        (p.y > height - 108 && Math.abs(p.x - width / 2) < 96 + halfWidth(i))
+          ? -1
+          : 1;
+      drawLabel(i, side, weight, 1);
+    }
+    ctx.globalAlpha = 1;
+    function drawLabel(i: number, side: number, opacity: number, highlight: number) {
+      const p = screen[i];
+      const text = labels[i];
+      const x = Math.round(labelX(p.x, halfWidth(i), width));
+      const y = Math.round(p.y + side * (radius(i) + 15));
+      ctx.font = font(i);
+      ctx.globalAlpha = opacity;
       ctx.strokeStyle = colors.paper;
       ctx.lineWidth = 5;
       ctx.strokeText(text, x, y);
-      ctx.fillStyle = important ? colors.accent : colors.ink;
+      ctx.fillStyle = i === 0 || highlight === 1 ? colors.accent : colors.ink;
       ctx.fillText(text, x, y);
-      remaining--;
+      if (i && highlight > 0 && highlight < 1) {
+        ctx.globalAlpha = opacity * highlight;
+        ctx.fillStyle = colors.accent;
+        ctx.fillText(text, x, y);
+      }
     }
   }
   worker.onmessage = ({ data }: MessageEvent<LayoutFrame>) => {
     if (data.positions.length !== ids.length * 2) return;
+    if (!coords.length || (data.done && !(drag >= 0 && moved))) labelsDirty = true;
+    // A worker reply may still contain the previous pointer position.
+    if (drag >= 0 && moved && coords.length === data.positions.length) {
+      data.positions[drag * 2] = coords[drag * 2];
+      data.positions[drag * 2 + 1] = coords[drag * 2 + 1];
+    }
     coords = data.positions;
     geometryDirty = true;
     repaint();
@@ -374,6 +437,7 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
     lastTap = null;
     hover = -1;
     grid.clear();
+    labelsDirty = true;
     const previous = lastGraph;
     lastGraph = graph;
     noteIds = graph.nodes.map(sourceId);
@@ -398,6 +462,7 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
       return;
     }
     ids = graph.nodes.map((n) => n.id);
+    screen.length = ids.length;
     const indices = new Map(ids.map((id, i) => [id, i]));
     neighbors = ids.map(() => new Set<number>());
     edges = [];
@@ -452,7 +517,13 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
   );
   function release() {
     flushDrag();
-    if (drag >= 0 && moved) send({ type: "drag", index: drag, point: null });
+    if (drag >= 0 && moved) {
+      send({ type: "drag", index: drag, point: null });
+      if (reduced.matches) {
+        labelsDirty = true;
+        repaint();
+      }
+    }
     drag = -1;
   }
   canvas.addEventListener(
@@ -479,7 +550,9 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
       const p = local(e),
         prev = pointers.get(e.pointerId);
       if (!prev) {
-        const next = hit(p);
+        if (pointers.size || e.pointerType === "touch") return;
+        const next =
+          hover >= 0 && screen[hover] && distance(p, screen[hover]) < 17 ? hover : hit(p);
         if (next !== hover) {
           hover = next;
           canvas.style.cursor = hover < 0 ? "grab" : "pointer";
@@ -488,6 +561,7 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
         return;
       }
       if (!moved && distance(p, origin) < 4) return;
+      if (!moved) hover = drag;
       moved = true;
       transition = null;
       autoFit = false;
@@ -512,14 +586,15 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
         coords[drag * 2] = point.x;
         coords[drag * 2 + 1] = point.y;
       }
-      moving();
+      if (drag < 0) labelsDirty = true;
+      repaint();
     },
     { signal },
   );
   canvas.addEventListener(
     "pointerleave",
     () => {
-      if (hover < 0) return;
+      if (hover < 0 || pointers.size) return;
       hover = -1;
       repaint();
     },
@@ -538,6 +613,14 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
         actions.select(id);
         lastTap = id ? { id: noteIds[drag], time, point: origin } : null;
       }
+    }
+    if (
+      moved &&
+      drag >= 0 &&
+      (e.pointerType === "touch" || e.type !== "pointerup" || !canvas.matches(":hover"))
+    ) {
+      hover = -1;
+      repaint();
     }
     release();
   }
@@ -560,6 +643,7 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
         const p = screen[next];
         if (p && (p.x < 24 || p.x > width - 24 || p.y < 24 || p.y > height - 48)) {
           transition = null;
+          labelsDirty = true;
           pan.x += width / 2 - p.x;
           pan.y += height / 2 - p.y;
           autoFit = false;
@@ -589,7 +673,7 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
       sizeObserver.disconnect();
       observer.disconnect();
       cancelAnimationFrame(frame);
-      clearTimeout(timer);
+
       canvas.width = canvas.height = 0;
     },
   };

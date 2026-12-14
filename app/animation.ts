@@ -11,7 +11,7 @@ const entranceKeyframes: Record<EntranceAnimationName, Keyframe[]> = {
   ],
 };
 
-function parseCssTime(value: string, fallback: number) {
+export function parseCssTime(value: string, fallback: number) {
   const time = Number.parseFloat(value);
   if (!Number.isFinite(time)) return fallback;
   return value.trim().endsWith("s") && !value.trim().endsWith("ms") ? time * 1000 : time;
