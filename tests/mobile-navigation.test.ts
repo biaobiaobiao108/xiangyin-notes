@@ -4,6 +4,7 @@ import {
   shouldShowTasksPanel,
   shouldShowKanbanPanel,
   shouldShowMemoPage,
+  shouldShowMobileHome,
   type MobileListContext,
 } from "../app/workspace/use-mobile-navigation";
 
@@ -110,6 +111,12 @@ describe("mobile page navigation", () => {
     expect(shouldShowMemoPage(true, true, "memos")).toBe(true);
     expect(shouldShowMemoPage(true, true, "home")).toBe(false);
     expect(shouldShowMemoPage(false, true, "memos")).toBe(false);
+  });
+  test("mobile home stays behind the workbench without remaining active", () => {
+    expect(shouldShowMobileHome("home", false, false, false, false)).toBe(true);
+    expect(shouldShowMobileHome("home", true, false, false, false)).toBe(false);
+    expect(shouldShowMobileHome("home", false, true, false, false)).toBe(false);
+    expect(shouldShowMobileHome("list", false, false, false, false)).toBe(false);
   });
   test("tasks are a history destination so system back returns to home", () => {
     const history = new TestHistory();

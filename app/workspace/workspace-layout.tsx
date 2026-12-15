@@ -372,7 +372,7 @@ export function WorkspaceLayout({
             onOpenKanban={navigation.openKanban}
           />
         )}
-        {home ? (
+        {home && (
           <Workbench
             recent={recent}
             setRecent={setRecent}
@@ -398,11 +398,13 @@ export function WorkspaceLayout({
             }}
             toggle={taskActions.handleToggleTask}
           />
-        ) : (
+        )}
+        {(!home || isMobileViewport) && (
           <WorkspaceCollections
             onWorkbench={navigation.openWorkbench}
             isMobileViewport={isMobileViewport}
             mobilePage={mobilePage}
+            workbenchOpen={home}
             memosOpen={memosOpen}
             quickMemoOpen={quickMemo !== null}
             tasksOpen={tasksOpen}

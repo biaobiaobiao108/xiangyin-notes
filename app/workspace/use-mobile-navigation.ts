@@ -38,6 +38,16 @@ export function shouldShowMemoPage(
   return memosOpen && (!isMobileViewport || page === "memos");
 }
 
+export function shouldShowMobileHome(
+  page: MobilePage,
+  workbenchOpen: boolean,
+  tasksOpen: boolean,
+  kanbanOpen: boolean,
+  memosOpen: boolean,
+) {
+  return page === "home" && !workbenchOpen && !tasksOpen && !kanbanOpen && !memosOpen;
+}
+
 export function useMobileNavigation(
   context: MobileListContext,
   onRestore: (context: MobileListContext, page: MobilePage) => void,

@@ -14,6 +14,7 @@ import { NoteLoadingState } from "../note-empty-states";
 import {
   shouldShowKanbanPanel,
   shouldShowMemoPage,
+  shouldShowMobileHome,
   shouldShowTasksPanel,
   type MobilePage,
 } from "../use-mobile-navigation";
@@ -33,6 +34,7 @@ const LazyKanbanPanel = lazy(() =>
 export type WorkspaceCollectionsProps = {
   isMobileViewport: boolean;
   mobilePage: MobilePage;
+  workbenchOpen: boolean;
   memosOpen: boolean;
   quickMemoOpen: boolean;
   tasksOpen: boolean;
@@ -89,6 +91,7 @@ export type WorkspaceCollectionsProps = {
 export const WorkspaceCollections = memo(function WorkspaceCollections({
   isMobileViewport,
   mobilePage,
+  workbenchOpen,
   memosOpen,
   quickMemoOpen,
   tasksOpen,
@@ -137,14 +140,17 @@ export const WorkspaceCollections = memo(function WorkspaceCollections({
   onLoadMoreKanbanColumn,
   onToggleFavoriteKanbanCard,
 }: WorkspaceCollectionsProps) {
+  const mobileHomeVisible = shouldShowMobileHome(
+    mobilePage,
+    workbenchOpen,
+    tasksOpen,
+    kanbanOpen,
+    memosOpen,
+  );
   return (
     <>
       {isMobileViewport && (
-        <div
-          className="mobile-home-region"
-          hidden={mobilePage !== "home" || tasksOpen || kanbanOpen || memosOpen}
-          inert={mobilePage !== "home" || tasksOpen || kanbanOpen || memosOpen}
-        >
+        <div className="mobile-home-region" hidden={!mobileHomeVisible} inert={!mobileHomeVisible}>
           <MobileNotebookHome
             onReorderNotebooks={onReorderNotebooks}
             reorderingNotebooks={reorderingNotebooks}
@@ -161,7 +167,7 @@ export const WorkspaceCollections = memo(function WorkspaceCollections({
             onOpenTasks={onOpenTasks}
             onOpenMemo={onOpenMemos}
             onOpenKanban={onOpenKanban}
-            active={mobilePage === "home"}
+            active={mobileHomeVisible}
           />
         </div>
       )}
