@@ -1207,7 +1207,10 @@ describe("Bun Server API", () => {
   });
 
   test("validates imported Markdown request bodies", async () => {
-    const apiEnvironment = { ...environment, XIANGYING_API_TOKEN: "shortcut-api-token-1234567890abc" };
+    const apiEnvironment = {
+      ...environment,
+      XIANGYING_API_TOKEN: "shortcut-api-token-1234567890abc",
+    };
     const headers = { Authorization: `Bearer ${apiEnvironment.XIANGYING_API_TOKEN}` };
 
     const invalidJson = await request(

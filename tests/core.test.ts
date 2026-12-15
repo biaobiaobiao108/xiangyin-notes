@@ -9,7 +9,6 @@ import {
   noteAssetIds,
   noteImageSources,
   PASSWORD_ITERATIONS,
-  PASSWORD_MIN_LENGTH,
   rateLimitClientAddress,
   readBodyBytes,
   readJson,
@@ -26,21 +25,25 @@ import {
 } from "../server/search-text";
 
 describe("security helpers", () => {
-  test("rejects passwords and tokens below the minimum length", () => {
-    expect(PASSWORD_MIN_LENGTH).toBe(12);
+  test("rejects tokens below the minimum length but accepts any non-empty password", () => {
     expect(TOKEN_MIN_LENGTH).toBe(32);
     expect(
       getAuthCredentials({
         XIANGYING_USERNAME: "owner",
-        XIANGYING_PASSWORD: "x".repeat(PASSWORD_MIN_LENGTH - 1),
+        XIANGYING_PASSWORD: "",
       }),
     ).toBeNull();
     expect(
       getAuthCredentials({
         XIANGYING_USERNAME: "owner",
-        XIANGYING_PASSWORD: "x".repeat(PASSWORD_MIN_LENGTH),
       }),
-    ).toEqual({ username: "owner", password: "x".repeat(PASSWORD_MIN_LENGTH) });
+    ).toBeNull();
+    expect(
+      getAuthCredentials({
+        XIANGYING_USERNAME: "owner",
+        XIANGYING_PASSWORD: "x",
+      }),
+    ).toEqual({ username: "owner", password: "x" });
 
     const shortToken = "t".repeat(TOKEN_MIN_LENGTH - 1);
     const shortResult = requireApiToken(

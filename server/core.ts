@@ -115,7 +115,6 @@ export const SESSION_COOKIE_TTL = 60 * 60 * 24 * 400;
 export const SESSION_REFRESH_WINDOW = 60 * 60 * 24 * 7;
 export const PASSWORD_ITERATIONS = 600_000;
 export const LEGACY_PASSWORD_ITERATIONS = 100_000;
-export const PASSWORD_MIN_LENGTH = 12;
 export const TOKEN_MIN_LENGTH = 32;
 export const NOTE_PAGE_SIZE = 100;
 export const BACKLINK_REFERENCE_LIMIT = 100;

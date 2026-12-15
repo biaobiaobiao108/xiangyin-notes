@@ -199,7 +199,7 @@ XIANGYING_PASSWORD=
 # XIANGYING_MCP_TOKEN=
 ```
 
-复制为 `.env` 后，必须先为 `XIANGYING_USERNAME` 和 `XIANGYING_PASSWORD` 填入自己的登录凭据（密码至少 12 字符）。外部 API 与远程 MCP 是可选功能；启用时分别生成独立随机令牌并填写对应变量，令牌至少 32 字符，可用 `openssl rand -hex 32` 生成。`XIANGYING_API_TOKEN` 同时用于快捷指令导入和只读笔记 API。密码或令牌长度不足时，登录与对应接口返回未配置错误，生产模式下服务拒绝启动。
+复制为 `.env` 后，必须先为 `XIANGYING_USERNAME` 和 `XIANGYING_PASSWORD` 填入自己的登录凭据。外部 API 与远程 MCP 是可选功能；启用时分别生成独立随机令牌并填写对应变量，令牌至少 32 字符，可用 `openssl rand -hex 32` 生成，长度不足时对应接口返回未配置错误。`XIANGYING_API_TOKEN` 同时用于快捷指令导入和只读笔记 API。
 
 > [!WARNING]
 > 修改 `XIANGYING_USERNAME` 等同于换一个账号：服务会为新用户名创建账号，原有笔记仍留在数据库中，但不再对当前登录可见，也不会自动迁移。修改 `XIANGYING_PASSWORD` 则只更新密码，并让所有已登录会话失效。确实需要改用户名时，请先备份数据库。

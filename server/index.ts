@@ -3,7 +3,6 @@ import {
   jsonError,
   getPublicOrigin,
   isSecureRequest,
-  PASSWORD_MIN_LENGTH,
   type RouteContext,
   type ServerOptions,
 } from "./core";
@@ -545,9 +544,7 @@ if (import.meta.main) {
   const credentials = getAuthCredentials(Bun.env);
   if (!credentials) {
     if (Bun.env.NODE_ENV === "production")
-      throw new Error(
-        `XIANGYING_USERNAME 和 XIANGYING_PASSWORD 未配置或密码长度不足 ${PASSWORD_MIN_LENGTH} 字符，服务无法启动。`,
-      );
+      throw new Error("XIANGYING_USERNAME 和 XIANGYING_PASSWORD 未配置，服务无法启动。");
     console.warn("[config] 未配置登录凭据；登录页面会提示先设置环境变量。");
   }
   if (
