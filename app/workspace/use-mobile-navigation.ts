@@ -46,6 +46,7 @@ export function useMobileNavigation(
     () => window.matchMedia(MOBILE_VIEWPORT).matches,
   );
   const [mobilePage, setMobilePage] = useState<MobilePage>("home");
+  const [historyRestored, setHistoryRestored] = useState(false);
   const historyRef = useRef<MobileNavigationHistory | null>(null);
   const contextRef = useRef(context);
   const restoreRef = useRef(onRestore);
@@ -67,6 +68,7 @@ export function useMobileNavigation(
     const media = window.matchMedia(MOBILE_VIEWPORT);
     const update = () => {
       setIsMobileViewport(media.matches);
+      if (!media.matches) setHistoryRestored(false);
       if (media.matches && !historyRef.current) {
         const navigation = ensureHistory();
         if (contextRef.current.kanbanOpen) navigation.open("kanban", contextRef.current);
@@ -102,6 +104,7 @@ export function useMobileNavigation(
       const entry = historyRef.current?.restore(event.state);
       if (!entry) return;
       restoreRef.current(entry.context, entry.page);
+      setHistoryRestored(true);
       setMobilePage(entry.page);
     };
     window.addEventListener("popstate", onPopState);
@@ -110,7 +113,8 @@ export function useMobileNavigation(
   const openMobileList = useCallback(
     (next?: Partial<MobileListContext>) => {
       if (!enabledRef.current) return;
-      ensureHistory().open("list", { ...contextRef.current, ...next });
+      const pushed = ensureHistory().open("list", { ...contextRef.current, ...next });
+      if (pushed) setHistoryRestored(false);
       setMobilePage("list");
     },
     [ensureHistory],
@@ -118,7 +122,8 @@ export function useMobileNavigation(
   const openMobileNote = useCallback(
     (next?: Partial<MobileListContext>) => {
       if (!enabledRef.current) return;
-      ensureHistory().open("editor", { ...contextRef.current, ...next });
+      const pushed = ensureHistory().open("editor", { ...contextRef.current, ...next });
+      if (pushed) setHistoryRestored(false);
       setMobilePage("editor");
     },
     [ensureHistory],
@@ -126,32 +131,36 @@ export function useMobileNavigation(
   const openMobileWorkbench = useCallback(
     (next?: Partial<MobileListContext>) => {
       if (!enabledRef.current) return;
-      ensureHistory().open("home", {
+      const pushed = ensureHistory().open("home", {
         ...contextRef.current,
         ...next,
         workbenchOpen: true,
       });
+      if (pushed) setHistoryRestored(false);
       setMobilePage("home");
     },
     [ensureHistory],
   );
   const openMobileTasks = useCallback(
     (next?: Partial<MobileListContext>) => {
-      ensureHistory().open("tasks", { ...contextRef.current, ...next });
+      const pushed = ensureHistory().open("tasks", { ...contextRef.current, ...next });
+      if (pushed) setHistoryRestored(false);
       setMobilePage("tasks");
     },
     [ensureHistory],
   );
   const openMobileKanban = useCallback(
     (next?: Partial<MobileListContext>) => {
-      ensureHistory().open("kanban", { ...contextRef.current, ...next });
+      const pushed = ensureHistory().open("kanban", { ...contextRef.current, ...next });
+      if (pushed) setHistoryRestored(false);
       setMobilePage("kanban");
     },
     [ensureHistory],
   );
   const openMobileMemos = useCallback(
     (next?: Partial<MobileListContext>) => {
-      ensureHistory().open("memos", { ...contextRef.current, ...next });
+      const pushed = ensureHistory().open("memos", { ...contextRef.current, ...next });
+      if (pushed) setHistoryRestored(false);
       setMobilePage("memos");
     },
     [ensureHistory],
@@ -165,6 +174,7 @@ export function useMobileNavigation(
   return {
     isMobileViewport,
     mobilePage,
+    historyRestored,
     openMobileList,
     openMobileNote,
     openMobileWorkbench,

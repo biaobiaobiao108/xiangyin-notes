@@ -331,6 +331,7 @@ export function WorkspaceLayout({
           )
         }
         data-mobile-page={isMobileViewport ? mobilePage : undefined}
+        data-mobile-history-restore={isMobileViewport && mobile.historyRestored ? "" : undefined}
         className={`app-shell ${sidebarCollapsed ? "sidebar-collapsed" : ""} ${focusMode || autoReadingMode ? "is-focus-mode" : ""} ${autoReadingMode ? "is-auto-reading-mode" : ""} ${isCardsLayout ? "layout-cards" : ""} ${tasksOpen ? "is-tasks-open" : ""} ${kanbanOpen ? "is-kanban-open" : ""} ${memosOpen ? "is-memos-open" : ""}`}
       >
         {!isMobileViewport && (

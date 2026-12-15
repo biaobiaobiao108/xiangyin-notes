@@ -86,13 +86,14 @@ export class MobileNavigationHistory {
       Boolean(this.entry.context.workbenchOpen) === Boolean(context.workbenchOpen);
     if (this.entry.page === page && (page !== "home" || sameHomeView)) {
       this.update(context);
-      return;
+      return false;
     }
     // Direct links and home compose still have a real list entry to return to.
     if (page === "editor" && this.entry.page === "home" && !this.entry.context.workbenchOpen)
       this.open("list", context);
     this.entry = { session: this.session, page, depth: this.entry.depth + 1, context };
     this.write(true);
+    return true;
   }
   back() {
     if (this.entry.depth > 0) this.history.go(-1);

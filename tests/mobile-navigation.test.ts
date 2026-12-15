@@ -57,8 +57,8 @@ describe("mobile page navigation", () => {
     const history = new TestHistory();
     const home = { ...context, workbenchOpen: false };
     const navigation = new MobileNavigationHistory(history, home, "session");
-    navigation.open("home", { ...context, workbenchOpen: true });
-    navigation.open("home", { ...context, workbenchOpen: true });
+    expect(navigation.open("home", { ...context, workbenchOpen: true })).toBe(true);
+    expect(navigation.open("home", { ...context, workbenchOpen: true })).toBe(false);
     expect(history.entries).toHaveLength(2);
 
     navigation.back();
@@ -66,6 +66,14 @@ describe("mobile page navigation", () => {
       page: "home",
       context: { workbenchOpen: false },
     });
+  });
+  test("same-page updates do not create a forward navigation", () => {
+    const history = new TestHistory();
+    const navigation = new MobileNavigationHistory(history, context, "session");
+    expect(navigation.open("list", context)).toBe(true);
+    expect(navigation.open("list", { ...context, query: "设计" })).toBe(false);
+    expect(navigation.open("editor", { ...context, noteId: "note" })).toBe(true);
+    expect(history.entries).toHaveLength(3);
   });
   test("workbench notes return directly to the workbench", () => {
     const history = new TestHistory();

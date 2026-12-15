@@ -18,6 +18,19 @@
     ) {
     animation: workspace-page-in var(--motion-layout) var(--motion-page-easing);
   }
+
+  .app-shell[data-mobile-history-restore]
+    > :is(
+      .desk,
+      .mobile-home-region,
+      .note-list-panel,
+      .note-card-grid-panel,
+      .editor-region,
+      .kanban-panel,
+      .memo-page
+    ) {
+    animation: none;
+  }
 }
 
 @keyframes workspace-page-in {

@@ -108,6 +108,10 @@
     animation: page-content-in var(--motion-content) var(--motion-ease-out) both;
   }
 
+  .app-shell[data-mobile-history-restore] .memo-card-swipe {
+    animation: none;
+  }
+
   .memo-card-swipe > .memo-card {
     animation: none;
     transition:
