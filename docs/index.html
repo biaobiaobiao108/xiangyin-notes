@@ -9,7 +9,7 @@
     <meta property="og:type" content="website" />
     <meta property="og:title" content="象映笔记 · 让想法有地方落脚" />
     <meta property="og:description" content="一款由你自己部署、以 Markdown 为基础的个人笔记应用。" />
-    <meta property="og:image" content="assets/screenshots/workspace-light.jpg" />
+    <meta property="og:image" content="assets/screenshots/workspace-light.png" />
     <title>象映笔记 · 让想法有地方落脚</title>
     <style>
       :root {
@@ -350,7 +350,7 @@
 
       .intro-rail__links {
         display: grid;
-        grid-template-columns: repeat(5, minmax(0, 1fr));
+        grid-template-columns: repeat(6, minmax(0, 1fr));
         column-gap: clamp(8px, 1.4vw, 20px);
         row-gap: 4px;
       }
@@ -694,7 +694,7 @@
         }
 
         .intro-rail__links {
-          grid-template-columns: repeat(5, minmax(0, 1fr));
+          grid-template-columns: repeat(6, minmax(0, 1fr));
         }
 
         .hero {
@@ -907,6 +907,7 @@
         </a>
         <nav class="site-nav" aria-label="主导航">
           <a href="#record">写作与记录</a>
+          <a href="#workbench">工作台</a>
           <a href="#organize">整理与搜索</a>
           <a href="#exporting">导出与备份</a>
           <a href="#deploy">部署方式</a>
@@ -932,10 +933,10 @@
           <figure class="product-figure">
             <div class="screenshot-frame">
               <img
-                src="assets/screenshots/workspace-light.jpg"
-                width="1279"
-                height="790"
-                alt="象映笔记浅色模式工作区截图：左侧是收件箱和工作笔记本，中间显示笔记列表，右侧正在编辑项目周报。"
+                src="assets/screenshots/workspace-light.png"
+                width="1440"
+                height="900"
+                alt="象映笔记浅色模式工作区截图：左侧有工作台、收件箱、全部笔记、收藏、随记、任务、看板和回收站入口，中间显示笔记列表，右侧正在编辑项目周报。"
                 fetchpriority="high"
                 decoding="async"
               />
@@ -954,20 +955,24 @@
               <span class="intro-rail__number">01</span>
               <span class="intro-rail__title">随手记录</span>
             </a>
-            <a href="#organize">
+            <a href="#workbench">
               <span class="intro-rail__number">02</span>
+              <span class="intro-rail__title">工作台</span>
+            </a>
+            <a href="#organize">
+              <span class="intro-rail__number">03</span>
               <span class="intro-rail__title">整理与找回</span>
             </a>
             <a href="#devices">
-              <span class="intro-rail__number">03</span>
+              <span class="intro-rail__number">04</span>
               <span class="intro-rail__title">日常使用</span>
             </a>
             <a href="#exporting">
-              <span class="intro-rail__number">04</span>
+              <span class="intro-rail__number">05</span>
               <span class="intro-rail__title">导出与带走</span>
             </a>
             <a href="#deploy">
-              <span class="intro-rail__number">05</span>
+              <span class="intro-rail__number">06</span>
               <span class="intro-rail__title">自己部署</span>
             </a>
           </div>
@@ -999,32 +1004,65 @@
                 <span aria-hidden="true">02</span>
                 <div>
                   <h3>图片可以直接粘贴或拖入</h3>
-                  <p>从剪贴板粘贴图片，或把图片拖进正文；支持 JPEG、PNG、WebP 和 GIF。插入后可以调整显示宽度，导出笔记时附件也会一起打包。</p>
+                  <p>从剪贴板粘贴图片，或把图片拖进正文；支持 JPEG、PNG、WebP 和 GIF。插入后可以调整显示宽度。导出单篇 Markdown 时图片链接保持原样，整库 ZIP 里包含图片附件。</p>
                 </div>
               </li>
               <li class="writing-point">
                 <span aria-hidden="true">03</span>
                 <div>
                   <h3>需要专心时，收起周围内容</h3>
-                  <p>可以打开沉浸模式或打字机模式，减少写作时的干扰。正文大纲会列出 H1–H3 标题，点击标题即可跳到对应位置。</p>
+                  <p>可以打开沉浸模式或打字机模式，减少写作时的干扰。正文大纲会列出 H1–H6 标题，点击标题即可跳到对应位置。长文阅读可以使用自动阅读，段落会随阅读进度高亮。</p>
                 </div>
               </li>
             </ol>
           </div>
         </section>
 
+        <section class="section" id="workbench" aria-labelledby="workbench-title">
+          <div class="split-section split-section--reverse">
+            <figure class="product-figure">
+              <div class="screenshot-frame">
+                <img
+                  src="assets/screenshots/workbench-light.png"
+                  width="1440"
+                  height="900"
+                  alt="象映笔记工作台截图：顶部显示时钟和最近一年的笔记足迹热力图，主栏列出最近更新的笔记，右侧显示往日回顾和待办任务。"
+                  loading="lazy"
+                  decoding="async"
+                />
+              </div>
+              <figcaption class="figure-caption">
+                <strong>工作台 · 浅色模式</strong>
+                <span>足迹、最近更新、待办与往日回顾在一页</span>
+              </figcaption>
+              <p class="screenshot-note">截图中的笔记内容为虚构演示数据。</p>
+            </figure>
+
+            <div class="section-copy">
+              <span class="section-number">02 / 工作台</span>
+              <h2 id="workbench-title">打开应用，先看这一页</h2>
+              <p>工作台汇总时钟、最近一年的笔记足迹、最近更新或最近打开的笔记。右侧依次是往日回顾、待办任务和收藏笔记，不用先翻列表就能回到手头的内容。</p>
+              <ul class="detail-list">
+                <li><strong>笔记足迹：</strong>按本地日期统计每天新建的笔记，点击日期只看当天新建的那几篇。</li>
+                <li><strong>主栏切换：</strong>在最近更新和最近打开之间切换，最近打开只记录本机账号最近读过的 30 篇。</li>
+                <li><strong>往日回顾：</strong>优先展示往年同一天写下的笔记。</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
         <section class="section" id="organize" aria-labelledby="organize-title">
           <div class="split-section">
             <div class="section-copy">
-              <span class="section-number">02 / 整理与找回</span>
+              <span class="section-number">03 / 整理与找回</span>
               <h2 id="organize-title">记下的内容，找得到，也连得起来</h2>
               <p>按项目、主题或生活场景建立笔记本，用标签标出关键内容。之后既可以通过分类缩小范围，也可以直接搜索标题和正文。</p>
               <ul class="detail-list">
                 <li><strong>笔记本和标签：</strong>笔记本可以自选名称、图标和颜色；在正文写入 <code>#读书</code>、<code>#工作</code> 等标签，就能按标签筛选。</li>
-                <li><strong>日常入口与浏览方式：</strong>收件箱、全部笔记、收藏和回收站各有入口；列表默认按更新时间排列，也能切换为卡片网格。</li>
+                <li><strong>日常入口与浏览方式：</strong>工作台、收件箱、全部笔记、收藏、随记、任务、看板和回收站各有入口；列表默认按更新时间排列，也能切换为卡片网格。任务页汇总未完成待办，看板用收集箱、进行中、已完成三列推进笔记。</li>
                 <li><strong>全文搜索：</strong>搜索标题与正文；要找当前笔记中的一段内容，也可以使用当前笔记查找。</li>
-                <li><strong>双向链接：</strong>输入 <code>[[笔记标题]]</code> 连接相关记录。关系图谱中的实线表示链接，虚线连接每一处未链接提及。</li>
-                <li><strong>重命名同步：</strong>修改被引用笔记的标题时，已有链接会一并更新。</li>
+                <li><strong>双向链接：</strong>输入 <code>[[</code> 选择已有笔记或直接新建。关系图谱中的实线表示链接，虚线连接每一处未链接提及，选中空心点即可为这一处补链。</li>
+                <li><strong>改名不断链：</strong>链接按笔记 UUID 保存，修改标题或移动笔记本后关联仍然有效。</li>
                 <li><strong>回收站：</strong>误删的笔记可以恢复；确认不再需要后，再永久删除。</li>
               </ul>
             </div>
@@ -1032,10 +1070,10 @@
             <figure class="product-figure">
               <div class="screenshot-frame">
                 <img
-                  src="assets/screenshots/backlinks-light.jpg"
-                  width="1120"
-                  height="760"
-                  alt="关系图谱选中“阅读路径”中第 2 处提及，右侧显示高亮原文和添加链接按钮。"
+                  src="assets/screenshots/backlinks-light.png"
+                  width="1440"
+                  height="900"
+                  alt="关系图谱以知识管理为中心，选中阅读路径中的第 2 处未链接提及，右侧显示高亮原文和添加链接按钮。"
                   loading="lazy"
                   decoding="async"
                 />
@@ -1054,10 +1092,10 @@
             <figure class="product-figure">
               <div class="screenshot-frame">
                 <img
-                  src="assets/screenshots/card-view-light.jpg"
-                  width="1280"
-                  height="720"
-                  alt="象映笔记浅色模式卡片视图：五张虚构笔记以网格排列，展示标题、正文摘要、标签和更新时间。"
+                  src="assets/screenshots/card-view-light.png"
+                  width="1440"
+                  height="900"
+                  alt="象映笔记浅色模式卡片视图：多篇虚构笔记以网格排列，展示标题、正文摘要、标签和更新时间。"
                   loading="lazy"
                   decoding="async"
                 />
@@ -1080,7 +1118,7 @@
         <section class="section" id="devices" aria-labelledby="devices-title">
           <div class="device-band">
             <div>
-              <span class="section-number">03 / 日常使用</span>
+              <span class="section-number">04 / 日常使用</span>
               <h2 id="devices-title">在电脑、平板和手机上打开</h2>
             </div>
             <div class="device-copy">
@@ -1093,11 +1131,12 @@
 
         <section class="section export-section" id="exporting" aria-labelledby="exporting-title">
           <div class="section-copy">
-            <span class="section-number">04 / 导出与带走</span>
+            <span class="section-number">05 / 导出与带走</span>
             <h2 id="exporting-title">为自己的内容留一份备份</h2>
             <p>把笔记原文和图片附件带走，保留 Markdown 格式，方便以后在其他工具中继续使用。</p>
             <ul class="detail-list">
-              <li><strong>导出为 ZIP：</strong>笔记以 Markdown 文件保存，并按笔记本归类；图片附件也会包含在压缩包中。</li>
+              <li><strong>导出当前笔记：</strong>单篇下载为 Markdown 文件，图片链接保持原样，附件不随文件下载。</li>
+              <li><strong>导出全部笔记和随记：</strong>下载 ZIP，笔记按笔记本归类、随记按月份合并，图片附件和路径处理包含在内。</li>
               <li><strong>快捷指令导入：</strong>可选配置导入 API，把 Markdown 内容直接送进收件箱。</li>
             </ul>
           </div>
@@ -1106,7 +1145,7 @@
         <section class="section deployment" id="deploy" aria-labelledby="deploy-title">
           <div class="deployment-panel">
             <div>
-              <span class="section-number">05 / 自己部署</span>
+              <span class="section-number">06 / 自己部署</span>
               <h2 id="deploy-title">运行在自己的电脑、服务器或 NAS 上</h2>
               <p>象映笔记面向个人使用，数据由你部署和管理：正文存放在服务所用的 SQLite 数据库里，图片附件保存在单独的数据目录中。项目提供 Docker 启动方式，也可以在安装 Bun 的电脑上运行。</p>
             </div>
