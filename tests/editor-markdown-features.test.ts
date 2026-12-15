@@ -31,7 +31,8 @@ import {
   MAX_SEARCH_HIGHLIGHTS,
   searchHighlightPluginKey,
 } from "../app/editor-search";
-import { NoteLink } from "../app/editor/note-link";
+import { isAllowedNoteUri, NoteLink } from "../app/editor/note-link";
+import { validNoteLinkDestination } from "../server/note-assets";
 import { pastePlainTextIntoCodeBlock } from "../app/editor/code-block-paste";
 import { copyPlainText } from "../app/ui/clipboard";
 import {
@@ -377,6 +378,61 @@ describe("GFM table markdown integration", () => {
       const markdown = (editor as Editor & { getMarkdown: () => string }).getMarkdown();
       expect(markdown).toContain('[链接](https://example.com "链接说明")');
       expect(markdown).toContain('![图片](https://example.com/image.png "图片说明")');
+    } finally {
+      editor.destroy();
+    }
+  });
+
+  test("matches the server link policy for protocols Tiptap allows by default", () => {
+    for (const destination of [
+      "https://example.com/a",
+      "http://example.com",
+      "HTTPS://example.com",
+      "mailto:a@example.com",
+      "tel:+8613800000000",
+      "#section",
+      "/api/notes",
+      "../note",
+      "//example.com/path",
+    ])
+      expect(isAllowedNoteUri(destination)).toBe(validNoteLinkDestination(destination));
+    for (const destination of [
+      "ftp://example.com/file",
+      "ftps://example.com/file",
+      "callto:+8613800000000",
+      "sms:+8613800000000",
+      "cid:abc@example.com",
+      "xmpp:a@example.com",
+      "javascript:alert(1)",
+      "JavaScript:alert(1)",
+      "data:text/html,<script>alert(1)</script>",
+      "vbscript:msgbox(1)",
+      "file:///etc/passwd",
+    ])
+      expect(isAllowedNoteUri(destination)).toBe(validNoteLinkDestination(destination));
+    expect(isAllowedNoteUri("java\tscript:alert(1)")).toBe(false);
+
+    const editor = new Editor({
+      extensions: [
+        StarterKit.configure({ link: false }),
+        NoteLink.configure({ openOnClick: false }),
+        Markdown,
+      ],
+      content:
+        "[安全](https://example.com) [文件](ftp://example.com/file) [危险](javascript:alert(1)) [相对](/notes) [邮件](mailto:a@example.com)",
+      contentType: "markdown",
+    });
+    try {
+      const doc = JSON.stringify(editor.getJSON());
+      expect(doc).toContain('"href":"https://example.com"');
+      expect(doc).toContain('"href":"mailto:a@example.com"');
+      expect(doc).toContain('"href":"/notes"');
+      expect(doc).not.toContain("ftp://example.com");
+      expect(doc).not.toContain("javascript:");
+      const markdown = (editor as Editor & { getMarkdown: () => string }).getMarkdown();
+      expect(markdown).toContain("[安全](https://example.com)");
+      expect(markdown).not.toContain("ftp://example.com");
+      expect(markdown).not.toContain("javascript:");
     } finally {
       editor.destroy();
     }
