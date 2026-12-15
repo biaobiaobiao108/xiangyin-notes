@@ -8,9 +8,9 @@ import {
   type ImageAssetSummary,
   type Note,
   type NoteSummary,
+  type RegisterTaskToggle,
   type SemanticCitation,
   type SemanticNavigation,
-  type TaskSummary,
 } from "../shared/types";
 import { dispatchKeyboardContextMenu } from "./context-menu";
 import {
@@ -57,11 +57,6 @@ import { useNoteEditorInstance } from "./editor/use-note-editor-instance";
 import "./editor/mobile-editor.css";
 
 const NO_AVAILABLE_NOTES: NoteSummary[] = [];
-
-export type RegisterTaskToggle = (
-  noteId: string,
-  apply: (task: TaskSummary) => boolean,
-) => () => void;
 
 export function NoteEditor({
   note,

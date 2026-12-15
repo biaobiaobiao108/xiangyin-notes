@@ -29,7 +29,7 @@ import { useWorkspaceCollectionState } from "./notes/use-workspace-collection-st
 import { useWorkspaceCommands } from "./commands/use-workspace-commands";
 import { useWorkspaceDialogs } from "./use-workspace-dialogs";
 import { useWorkspaceEditorState } from "./use-workspace-editor-state";
-import type { RegisterTaskToggle } from "../editor";
+import type { RegisterTaskToggle } from "../../shared/types";
 import { useWorkspaceEditorDrafts } from "./drafts/use-workspace-editor-drafts";
 import { useWorkspaceExport } from "./actions/use-workspace-export";
 import { useWorkspaceLifecycle } from "./use-workspace-lifecycle";
@@ -52,7 +52,7 @@ import { useWorkspaceUiActions } from "./actions/use-workspace-ui-actions";
 import { useWorkspaceWikiLinks } from "./actions/use-workspace-wiki-links";
 import { WorkspaceCollections } from "./panels/workspace-collections";
 import { WorkspaceDialogs } from "./workspace-dialogs";
-import { WorkspaceEditorArea } from "./workspace-editor-area";
+import { WorkspaceEditorArea } from "../workspace-editor-area";
 
 type NoteListState = {
   visibleNotes: NoteSummary[];

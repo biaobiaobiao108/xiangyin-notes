@@ -50,7 +50,7 @@ export default [
         {
           patterns: [
             {
-              group: ["../../server/*", "../../server/**"],
+              group: ["../../server", "../../server/*", "../../server/**"],
               message: "前端代码不得依赖服务端实现。",
             },
           ],
@@ -67,17 +67,23 @@ export default [
           patterns: [
             {
               group: [
+                "../workspace",
                 "../workspace/*",
+                "../editor",
                 "../editor/*",
+                "../memos",
                 "../memos/*",
+                "../image-export",
                 "../image-export/*",
+                "../core",
                 "../core/*",
+                "../services",
                 "../services/*",
               ],
               message: "通用 UI 不得依赖具体业务模块。",
             },
             {
-              group: ["../../server/*", "../../server/**"],
+              group: ["../../server", "../../server/*", "../../server/**"],
               message: "前端代码不得依赖服务端实现。",
             },
           ],
@@ -94,19 +100,30 @@ export default [
           patterns: [
             {
               group: [
+                "./workspace",
                 "./workspace/*",
                 "./workspace/**",
+                "../workspace",
                 "../workspace/*",
                 "../workspace/**",
+                "../../workspace",
                 "../../workspace/*",
                 "../../workspace/**",
+                "../../../workspace",
                 "../../../workspace/*",
                 "../../../workspace/**",
               ],
               message: "编辑器不得依赖工作区实现。",
             },
             {
-              group: ["../server/*", "../server/**", "../../server/*", "../../server/**"],
+              group: [
+                "../server",
+                "../server/*",
+                "../server/**",
+                "../../server",
+                "../../server/*",
+                "../../server/**",
+              ],
               message: "前端代码不得依赖服务端实现。",
             },
           ],
@@ -123,19 +140,30 @@ export default [
           patterns: [
             {
               group: [
+                "./editor",
                 "./editor/*",
                 "./editor/**",
+                "../editor",
                 "../editor/*",
                 "../editor/**",
+                "../../editor",
                 "../../editor/*",
                 "../../editor/**",
+                "../../../editor",
                 "../../../editor/*",
                 "../../../editor/**",
               ],
               message: "工作区不得依赖编辑器实现。",
             },
             {
-              group: ["../server/*", "../server/**", "../../server/*", "../../server/**"],
+              group: [
+                "../server",
+                "../server/*",
+                "../server/**",
+                "../../server",
+                "../../server/*",
+                "../../server/**",
+              ],
               message: "前端代码不得依赖服务端实现。",
             },
           ],
@@ -151,11 +179,11 @@ export default [
         {
           patterns: [
             {
-              group: ["../workspace/*", "../workspace/**"],
+              group: ["../workspace", "../workspace/*", "../workspace/**"],
               message: "随记模块不得依赖工作区实现。",
             },
             {
-              group: ["../../server/*", "../../server/**"],
+              group: ["../../server", "../../server/*", "../../server/**"],
               message: "前端代码不得依赖服务端实现。",
             },
           ],
@@ -176,10 +204,15 @@ export default [
             },
             {
               group: [
+                "../workspace",
                 "../workspace/*",
+                "../editor",
                 "../editor/*",
+                "../memos",
                 "../memos/*",
+                "../image-export",
                 "../image-export/*",
+                "../../server",
                 "../../server/*",
               ],
               message: "服务层不得反向依赖具体界面模块或服务端。",
@@ -197,11 +230,20 @@ export default [
         {
           patterns: [
             {
-              group: ["../workspace/*", "../editor/*", "../memos/*", "../image-export/*"],
+              group: [
+                "../workspace",
+                "../workspace/*",
+                "../editor",
+                "../editor/*",
+                "../memos",
+                "../memos/*",
+                "../image-export",
+                "../image-export/*",
+              ],
               message: "core 不得依赖具体界面模块。",
             },
             {
-              group: ["../../server/*"],
+              group: ["../../server", "../../server/*", "../../server/**"],
               message: "前端代码不得依赖服务端实现。",
             },
           ],
@@ -217,7 +259,14 @@ export default [
         {
           patterns: [
             {
-              group: ["../app/*", "../app/**", "../server/*", "../server/**"],
+              group: [
+                "../app",
+                "../app/*",
+                "../app/**",
+                "../server",
+                "../server/*",
+                "../server/**",
+              ],
               message: "shared 只能依赖共享代码或第三方库。",
             },
           ],
@@ -233,7 +282,7 @@ export default [
         {
           patterns: [
             {
-              group: ["../app/*", "../app/**"],
+              group: ["../app", "../app/*", "../app/**"],
               message: "服务端不得依赖前端代码。",
             },
           ],

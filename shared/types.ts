@@ -133,6 +133,11 @@ export type TaskSummary = {
   depth: number;
 };
 
+export type RegisterTaskToggle = (
+  noteId: string,
+  apply: (task: TaskSummary) => boolean,
+) => () => void;
+
 export type ApiErrorPayload = {
   error: {
     code: string;

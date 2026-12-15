@@ -5,20 +5,20 @@ import type {
   Note,
   NoteSummary,
   NoteView,
+  RegisterTaskToggle,
   SemanticNavigation,
-} from "../../shared/types";
-import { api } from "../api";
-import type { RegisterTaskToggle } from "../editor";
-import type { OutlineItem } from "../editor-metrics";
-import { EditorErrorFallback, ErrorBoundary } from "../error-boundary";
-import type { WorkspaceResultSearch } from "./commands/use-workspace-search-state";
-import { toNoteSummary } from "./helpers";
-import { EmptyEditor, NoteLoadingState } from "./note-empty-states";
-import { SplitResizer } from "./split/split-resizer";
-import type { SaveState } from "../services/note-save-engine";
+} from "../shared/types";
+import { api } from "./api";
+import type { OutlineItem } from "./editor-metrics";
+import { EditorErrorFallback, ErrorBoundary } from "./error-boundary";
+import type { WorkspaceResultSearch } from "./workspace/commands/use-workspace-search-state";
+import { toNoteSummary } from "./workspace/helpers";
+import { EmptyEditor, NoteLoadingState } from "./workspace/note-empty-states";
+import { SplitResizer } from "./workspace/split/split-resizer";
+import type { SaveState } from "./services/note-save-engine";
 
 const LazyNoteEditor = lazy(() =>
-  import("../editor").then(({ NoteEditor }) => ({ default: memo(NoteEditor) })),
+  import("./editor").then(({ NoteEditor }) => ({ default: memo(NoteEditor) })),
 );
 
 type WorkspaceEditorPaneProps = {

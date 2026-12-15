@@ -4,7 +4,7 @@ import {
   type NoteSaveQueuePort,
   type NoteSaveHost,
 } from "../../services/note-save-engine";
-import type { RegisterTaskToggle } from "../../editor";
+import type { RegisterTaskToggle } from "../../../shared/types";
 import { useNoteSaveQueue } from "./use-note-save-queue";
 import type { useWorkspaceCollectionState } from "../notes/use-workspace-collection-state";
 import { useWorkspaceEditorDrafts } from "./use-workspace-editor-drafts";
