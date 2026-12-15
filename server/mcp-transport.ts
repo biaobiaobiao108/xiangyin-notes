@@ -11,6 +11,7 @@ import {
   rateLimitClientAddress,
   type ServerOptions,
   type SqliteDatabase,
+  TOKEN_MIN_LENGTH,
 } from "./core";
 import { cleanupExpiredRateLimits, ensureEnvironmentUser, getAuthCredentials } from "./routes/auth";
 import { createNoteMcpServer } from "./mcp";
@@ -350,8 +351,12 @@ async function normalizeMcpRequest(
 export async function handleMcpRequest(request: Request, options: ServerOptions) {
   const environment = options.environment ?? {};
   const expectedToken = environment.XIANGYING_MCP_TOKEN?.trim();
-  if (!expectedToken)
-    return jsonError(503, "MCP_AUTH_NOT_CONFIGURED", "请先配置 XIANGYING_MCP_TOKEN");
+  if (!expectedToken || expectedToken.length < TOKEN_MIN_LENGTH)
+    return jsonError(
+      503,
+      "MCP_AUTH_NOT_CONFIGURED",
+      `请先配置至少 ${TOKEN_MIN_LENGTH} 字符的 XIANGYING_MCP_TOKEN`,
+    );
 
   const clientIp = rateLimitClientAddress(request, environment, options.clientAddress);
   const suppliedToken = pathToken(request);

@@ -9,11 +9,15 @@ import {
   noteAssetIds,
   noteImageSources,
   PASSWORD_ITERATIONS,
+  PASSWORD_MIN_LENGTH,
   rateLimitClientAddress,
   readBodyBytes,
   readJson,
+  TOKEN_MIN_LENGTH,
   validNoteLinkDestination,
 } from "../server/core";
+import { requireApiToken } from "../server/api-token";
+import { getAuthCredentials } from "../server/routes/auth";
 import {
   buildFtsMatchQuery,
   searchContains,
@@ -22,6 +26,50 @@ import {
 } from "../server/search-text";
 
 describe("security helpers", () => {
+  test("rejects passwords and tokens below the minimum length", () => {
+    expect(PASSWORD_MIN_LENGTH).toBe(12);
+    expect(TOKEN_MIN_LENGTH).toBe(32);
+    expect(
+      getAuthCredentials({
+        XIANGYING_USERNAME: "owner",
+        XIANGYING_PASSWORD: "x".repeat(PASSWORD_MIN_LENGTH - 1),
+      }),
+    ).toBeNull();
+    expect(
+      getAuthCredentials({
+        XIANGYING_USERNAME: "owner",
+        XIANGYING_PASSWORD: "x".repeat(PASSWORD_MIN_LENGTH),
+      }),
+    ).toEqual({ username: "owner", password: "x".repeat(PASSWORD_MIN_LENGTH) });
+
+    const shortToken = "t".repeat(TOKEN_MIN_LENGTH - 1);
+    const shortResult = requireApiToken(
+      new Request("http://localhost/api/import", {
+        headers: { Authorization: `Bearer ${shortToken}` },
+      }),
+      { XIANGYING_API_TOKEN: shortToken },
+    );
+    expect(shortResult?.status).toBe(503);
+
+    const longToken = "t".repeat(TOKEN_MIN_LENGTH);
+    expect(
+      requireApiToken(
+        new Request("http://localhost/api/import", {
+          headers: { Authorization: `Bearer ${longToken}` },
+        }),
+        { XIANGYING_API_TOKEN: longToken },
+      ),
+    ).toBeNull();
+    expect(
+      requireApiToken(
+        new Request("http://localhost/api/import", {
+          headers: { Authorization: "Bearer wrong-token-that-is-long-enough-1234" },
+        }),
+        { XIANGYING_API_TOKEN: longToken },
+      )?.status,
+    ).toBe(401);
+  });
+
   test("creates URL-safe opaque tokens", () => {
     const token = createOpaqueToken();
     expect(token).toMatch(/^[A-Za-z0-9_-]+$/);

@@ -17,6 +17,7 @@ import {
   LOGIN_WINDOW_SECONDS,
   now,
   PASSWORD_ITERATIONS,
+  PASSWORD_MIN_LENGTH,
   rateLimitClientAddress,
   readJson,
   type RouteContext,
@@ -168,7 +169,7 @@ export function getAuthCredentials(
     !username ||
     username.length > LOGIN_USERNAME_MAX_LENGTH ||
     password === undefined ||
-    password.length === 0
+    password.length < PASSWORD_MIN_LENGTH
   )
     return null;
   return { username, password };

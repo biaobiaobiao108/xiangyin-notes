@@ -11,7 +11,7 @@ import type { RealtimeHub } from "../server/realtime";
 const environment: Record<string, string | undefined> = {
   XIANGYING_USERNAME: "owner",
   XIANGYING_PASSWORD: "a long passphrase 1234",
-  XIANGYING_API_TOKEN: "memo-shortcut-token-1234567890",
+  XIANGYING_API_TOKEN: "memo-shortcut-token-1234567890ab",
 };
 
 let database: SqliteDatabase;

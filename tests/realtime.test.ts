@@ -15,7 +15,7 @@ import {
 const environment: Record<string, string | undefined> = {
   XIANGYING_USERNAME: "owner",
   XIANGYING_PASSWORD: "a long passphrase 1234",
-  XIANGYING_API_TOKEN: "shortcut-api-token-1234567890",
+  XIANGYING_API_TOKEN: "shortcut-api-token-1234567890abc",
 };
 
 let database: SqliteDatabase;

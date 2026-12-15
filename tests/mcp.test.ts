@@ -1564,6 +1564,15 @@ describe("remote MCP endpoint", () => {
     expect(unconfigured.response.status).toBe(503);
     expect(unconfigured.body?.error.code).toBe("MCP_AUTH_NOT_CONFIGURED");
 
+    const shortToken = "short-token";
+    const tooShort = await request(
+      `${MCP_PATH}/${shortToken}`,
+      { method: "POST" },
+      { ...credentials, XIANGYING_MCP_TOKEN: shortToken },
+    );
+    expect(tooShort.response.status).toBe(503);
+    expect(tooShort.body?.error.code).toBe("MCP_AUTH_NOT_CONFIGURED");
+
     const configuredEnvironment = {
       ...credentials,
       XIANGYING_MCP_TOKEN: token,

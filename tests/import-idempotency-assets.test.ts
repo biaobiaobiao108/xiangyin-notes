@@ -8,7 +8,7 @@ test("replays an import with attached images before validating new-note assets",
   const environment = {
     XIANGYING_USERNAME: "owner",
     XIANGYING_PASSWORD: "test-password",
-    XIANGYING_API_TOKEN: "test-import-token",
+    XIANGYING_API_TOKEN: "test-import-token-1234567890abcd",
   };
   try {
     const user = await ensureEnvironmentUser(database, {

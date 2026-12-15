@@ -1,4 +1,4 @@
-import { constantTimeEqual, jsonError } from "./core";
+import { constantTimeEqual, jsonError, TOKEN_MIN_LENGTH } from "./core";
 
 export function requireApiToken(
   request: Request,
@@ -6,8 +6,12 @@ export function requireApiToken(
   realm = "xiangying-api",
 ) {
   const expectedToken = environment.XIANGYING_API_TOKEN?.trim();
-  if (!expectedToken)
-    return jsonError(503, "API_AUTH_NOT_CONFIGURED", "请先配置 XIANGYING_API_TOKEN");
+  if (!expectedToken || expectedToken.length < TOKEN_MIN_LENGTH)
+    return jsonError(
+      503,
+      "API_AUTH_NOT_CONFIGURED",
+      `请先配置至少 ${TOKEN_MIN_LENGTH} 字符的 XIANGYING_API_TOKEN`,
+    );
 
   const header = request.headers.get("Authorization")?.trim();
   const match = header ? /^Bearer\s+(\S+)$/iu.exec(header) : null;

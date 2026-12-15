@@ -88,7 +88,7 @@ for (const { endpoint, collection, field } of [
   { endpoint: "/api/memos/import", collection: "/api/memos", field: "memo" },
 ]) {
   test(`${endpoint} replays the original request after editing or deleting its result`, async () => {
-    const token = "shortcut-api-token-1234567890";
+    const token = "shortcut-api-token-1234567890abc";
     const importEnvironment = { ...environment, XIANGYING_API_TOKEN: token };
     const { cookie } = await request("/api/auth/login", {
       method: "POST",
@@ -954,7 +954,7 @@ describe("Bun Server API", () => {
   });
 
   test("imports JSON and raw Markdown through a Bearer token into the inbox", async () => {
-    const apiToken = "shortcut-api-token-1234567890";
+    const apiToken = "shortcut-api-token-1234567890abc";
     const apiEnvironment = { ...environment, XIANGYING_API_TOKEN: apiToken };
 
     const unconfigured = await request("/api/import", { method: "POST", body: "内容" });
@@ -1101,7 +1101,7 @@ describe("Bun Server API", () => {
   });
 
   test("protects the versioned read API with the configured Bearer token", async () => {
-    const apiToken = "shortcut-api-token-1234567890";
+    const apiToken = "shortcut-api-token-1234567890abc";
     const apiEnvironment = { ...environment, XIANGYING_API_TOKEN: apiToken };
 
     const unconfigured = await request("/api/v1/notes");
@@ -1140,7 +1140,7 @@ describe("Bun Server API", () => {
   });
 
   test("lists recent note summaries with cursor pagination and reads note content", async () => {
-    const apiToken = "shortcut-api-token-1234567890";
+    const apiToken = "shortcut-api-token-1234567890abc";
     const apiEnvironment = { ...environment, XIANGYING_API_TOKEN: apiToken };
     const noteIds: string[] = [];
 
@@ -1207,7 +1207,7 @@ describe("Bun Server API", () => {
   });
 
   test("validates imported Markdown request bodies", async () => {
-    const apiEnvironment = { ...environment, XIANGYING_API_TOKEN: "shortcut-api-token-1234567890" };
+    const apiEnvironment = { ...environment, XIANGYING_API_TOKEN: "shortcut-api-token-1234567890abc" };
     const headers = { Authorization: `Bearer ${apiEnvironment.XIANGYING_API_TOKEN}` };
 
     const invalidJson = await request(
@@ -1273,7 +1273,7 @@ describe("Bun Server API", () => {
   });
 
   test("rate limits authenticated API imports by client address", async () => {
-    const apiToken = "shortcut-api-token-1234567890";
+    const apiToken = "shortcut-api-token-1234567890abc";
     const apiEnvironment = { ...environment, XIANGYING_API_TOKEN: apiToken };
     const headers = { Authorization: `Bearer ${apiToken}`, "Content-Type": "text/markdown" };
 
