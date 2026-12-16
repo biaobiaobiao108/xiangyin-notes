@@ -1,7 +1,43 @@
 import { describe, expect, it } from "bun:test";
 import React from "react";
 import { renderToString } from "react-dom/server";
-import { CommandMenu } from "../app/command-menu";
+import { CommandMenu, isCommandDialogBackdropClick } from "../app/command-menu";
+
+describe("CommandMenu 外部点击关闭", () => {
+  const bounds = { top: 100, right: 500, bottom: 600, left: 100 };
+  const dialog = { getBoundingClientRect: () => bounds };
+
+  it("点击对话框外的遮罩时关闭", () => {
+    expect(
+      isCommandDialogBackdropClick({
+        target: dialog,
+        currentTarget: dialog,
+        clientX: 20,
+        clientY: 20,
+      }),
+    ).toBe(true);
+  });
+
+  it("点击对话框内部或其子元素时不关闭", () => {
+    const child = {};
+    expect(
+      isCommandDialogBackdropClick({
+        target: dialog,
+        currentTarget: dialog,
+        clientX: 200,
+        clientY: 200,
+      }),
+    ).toBe(false);
+    expect(
+      isCommandDialogBackdropClick({
+        target: child,
+        currentTarget: dialog,
+        clientX: 20,
+        clientY: 20,
+      }),
+    ).toBe(false);
+  });
+});
 
 describe("CommandMenu 键盘优先与鼠标防干扰契约", () => {
   it("未选中笔记时也可找到整库导出命令", () => {

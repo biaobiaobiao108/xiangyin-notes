@@ -21,6 +21,33 @@ import type { ThemePreference } from "./theme";
 
 export type { CommandId } from "./command-options";
 
+type DialogBackdropClickEvent = {
+  target: unknown;
+  currentTarget: unknown;
+  clientX: number;
+  clientY: number;
+};
+
+type DialogRect = {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+};
+
+export function isCommandDialogBackdropClick(event: DialogBackdropClickEvent): boolean {
+  if (event.target !== event.currentTarget) return false;
+  const dialog = event.currentTarget as { getBoundingClientRect?: () => DialogRect } | null;
+  if (!dialog || typeof dialog.getBoundingClientRect !== "function") return false;
+  const rect = dialog.getBoundingClientRect();
+  return (
+    event.clientX < rect.left ||
+    event.clientX > rect.right ||
+    event.clientY < rect.top ||
+    event.clientY > rect.bottom
+  );
+}
+
 type CommandMenuProps = {
   open: boolean;
   onClose: () => void;
@@ -431,6 +458,9 @@ export function CommandMenu({
       className={`command-dialog${isMobileViewport ? " command-dialog--mobile" : ""}`}
       aria-labelledby="command-menu-title"
       onCancel={handleCancel}
+      onClick={(event) => {
+        if (isCommandDialogBackdropClick(event)) onClose();
+      }}
     >
       <div className="command-dialog-header">
         <h2 id="command-menu-title">命令菜单</h2>
