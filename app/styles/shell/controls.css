@@ -287,10 +287,10 @@ kbd {
   list-style: none;
 }
 .main-nav ul {
-  gap: 8px;
+  gap: 6px;
 }
 .notebook-section ul {
-  gap: 6px;
+  gap: 4px;
 }
 .nav-item,
 .notebook-item {
@@ -342,7 +342,7 @@ kbd {
   display: flex;
   flex: 1 1 0;
   flex-direction: column;
-  gap: 9px;
+  gap: 8px;
   min-height: 0;
   padding-top: 11px;
   border-top: 1px solid var(--line);

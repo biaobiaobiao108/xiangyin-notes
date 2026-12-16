@@ -44,7 +44,7 @@
   grid-column: 1;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 16px;
   padding: 22px 16px 18px;
   background: var(--canvas);
   border-right: 1px solid var(--border);

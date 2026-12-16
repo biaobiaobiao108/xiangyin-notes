@@ -172,9 +172,6 @@ export function handleWorkspaceKeyDown(event: KeyboardEvent, ctx: WorkspaceKeybo
   if (matchesCommandMenuShortcut(event)) {
     event.preventDefault();
     openCommandMenu("");
-  } else if (isMod && (event.key === "k" || event.key === "K")) {
-    event.preventDefault();
-    openCommandMenu("");
   } else if (isMod && matchesShortcutLetter(event, "f") && !event.shiftKey && !event.altKey) {
     event.preventDefault();
     openReplace?.();

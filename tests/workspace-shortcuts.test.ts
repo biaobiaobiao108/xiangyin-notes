@@ -448,15 +448,15 @@ describe("workspace shortcuts on macOS keyboard layouts", () => {
 });
 
 describe("command menu shortcut", () => {
-  test("shows Command+/ on Apple platforms and Alt+/ elsewhere", () => {
-    expect(getCommandMenuShortcutLabel(true)).toBe("⌘/");
-    expect(getCommandMenuShortcutLabel(false)).toBe("Alt+/");
+  test("shows Command+K on Apple platforms and Alt+K elsewhere", () => {
+    expect(getCommandMenuShortcutLabel(true)).toBe("⌘K");
+    expect(getCommandMenuShortcutLabel(false)).toBe("Alt+K");
   });
 
-  test("uses the platform-specific modifier for the slash shortcut", () => {
+  test("uses the platform-specific modifier for the K shortcut", () => {
     const base = {
-      key: "/",
-      code: "Slash",
+      key: "k",
+      code: "KeyK",
       shiftKey: false,
       altKey: false,
       ctrlKey: false,
@@ -464,15 +464,23 @@ describe("command menu shortcut", () => {
     };
 
     expect(matchesCommandMenuShortcut({ ...base, metaKey: true }, true)).toBe(true);
+    expect(matchesCommandMenuShortcut({ ...base, ctrlKey: true }, true)).toBe(false);
     expect(matchesCommandMenuShortcut({ ...base, altKey: true }, true)).toBe(false);
     expect(matchesCommandMenuShortcut({ ...base, altKey: true }, false)).toBe(true);
     expect(matchesCommandMenuShortcut({ ...base, ctrlKey: true }, false)).toBe(false);
+    expect(matchesCommandMenuShortcut({ ...base, metaKey: true }, false)).toBe(false);
+    expect(matchesCommandMenuShortcut({ ...base, shiftKey: true, metaKey: true }, true)).toBe(
+      false,
+    );
+    expect(matchesCommandMenuShortcut({ ...base, shiftKey: true, altKey: true }, false)).toBe(
+      false,
+    );
   });
 
-  test("recognizes the physical slash key when Safari reports an alternate symbol", () => {
+  test("recognizes the physical K key when the layout reports an alternate symbol", () => {
     const event = {
-      key: "÷",
-      code: "Slash",
+      key: "˚",
+      code: "KeyK",
       shiftKey: false,
       altKey: true,
       ctrlKey: false,
@@ -485,8 +493,8 @@ describe("command menu shortcut", () => {
     let opened = false;
     let prevented = false;
     const event = {
-      key: "/",
-      code: "Slash",
+      key: "k",
+      code: "KeyK",
       shiftKey: false,
       altKey: !isApplePlatform,
       ctrlKey: false,
@@ -513,6 +521,46 @@ describe("command menu shortcut", () => {
 
     expect(opened).toBe(true);
     expect(prevented).toBe(true);
+  });
+
+  test("does not open the menu with Ctrl+K or Alt+/", () => {
+    let opened = 0;
+    let prevented = 0;
+    const context = {
+      focusMode: false,
+      hasModalOpen: false,
+      handlers: {
+        toggleSidebar() {},
+        toggleFocusMode() {},
+        toggleTypewriterMode() {},
+        exitFocusMode() {},
+        openCommandMenu() {
+          opened++;
+        },
+      },
+    };
+    const base = {
+      shiftKey: false,
+      ctrlKey: false,
+      altKey: false,
+      metaKey: false,
+      defaultPrevented: false,
+      preventDefault() {
+        prevented++;
+      },
+    };
+
+    handleWorkspaceKeyDown(
+      { ...base, key: "k", code: "KeyK", ctrlKey: true } as KeyboardEvent,
+      context,
+    );
+    handleWorkspaceKeyDown(
+      { ...base, key: "/", code: "Slash", altKey: true } as KeyboardEvent,
+      context,
+    );
+
+    expect(opened).toBe(0);
+    expect(prevented).toBe(0);
   });
 });
 
