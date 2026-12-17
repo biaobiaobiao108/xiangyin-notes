@@ -122,7 +122,6 @@
   --motion-layout: 280ms;
   --motion-page-easing: ease-out;
   --motion-spin: 800ms;
-  --motion-pulse: 1s;
   --motion-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --motion-spring: cubic-bezier(0.175, 0.885, 0.32, 1.08);
 }

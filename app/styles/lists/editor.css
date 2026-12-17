@@ -183,7 +183,7 @@
 }
 .save-status--icon.save-status--saving .save-status-icon {
   color: var(--accent);
-  animation: pulse var(--motion-pulse) ease-in-out infinite;
+  animation: spin var(--motion-spin) linear infinite;
 }
 .save-status--icon.save-status--saved {
   color: var(--saved);
@@ -207,12 +207,6 @@ button.save-status:hover {
   border-color: var(--border);
   background: var(--surface-muted);
   text-decoration: none;
-}
-@keyframes pulse {
-  50% {
-    opacity: 0.45;
-    transform: scale(0.88);
-  }
 }
 .icon-button.is-active {
   color: var(--accent);

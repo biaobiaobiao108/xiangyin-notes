@@ -194,7 +194,6 @@
       --motion-panel: 0ms;
       --motion-layout: 0ms;
       --motion-spin: 0ms;
-      --motion-pulse: 0ms;
     }
 
     .editor-document--entering,
