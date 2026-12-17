@@ -196,7 +196,11 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
     repaint();
   }
   const radius = (i: number) =>
-    i === 0 ? 12 : Math.max(3, Math.min(9, (4 + Math.sqrt(neighbors[i].size)) * Math.sqrt(scale)));
+    i === 0
+      ? 10
+      : mentions[i]
+        ? 3
+        : Math.max(4, Math.min(6, 3.5 + Math.sqrt(neighbors[i]?.size ?? 0) * 0.9));
   function flushDrag() {
     if (!pendingDrag) return;
     send({ type: "drag", index: drag, point: pendingDrag });
@@ -332,36 +336,21 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
           r = radius(i);
         const highlight = weights.get(i) ?? 0;
         ctx.globalAlpha = 1 - 0.62 * dim(i);
-        ctx.fillStyle = !i ? colors.accent : colors.ink;
-        ctx.strokeStyle = colors.paper;
-        ctx.lineWidth = 2;
+        ctx.fillStyle = !i ? colors.accent : mentions[i] ? colors.muted : colors.ink;
         ctx.beginPath();
         ctx.arc(x, y, r, 0, Math.PI * 2);
-        if (mentions[i]) {
-          ctx.strokeStyle = ctx.fillStyle;
-          ctx.fillStyle = colors.paper;
-          ctx.lineWidth = 1.5;
-        }
         ctx.fill();
-        ctx.stroke();
         if (highlight && i) {
           ctx.globalAlpha = highlight;
-          if (mentions[i]) {
-            ctx.strokeStyle = colors.accent;
-            ctx.stroke();
-          } else {
-            ctx.fillStyle = colors.accent;
-            ctx.fill();
-          }
+          ctx.fillStyle = colors.accent;
+          ctx.fill();
         }
-        const ring =
-          i === 0 ? 1 - 0.62 * dim(i) : i === selected && hover >= 0 ? strength : highlight;
-        if (ring > 0) {
-          ctx.globalAlpha = ring;
+        if (highlight > 0 && i !== 0) {
+          ctx.globalAlpha = highlight;
           ctx.beginPath();
-          ctx.arc(x, y, r + 4, 0, Math.PI * 2);
+          ctx.arc(x, y, r + 3.5, 0, Math.PI * 2);
           ctx.strokeStyle = colors.accent;
-          ctx.lineWidth = i === selected ? 1 + ring : 1;
+          ctx.lineWidth = 1;
           ctx.stroke();
         }
       }
@@ -393,6 +382,7 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
         radius,
         halfWidth,
         previous: placement,
+        unlabeled: mentions,
       });
       titles.set(placement, now);
       labelsDirty = false;

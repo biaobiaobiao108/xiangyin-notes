@@ -6,7 +6,7 @@ import {
   useState,
   type MouseEvent as ReactMouseEvent,
 } from "react";
-import { Network, Maximize, Minimize, X } from "lucide-react";
+import { Maximize, Minimize, X } from "lucide-react";
 
 import { useGraphExit } from "./use-graph-exit";
 
@@ -120,9 +120,6 @@ export function BacklinksDialog({
     >
       <header inert={closing} className="backlinks-dialog-header">
         <div className="backlinks-dialog-header-start">
-          <span className="backlinks-dialog-header-icon" aria-hidden="true">
-            <Network size={17} />
-          </span>
           <h2 id="backlinks-dialog-title" className="backlinks-dialog-title">
             关系图谱
           </h2>

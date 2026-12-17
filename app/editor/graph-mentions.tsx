@@ -32,13 +32,18 @@ export function GraphMention({
         {cleanSnippetForDisplay(snippet.slice(snippetOffset + matchText.length))}
       </p>
       <button
-        className="backlink-link-button"
+        className="graph-action-button graph-mention-link-button"
         type="button"
         disabled={disabled}
         aria-busy={busy}
         onClick={onLink}
       >
-        {busy ? <Loader2 size={14} className="spin-icon" /> : <Link2 size={14} />}添加链接
+        {busy ? (
+          <Loader2 size={16} strokeWidth={1.8} className="spin-icon" />
+        ) : (
+          <Link2 size={16} strokeWidth={1.8} />
+        )}
+        添加链接
       </button>
     </article>
   );

@@ -70,7 +70,7 @@ function References({ node }: { node: GraphNode }) {
         <p role="status">正在加载引用…</p>
       ) : error ? (
         <button
-          className="secondary-button"
+          className="graph-action-button"
           onClick={() => {
             setLoading(true);
             setError(false);
@@ -81,7 +81,7 @@ function References({ node }: { node: GraphNode }) {
         </button>
       ) : more ? (
         <button
-          className="secondary-button"
+          className="graph-action-button"
           onClick={() => {
             setLoading(true);
             setOffset(refs.length);
@@ -324,7 +324,7 @@ export default function NoteGraph({
       cursor &&
       !graph?.nodesFull && (
         <button
-          className="secondary-button"
+          className="graph-action-button"
           disabled={loading || !!pending}
           onClick={() => load(id, 0, cursor)}
         >
@@ -377,7 +377,11 @@ export default function NoteGraph({
               <span className="graph-mention-key">未链接提及</span>
             )}
             {center !== noteId && (
-              <button disabled={!!pending} onClick={() => reset(noteId)}>
+              <button
+                className="graph-action-button"
+                disabled={!!pending}
+                onClick={() => reset(noteId)}
+              >
                 返回当前笔记
               </button>
             )}
@@ -386,7 +390,11 @@ export default function NoteGraph({
               <span role="status">已达显示上限，选中笔记可切换中心</span>
             ) : (
               next != null && (
-                <button disabled={loading || !!pending} onClick={() => load(center, next)}>
+                <button
+                  className="graph-action-button"
+                  disabled={loading || !!pending}
+                  onClick={() => load(center, next)}
+                >
                   加载更多
                 </button>
               )
@@ -426,27 +434,31 @@ export default function NoteGraph({
                 </button>
               </header>
               <div className="graph-buttons">
-                <button onClick={() => onOpen(sourceId(node))}>
-                  <ExternalLink size={14} />
+                <button
+                  className="graph-action-button is-primary"
+                  onClick={() => onOpen(sourceId(node))}
+                >
+                  <ExternalLink size={16} strokeWidth={1.8} />
                   打开笔记
                 </button>
                 {!node.mention && !graph.nodesFull && expansion !== null && (
                   <button
+                    className="graph-action-button"
                     disabled={loading || !!pending}
                     onClick={() => load(node.id, expansion ?? 0)}
                   >
-                    <Network size={14} />
+                    <Network size={16} strokeWidth={1.8} />
                     {expansion ? "继续展开" : "展开关联"}
                   </button>
                 )}
                 {sourceId(node) !== center && (
                   <button
-                    className="icon-button"
-                    aria-label="以此笔记为中心"
+                    className="graph-action-button"
                     disabled={!!pending}
                     onClick={() => reset(sourceId(node))}
                   >
-                    <Focus size={16} />
+                    <Focus size={16} strokeWidth={1.8} />
+                    以此为中心
                   </button>
                 )}
               </div>
@@ -486,7 +498,13 @@ export default function NoteGraph({
       )}
       {(loading || error) && (
         <div className="graph-status" role="status">
-          {error ? <button onClick={retry}>{error}，重试</button> : "正在加载图谱…"}
+          {error ? (
+            <button className="graph-action-button" onClick={retry}>
+              {error}，重试
+            </button>
+          ) : (
+            "正在加载图谱…"
+          )}
         </div>
       )}
     </section>

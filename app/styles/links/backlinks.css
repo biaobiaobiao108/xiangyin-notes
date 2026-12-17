@@ -70,16 +70,6 @@
   flex-shrink: 0;
 }
 
-.backlinks-dialog-header-icon {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  background: var(--accent-soft);
-  color: var(--accent-dark);
-}
-
 .backlinks-dialog-title {
   margin: 0;
   color: var(--ink);
@@ -112,42 +102,6 @@
   padding: 1px 4px;
 }
 
-.backlink-link-button {
+.graph-mention-link-button {
   margin-top: 8px;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 32px;
-  padding: 2px 8px;
-  font-size: 12px;
-  font-weight: 500;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: var(--accent-soft);
-  color: var(--accent-ink);
-  cursor: pointer;
-
-  flex-shrink: 0;
-  transition:
-    background-color var(--motion-fast) var(--motion-ease-out),
-    color var(--motion-fast) var(--motion-ease-out),
-    opacity var(--motion-fast) var(--motion-ease-out);
-}
-
-.backlink-link-button:hover:not(:disabled) {
-  background: var(--accent);
-  color: var(--accent-contrast);
-}
-
-.backlink-link-button:active:not(:disabled) {
-  opacity: 0.85;
-}
-
-.backlink-link-button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.backlink-link-button .spin-icon {
-  animation: spin var(--motion-spin) linear infinite;
 }
