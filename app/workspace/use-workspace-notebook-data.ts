@@ -12,6 +12,8 @@ type UseWorkspaceNotebookDataOptions = {
   notifyError: (message: string) => void;
 };
 
+const EMPTY_NOTEBOOKS: Notebook[] = [];
+
 function resolveSetStateAction<T>(value: SetStateAction<T>, current: T) {
   return typeof value === "function" ? (value as (previous: T) => T)(current) : value;
 }
@@ -29,7 +31,7 @@ export function useWorkspaceNotebookData({
     queryFn: ({ signal }) => api.listNotebooks({ signal }).then((result) => result.notebooks),
     enabled: Boolean(userId),
   });
-  const notebooks = query.data ?? [];
+  const notebooks = query.data ?? EMPTY_NOTEBOOKS;
   const reorderBusyRef = useRef(false);
   const [reorderingNotebooks, setReorderingNotebooks] = useState(false);
 
