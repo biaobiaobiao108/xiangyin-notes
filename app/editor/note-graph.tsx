@@ -430,53 +430,55 @@ export default function NoteGraph({
               aria-label="笔记详情"
             >
               <header>
-                <div aria-live="polite">
+                <div className="graph-detail-topline">
                   <small>
                     {node.notebookName}
                     {node.mention && " · 第 " + node.mention.ordinal + " 处提及"}
                   </small>
-                  <h3 key={node.id}>{cleanDisplayTitle(node.title)}</h3>
+                  <div className="graph-buttons">
+                    <button
+                      className="graph-icon-button"
+                      aria-label={`打开笔记：${cleanDisplayTitle(node.title)}`}
+                      onClick={() => onOpen(sourceId(node))}
+                    >
+                      <ExternalLink size={15} strokeWidth={1.8} />
+                    </button>
+                    {!node.mention && !graph.nodesFull && expansion !== null && (
+                      <button
+                        className="graph-icon-button"
+                        aria-label={expansion ? "继续展开关联" : "展开关联"}
+                        disabled={loading || !!pending}
+                        onClick={() => load(node.id, expansion ?? 0)}
+                      >
+                        <Network size={15} strokeWidth={1.8} />
+                      </button>
+                    )}
+                    {sourceId(node) !== center && (
+                      <button
+                        className="graph-icon-button"
+                        aria-label="以此笔记为中心"
+                        disabled={!!pending}
+                        onClick={() => reset(sourceId(node))}
+                      >
+                        <Focus size={15} strokeWidth={1.8} />
+                      </button>
+                    )}
+                  </div>
+                  <button
+                    className="icon-button"
+                    aria-label="关闭详情"
+                    onClick={() => {
+                      onSelect(null);
+                      canvasRef.current?.focus();
+                    }}
+                  >
+                    <X size={16} />
+                  </button>
                 </div>
-                <button
-                  className="icon-button"
-                  aria-label="关闭详情"
-                  onClick={() => {
-                    onSelect(null);
-                    canvasRef.current?.focus();
-                  }}
-                >
-                  <X size={16} />
-                </button>
+                <h3 key={node.id} aria-live="polite">
+                  {cleanDisplayTitle(node.title)}
+                </h3>
               </header>
-              <div className="graph-buttons">
-                <button
-                  className="graph-icon-button"
-                  aria-label={`打开笔记：${cleanDisplayTitle(node.title)}`}
-                  onClick={() => onOpen(sourceId(node))}
-                >
-                  <ExternalLink size={16} strokeWidth={1.8} />
-                </button>
-                {!node.mention && !graph.nodesFull && expansion !== null && (
-                  <button
-                    className="graph-icon-button"
-                    aria-label={expansion ? "继续展开关联" : "展开关联"}
-                    disabled={loading || !!pending}
-                    onClick={() => load(node.id, expansion ?? 0)}
-                  >
-                    <Network size={16} strokeWidth={1.8} />
-                  </button>
-                )}
-                {sourceId(node) !== center && (
-                  <button
-                    className="graph-icon-button"
-                    aria-label="以此笔记为中心"
-                    disabled={!!pending}
-                    onClick={() => reset(sourceId(node))}
-                  >
-                    <Focus size={16} strokeWidth={1.8} />
-                  </button>
-                )}
-              </div>
               <div
                 className={`graph-scroll scroll-edge${referenceScrollEdges.before ? " has-scroll-before" : ""}${referenceScrollEdges.after ? " has-scroll-after" : ""}`}
               >

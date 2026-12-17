@@ -40,9 +40,9 @@ export function GraphMention({
         onClick={onLink}
       >
         {busy ? (
-          <Loader2 size={16} strokeWidth={1.8} className="spin-icon" />
+          <Loader2 size={14} strokeWidth={1.8} className="spin-icon" />
         ) : (
-          <Link2 size={16} strokeWidth={1.8} />
+          <Link2 size={14} strokeWidth={1.8} />
         )}
       </button>
     </article>

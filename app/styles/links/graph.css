@@ -59,8 +59,8 @@
 .graph-icon-button {
   display: inline-grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   padding: 0;
   border: 0;
   border-radius: var(--radius-sm);
@@ -222,12 +222,21 @@
 }
 .graph-detail header {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
+  flex-direction: column;
+  gap: 6px;
 }
-.graph-detail header > div {
+.graph-detail-topline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.graph-detail-topline small {
+  flex: 1;
   min-width: 0;
+}
+.graph-detail-topline .graph-buttons {
+  flex: none;
+  gap: 2px;
 }
 .graph-detail header button {
   flex: none;
@@ -246,7 +255,7 @@
 .graph-detail h3 {
   font-size: 1.04rem;
   line-height: 1.46;
-  margin: 4px 0 0;
+  margin: 0;
 }
 .graph-scroll {
   position: relative;
