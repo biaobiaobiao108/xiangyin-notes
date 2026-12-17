@@ -3,6 +3,7 @@ import { Expand, Minus, Plus, X, ExternalLink, Network, Focus } from "lucide-rea
 import type { GraphNode, GraphReference } from "../../shared/note-graph";
 import { api, ApiError } from "../api";
 import { FloatingScrollbar } from "../floating-scrollbar";
+import { useScrollEdges } from "../ui/use-scroll-edges";
 import { cleanDisplayTitle, highlightSnippetParts } from "./backlink-display";
 import { useGraphExit } from "./use-graph-exit";
 import { attachGraph } from "./graph-canvas";
@@ -137,6 +138,7 @@ export default function NoteGraph({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const engine = useRef<ReturnType<typeof attachGraph> | null>(null);
   const scroll = useRef<HTMLDivElement>(null);
+  const referenceScrollEdges = useScrollEdges(scroll, selected ?? "");
   const select = useEffectEvent(onSelect);
   const open = useEffectEvent(onOpen);
   const count = useEffectEvent((next: GraphData) =>
@@ -475,7 +477,9 @@ export default function NoteGraph({
                   </button>
                 )}
               </div>
-              <div className="graph-scroll">
+              <div
+                className={`graph-scroll scroll-edge${referenceScrollEdges.before ? " has-scroll-before" : ""}${referenceScrollEdges.after ? " has-scroll-after" : ""}`}
+              >
                 <div ref={scroll} id="graph-references" className="floating-scrollbar-target">
                   {node.id !== center && moreMentions(node.id)}
                   {node.mention ? (

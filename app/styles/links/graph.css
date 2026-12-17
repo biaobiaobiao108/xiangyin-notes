@@ -252,7 +252,14 @@
   position: relative;
   min-height: 0;
   flex: 1;
+  overflow: hidden;
   border-top: 1px solid var(--border);
+  --scroll-edge-color: var(--surface);
+}
+.graph-scroll::before,
+.graph-scroll::after {
+  z-index: 2;
+  height: 28px;
 }
 .graph-scroll > div:first-child {
   height: 100%;
