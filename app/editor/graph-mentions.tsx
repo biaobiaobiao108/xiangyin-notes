@@ -25,26 +25,28 @@ export function GraphMention({
   const { snippet, snippetOffset, matchText } = match;
   return (
     <article>
-      <strong>提及 · {cleanDisplayTitle(title)}</strong>
+      <div className="graph-mention-head">
+        <strong>提及 · {cleanDisplayTitle(title)}</strong>
+        <button
+          className="graph-icon-button graph-mention-link-button"
+          type="button"
+          aria-label="添加链接"
+          disabled={disabled}
+          aria-busy={busy}
+          onClick={onLink}
+        >
+          {busy ? (
+            <Loader2 size={14} strokeWidth={1.8} className="spin-icon" />
+          ) : (
+            <Link2 size={14} strokeWidth={1.8} />
+          )}
+        </button>
+      </div>
       <p>
         {cleanSnippetForDisplay(snippet.slice(0, snippetOffset))}
         <mark className="backlink-snippet-mark">{matchText}</mark>
         {cleanSnippetForDisplay(snippet.slice(snippetOffset + matchText.length))}
       </p>
-      <button
-        className="graph-icon-button graph-mention-link-button"
-        type="button"
-        aria-label="添加链接"
-        disabled={disabled}
-        aria-busy={busy}
-        onClick={onLink}
-      >
-        {busy ? (
-          <Loader2 size={14} strokeWidth={1.8} className="spin-icon" />
-        ) : (
-          <Link2 size={14} strokeWidth={1.8} />
-        )}
-      </button>
     </article>
   );
 }

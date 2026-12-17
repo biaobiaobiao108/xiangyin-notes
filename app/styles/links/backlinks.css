@@ -102,8 +102,17 @@
   padding: 1px 4px;
 }
 
-.graph-mention-link-button {
+.graph-mention-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.graph-mention-head strong {
+  flex: 1;
+  min-width: 0;
+}
+.graph-mention-head .graph-mention-link-button {
   width: 28px;
   height: 28px;
-  margin-top: 8px;
+  flex: none;
 }
