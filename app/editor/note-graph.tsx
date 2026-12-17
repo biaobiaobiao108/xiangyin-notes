@@ -24,6 +24,7 @@ function References({ node }: { node: GraphNode }) {
   const [offset, setOffset] = useState(0);
   const [retry, setRetry] = useState(0);
   const [loading, setLoading] = useState(true);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     const controller = new AbortController();
     api
@@ -41,6 +42,27 @@ function References({ node }: { node: GraphNode }) {
       });
     return () => controller.abort();
   }, [node.id, offset, retry]);
+  useEffect(() => {
+    const sentinel = sentinelRef.current;
+    if (!sentinel || !more || loading || error) return;
+    const loadNext = () => {
+      if (refs.length === offset) return;
+      setLoading(true);
+      setOffset(refs.length);
+    };
+    if (typeof IntersectionObserver === "undefined") {
+      loadNext();
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) loadNext();
+      },
+      { root: sentinel.closest("#graph-references"), rootMargin: "0px 0px 240px 0px" },
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [more, loading, error, refs.length, offset]);
   return (
     <>
       {refs.map((ref, i) => {
@@ -66,6 +88,7 @@ function References({ node }: { node: GraphNode }) {
           </article>
         );
       })}
+      <div ref={sentinelRef} aria-hidden="true" />
       {loading ? (
         <p role="status">正在加载引用…</p>
       ) : error ? (
@@ -78,16 +101,6 @@ function References({ node }: { node: GraphNode }) {
           }}
         >
           加载引用失败，重试
-        </button>
-      ) : more ? (
-        <button
-          className="graph-action-button"
-          onClick={() => {
-            setLoading(true);
-            setOffset(refs.length);
-          }}
-        >
-          更多引用
         </button>
       ) : !refs.length ? (
         <p>暂无引用</p>
@@ -435,30 +448,30 @@ export default function NoteGraph({
               </header>
               <div className="graph-buttons">
                 <button
-                  className="graph-action-button is-primary"
+                  className="graph-icon-button"
+                  aria-label={`打开笔记：${cleanDisplayTitle(node.title)}`}
                   onClick={() => onOpen(sourceId(node))}
                 >
                   <ExternalLink size={16} strokeWidth={1.8} />
-                  打开笔记
                 </button>
                 {!node.mention && !graph.nodesFull && expansion !== null && (
                   <button
-                    className="graph-action-button"
+                    className="graph-icon-button"
+                    aria-label={expansion ? "继续展开关联" : "展开关联"}
                     disabled={loading || !!pending}
                     onClick={() => load(node.id, expansion ?? 0)}
                   >
                     <Network size={16} strokeWidth={1.8} />
-                    {expansion ? "继续展开" : "展开关联"}
                   </button>
                 )}
                 {sourceId(node) !== center && (
                   <button
-                    className="graph-action-button"
+                    className="graph-icon-button"
+                    aria-label="以此笔记为中心"
                     disabled={!!pending}
                     onClick={() => reset(sourceId(node))}
                   >
                     <Focus size={16} strokeWidth={1.8} />
-                    以此为中心
                   </button>
                 )}
               </div>

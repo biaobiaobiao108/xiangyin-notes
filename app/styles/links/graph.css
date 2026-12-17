@@ -24,9 +24,6 @@
   align-items: center;
   gap: 4px;
 }
-.graph-buttons {
-  flex-wrap: wrap;
-}
 .graph-action-button {
   display: inline-flex;
   align-items: center;
@@ -55,15 +52,31 @@
   background: var(--surface-hover);
   color: var(--ink);
 }
-.graph-action-button.is-primary {
-  background: var(--accent-soft);
-  color: var(--accent-ink);
-}
-.graph-action-button.is-primary:hover:not(:disabled) {
-  background: var(--surface-hover);
-  color: var(--accent-ink);
-}
 .graph-action-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.graph-icon-button {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    background-color var(--motion-fast),
+    color var(--motion-fast),
+    transform var(--motion-micro);
+}
+.graph-icon-button:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--ink);
+}
+.graph-icon-button:disabled {
   opacity: 0.6;
   cursor: not-allowed;
 }
@@ -202,6 +215,9 @@
 @media (prefers-reduced-motion: no-preference) {
   .graph-action-button:active:not(:disabled) {
     transform: scale(0.985);
+  }
+  .graph-icon-button:active:not(:disabled) {
+    transform: scale(0.94);
   }
 }
 .graph-detail header {

@@ -47,14 +47,14 @@ test("overlapping labels give way to the center, then appear when separated", ()
   expect(placeGraphLabels({ ...layout, previous: first })).toEqual(new Set([1, -2, 3]));
 });
 
-test("default placement excludes mention points, which keep only their focus label", () => {
+test("default placement labels spaced points including mention points", () => {
   const screen = [
     { x: 250, y: 200 },
     { x: 350, y: 200 },
     { x: 450, y: 200 },
     { x: 550, y: 200 },
   ];
-  const layout = {
+  const placed = placeGraphLabels({
     width: 800,
     height: 400,
     scale: 1,
@@ -62,16 +62,9 @@ test("default placement excludes mention points, which keep only their focus lab
     order: [0, 1, 2, 3],
     radius: () => 5,
     halfWidth: () => 24,
-    previous: new Set<number>([3, -4]),
-    unlabeled: [false, true, false, true],
-  };
-  const placed = placeGraphLabels(layout);
-  expect(placed.has(2)).toBe(false);
-  expect(placed.has(-2)).toBe(false);
-  expect(placed.has(4)).toBe(false);
-  expect(placed.has(-4)).toBe(false);
-  expect(placed.has(1) || placed.has(-1)).toBe(true);
-  expect(placed.has(3) || placed.has(-3)).toBe(true);
+    previous: new Set<number>(),
+  });
+  for (const i of [0, 1, 2, 3]) expect(placed.has(i + 1) || placed.has(-i - 1)).toBe(true);
 });
 
 test("focus crossfades from the visible weights and stops scheduling at rest", () => {

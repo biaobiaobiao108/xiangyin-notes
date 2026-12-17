@@ -382,7 +382,6 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
         radius,
         halfWidth,
         previous: placement,
-        unlabeled: mentions,
       });
       titles.set(placement, now);
       labelsDirty = false;

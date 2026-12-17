@@ -32,8 +32,9 @@ export function GraphMention({
         {cleanSnippetForDisplay(snippet.slice(snippetOffset + matchText.length))}
       </p>
       <button
-        className="graph-action-button graph-mention-link-button"
+        className="graph-icon-button graph-mention-link-button"
         type="button"
+        aria-label="添加链接"
         disabled={disabled}
         aria-busy={busy}
         onClick={onLink}
@@ -43,7 +44,6 @@ export function GraphMention({
         ) : (
           <Link2 size={16} strokeWidth={1.8} />
         )}
-        添加链接
       </button>
     </article>
   );

@@ -9,8 +9,6 @@ type LabelLayout = {
   radius: (i: number) => number;
   halfWidth: (i: number) => number;
   previous: ReadonlySet<number>;
-  // Mention points are labeled only through the focus path, never by default placement.
-  unlabeled?: readonly boolean[];
 };
 
 export function labelX(x: number, halfWidth: number, width: number) {
@@ -27,7 +25,6 @@ export function placeGraphLabels({
   radius,
   halfWidth,
   previous,
-  unlabeled,
 }: LabelLayout) {
   const placed = new Set<number>();
   const occupied = [{ x: width / 2, y: height - 38, w: 96, h: 26 }];
@@ -40,7 +37,6 @@ export function placeGraphLabels({
   const nodeEnd = occupied.length;
   const limit = Math.max(5, Math.ceil(((width * height) / 13000) * Math.min(2, scale)));
   function place(i: number, side: number) {
-    if (unlabeled?.[i]) return;
     const p = screen[i];
     if (!p || p.x < 0 || p.x > width || p.y < 0 || p.y > height) return;
     const w = halfWidth(i);
