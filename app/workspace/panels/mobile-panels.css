@@ -23,12 +23,10 @@
     flex-shrink: 0;
     padding: 0;
     border: 0;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     color: var(--accent);
-    background: var(--surface-glass-soft);
+    background: var(--surface-float);
     box-shadow: var(--shadow-xs);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
   }
   .mobile-compose-button:active,
   .mobile-plain-button:active {
@@ -59,14 +57,14 @@
     display: flex;
     flex: none;
     align-items: center;
-    gap: 10px;
+    gap: 12px;
     min-height: calc(64px + env(safe-area-inset-top));
     margin: 0;
     padding: env(safe-area-inset-top) max(20px, env(safe-area-inset-right)) 0
       max(20px, env(safe-area-inset-left));
     border-bottom: 1px solid var(--line);
     color: var(--ink);
-    font-size: 20px;
+    font-size: var(--text-display);
     font-weight: 650;
     line-height: 1.25;
     letter-spacing: -0.025em;
@@ -79,10 +77,10 @@
   .mobile-logout-button {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 12px;
     min-height: 44px;
     margin-top: 24px;
-    padding: 8px 14px;
+    padding: 8px 16px;
     border: 0;
     border-radius: var(--radius-sm);
     color: var(--muted);
@@ -101,7 +99,7 @@
   }
   .mobile-home-group ul {
     margin: 0;
-    padding: 5px 0;
+    padding: 4px 0;
     list-style: none;
   }
   .mobile-home-group li {
@@ -125,7 +123,7 @@
     min-width: 0;
     width: 100%;
     min-height: 61px;
-    padding: 10px 16px;
+    padding: 12px 16px;
     color: var(--ink);
     background: transparent;
     border: 0;
@@ -152,11 +150,11 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 17px;
+    font-size: var(--text-title);
   }
   .mobile-notebook-count {
     color: var(--muted);
-    font-size: 15px;
+    font-size: var(--text-body);
     font-variant-numeric: tabular-nums;
   }
   .mobile-notebook-chevron {
@@ -172,7 +170,7 @@
   }
   .mobile-home-section-heading h2 {
     margin: 0;
-    font-size: 18px;
+    font-size: var(--text-title);
     font-weight: 600;
   }
   .mobile-plain-button {
@@ -233,12 +231,12 @@
     gap: 0;
   }
   .mobile-notebooks-empty {
-    padding: 24px 18px;
+    padding: 24px 16px;
     border-radius: var(--radius-lg);
     background: var(--surface);
     color: var(--muted);
     text-align: center;
-    font-size: 14px;
+    font-size: var(--text-body);
   }
   .mobile-notebooks-empty p {
     margin: 0 0 12px;
@@ -250,7 +248,7 @@
     border-radius: var(--radius-sm);
     background: var(--accent-soft);
     color: var(--accent);
-    font-size: 15px;
+    font-size: var(--text-body);
   }
   .mobile-bottom-bar {
     position: absolute;
@@ -259,7 +257,7 @@
     align-items: center;
     gap: 12px;
     min-width: 0;
-    padding: 12px max(18px, env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom))
+    padding: 12px max(16px, env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom))
       max(18px, env(safe-area-inset-left));
     z-index: 5;
     background: transparent;
@@ -270,22 +268,20 @@
     min-width: 0;
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 12px;
     min-height: 50px;
     padding: 0 0 0 16px;
-    background: var(--surface-glass-soft);
+    background: var(--surface-float);
     border: 0;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     color: var(--muted);
     box-shadow: var(--shadow-xs);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
   }
   .mobile-bottom-search > svg {
     flex-shrink: 0;
   }
   .mobile-bottom-search:focus-within {
-    background: var(--surface-glass-medium);
+    background: var(--surface-float);
     color: var(--accent);
   }
   .mobile-bottom-search input {
@@ -297,7 +293,7 @@
     outline: none;
     color: var(--ink);
     background: transparent;
-    font-size: 16px;
+    font-size: var(--text-body-lg);
     -webkit-appearance: none;
     appearance: none;
   }
@@ -312,7 +308,7 @@
     min-height: 44px;
     flex-shrink: 0;
     padding: 0;
-    margin-right: 3px;
+    margin-right: 4px;
     border: 0;
     border-radius: 50%;
     background: transparent;

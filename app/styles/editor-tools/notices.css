@@ -1,9 +1,9 @@
 .dialog-field {
   display: grid;
-  gap: 7px;
-  margin: 0 24px 22px;
+  gap: 8px;
+  margin: 0 24px 24px;
   color: var(--ink);
-  font-size: 0.78rem;
+  font-size: var(--text-body-sm);
   font-weight: 600;
 }
 .dialog-field input {
@@ -22,15 +22,15 @@
   box-shadow: 0 0 0 3px var(--focus-soft);
 }
 .dialog-error {
-  margin: -10px 24px 20px;
+  margin: -12px 24px 20px;
   color: var(--danger);
-  font-size: 0.76rem;
+  font-size: var(--text-meta);
   line-height: 1.4;
 }
 .dialog-actions {
   display: flex;
   justify-content: flex-end;
-  gap: 9px;
+  gap: 8px;
   padding: 0 24px 24px;
 }
 .dialog-actions .primary-button,
@@ -43,7 +43,7 @@
   border: 0;
   background: transparent;
   color: var(--accent-dark);
-  font-size: 0.75rem;
+  font-size: var(--text-meta);
 }
 .text-button:hover {
   color: var(--accent-dark);
@@ -106,18 +106,16 @@
   display: grid;
   grid-template-columns: 18px minmax(0, 1fr) 28px;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   width: fit-content;
   max-width: 100%;
   padding: 8px 8px 8px 12px;
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-md);
-  background: var(--surface-glass);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: var(--surface-float);
   box-shadow: var(--shadow-sm);
   color: var(--ink);
-  font-size: 0.8125rem;
+  font-size: var(--text-body-sm);
   line-height: 1.5;
   animation: toast-in var(--motion-panel) var(--motion-ease-out) both;
 }
@@ -161,7 +159,7 @@
   height: 28px;
   padding: 0;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   color: var(--muted);
   background: transparent;
 }
@@ -173,7 +171,7 @@
 .dialog-error {
   margin: 12px 0 0;
   color: var(--danger);
-  font-size: 0.8125rem;
+  font-size: var(--text-body-sm);
   line-height: 1.5;
 }
 @keyframes toast-in {
@@ -189,10 +187,10 @@
 .app-loading {
   display: grid;
   place-items: center;
-  gap: 13px;
+  gap: 12px;
   min-height: 100dvh;
   color: var(--muted);
-  font-size: 0.86rem;
+  font-size: var(--text-body);
 }
 .loading-ring {
   width: 22px;
@@ -238,7 +236,7 @@
 
 .app-error-header h1 {
   margin: 0;
-  font-size: 1.25rem;
+  font-size: var(--text-display);
   font-weight: 700;
   color: var(--ink);
   letter-spacing: -0.01em;
@@ -247,19 +245,19 @@
 .app-error-message {
   margin: 0 0 16px;
   color: var(--quiet-ink);
-  font-size: 0.875rem;
+  font-size: var(--text-body);
   line-height: 1.6;
 }
 
 .app-error-details {
   margin-bottom: 20px;
-  padding: 10px 12px;
+  padding: 12px 12px;
   border-radius: var(--radius-sm);
   background: var(--surface-code);
   border: 1px solid var(--line);
   color: var(--danger);
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 0.78rem;
+  font-size: var(--text-body-sm);
   line-height: 1.45;
   word-break: break-all;
   max-height: 140px;
@@ -269,7 +267,7 @@
 .app-error-actions {
   display: flex;
   justify-content: flex-end;
-  gap: 10px;
+  gap: 12px;
 }
 
 .editor-error-pane {
@@ -291,15 +289,15 @@
 }
 
 .editor-error-card h3 {
-  margin: 0 0 10px;
-  font-size: 1.05rem;
+  margin: 0 0 12px;
+  font-size: var(--text-body-lg);
   font-weight: 700;
   color: var(--ink);
 }
 
 .editor-error-card p {
-  margin: 0 0 14px;
+  margin: 0 0 16px;
   color: var(--muted);
-  font-size: 0.84rem;
+  font-size: var(--text-body-sm);
   line-height: 1.55;
 }

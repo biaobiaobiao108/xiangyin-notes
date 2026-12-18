@@ -4,8 +4,8 @@
   }
   .tasks-toolbar {
     min-height: 52px;
-    gap: 6px;
-    padding: 7px max(16px, env(safe-area-inset-right)) 7px max(16px, env(safe-area-inset-left));
+    gap: 8px;
+    padding: 8px max(16px, env(safe-area-inset-right)) 8px max(16px, env(safe-area-inset-left));
   }
   .app-shell[data-mobile-page] .tasks-header .list-header-main {
     grid-column: auto;
@@ -21,7 +21,7 @@
     align-items: center;
     gap: 2px;
     margin-right: 2px;
-    padding: 0 6px 0 0;
+    padding: 0 8px 0 0;
     border: 0;
     background: transparent;
     color: var(--muted);
@@ -53,8 +53,6 @@
   .app-shell[data-mobile-page] .tasks-note-group-header,
   .app-shell[data-mobile-page] .tasks-virtual-group-marker {
     background: var(--canvas);
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
   }
   .app-shell[data-mobile-page] .tasks-virtual-sticky-header,
   .app-shell[data-mobile-page] .tasks-virtual-group-marker {
@@ -90,8 +88,6 @@
   .app-shell[data-mobile-page] .note-list-group-header,
   .app-shell[data-mobile-page] .note-list-virtual-group-marker {
     background: var(--canvas);
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
   }
   .app-shell[data-mobile-page]
     .note-row-swipe:not(.is-swipe-open)
@@ -99,14 +95,14 @@
     background: var(--canvas);
   }
   .app-shell[data-mobile-page] .note-row-title {
-    font-size: 1.0625rem;
+    font-size: var(--text-body-lg);
   }
   .app-shell[data-mobile-page] .note-row-preview {
-    font-size: 0.9375rem;
+    font-size: var(--text-body);
     line-height: 1.55;
   }
   .app-shell[data-mobile-page] .note-row-meta {
-    font-size: 0.8125rem;
+    font-size: var(--text-body-sm);
   }
   .note-row:has(.note-row-thumbnail),
   .note-row.has-thumbnail {
@@ -132,17 +128,17 @@
   }
   .editor-back {
     flex: none;
-    margin-left: -6px;
+    margin-left: -8px;
   }
   .editor-header-start .editor-meta {
     display: none;
   }
   .editor-header-title {
-    font-size: 0.74rem;
+    font-size: var(--text-meta);
   }
   .editor-meta {
-    gap: 5px;
-    font-size: 0.68rem;
+    gap: 4px;
+    font-size: var(--text-caption);
   }
   .editor-actions {
     gap: 2px;
@@ -153,46 +149,46 @@
     height: 28px;
     flex-basis: 28px;
     gap: 0;
-    margin-right: 6px;
+    margin-right: 8px;
   }
   .editor-document {
     width: calc(100% - 40px);
-    padding: 38px 0 148px;
+    padding: 40px 0 148px;
   }
   .note-title-input {
-    font-size: 2rem;
+    font-size: var(--text-display);
   }
   .note-prose {
-    font-size: 1rem;
+    font-size: var(--text-body-lg);
   }
   .editor-floating-tools {
     right: 16px;
     bottom: max(16px, env(safe-area-inset-bottom));
   }
   .editor-stats-pill {
-    padding-inline: 11px;
+    padding-inline: 12px;
   }
   .editor-stat {
-    font-size: 0.7rem;
+    font-size: var(--text-meta);
   }
   .editor-stat.is-primary .editor-stat-value {
-    font-size: 0.8rem;
+    font-size: var(--text-body-sm);
   }
   .editor-stat.is-secondary .editor-stat-value {
-    font-size: 0.71rem;
+    font-size: var(--text-meta);
   }
   .editor-stat.is-secondary .editor-stat-label {
-    font-size: 0.66rem;
+    font-size: var(--text-caption);
   }
   .outline-trigger {
-    padding-inline: 11px;
-    font-size: 0.74rem;
+    padding-inline: 12px;
+    font-size: var(--text-meta);
   }
   .note-outline-header {
-    padding-inline: 17px;
+    padding-inline: 16px;
   }
   .note-outline-scroll {
-    padding: 14px 17px 24px;
+    padding: 16px 16px 24px;
   }
   .empty-editor {
     min-height: 82dvh;
@@ -213,14 +209,14 @@
   }
   .backlinks-dialog-header {
     height: 50px;
-    padding: 0 10px 0 14px;
+    padding: 0 12px 0 16px;
     gap: 8px;
   }
   .backlinks-dialog-title {
-    font-size: 0.95rem;
+    font-size: var(--text-body);
   }
   .auth-card {
-    padding: 28px 22px;
+    padding: 28px 24px;
   }
   .system-notices {
     right: 16px;
@@ -247,6 +243,6 @@
   .dialog-field input,
   .editor-replace-field input,
   .kanban-dialog-search input {
-    font-size: 16px;
+    font-size: var(--text-body-lg);
   }
 }

@@ -19,10 +19,10 @@
 }
 .auth-card {
   width: min(430px, 100%);
-  padding: 34px;
+  padding: 36px;
   border: 1px solid var(--border);
-  border-radius: 16px;
-  background: var(--surface-glass-soft);
+  border-radius: var(--radius-lg);
+  background: var(--surface-float);
   box-shadow: 0 20px 44px rgba(51, 59, 53, 0.08);
 }
 .auth-card-copy h1 {
@@ -32,9 +32,9 @@
   letter-spacing: 0;
 }
 .auth-card-copy p {
-  margin: 10px 0 26px;
+  margin: 12px 0 24px;
   color: var(--muted);
-  font-size: 0.9rem;
+  font-size: var(--text-body);
   line-height: 1.55;
 }
 .auth-form {
@@ -43,9 +43,9 @@
 }
 .field {
   display: grid;
-  gap: 7px;
+  gap: 8px;
   color: var(--ink);
-  font-size: 0.8rem;
+  font-size: var(--text-body-sm);
   font-weight: 600;
 }
 .field input {
@@ -57,7 +57,7 @@
   outline: 0;
   background: var(--surface);
   color: var(--ink);
-  font-size: 0.9rem;
+  font-size: var(--text-body);
   transition:
     border-color var(--motion-fast) var(--motion-ease-out),
     box-shadow var(--motion-fast) var(--motion-ease-out);
@@ -70,7 +70,7 @@
   position: relative;
 }
 .password-input input {
-  padding-right: 42px;
+  padding-right: 44px;
 }
 .password-toggle {
   position: absolute;
@@ -81,7 +81,7 @@
   height: 36px;
   place-items: center;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--muted);
   cursor: pointer;
@@ -100,8 +100,8 @@
   transform: scale(0.94);
 }
 .form-error {
-  margin: -7px 0 0;
-  font-size: 0.76rem;
+  margin: -8px 0 0;
+  font-size: var(--text-meta);
   line-height: 1.4;
 }
 .form-error {
@@ -117,20 +117,20 @@
   width: 40px;
   height: 40px;
   place-items: center;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   background: var(--accent-soft);
   color: var(--accent-dark);
 }
 .config-panel h2 {
   margin: 0;
   color: var(--ink);
-  font-size: 1rem;
+  font-size: var(--text-body-lg);
   letter-spacing: 0;
 }
 .config-panel p {
   margin: 0;
   color: var(--muted);
-  font-size: 0.82rem;
+  font-size: var(--text-body-sm);
   line-height: 1.5;
 }
 .config-variable-list {
@@ -141,9 +141,9 @@
 }
 .config-variable-list code {
   display: block;
-  padding: 10px 12px;
+  padding: 12px 12px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--surface-config-code);
   color: var(--accent-dark);
   font:
@@ -166,5 +166,5 @@
 .auth-footnote {
   margin: 20px 0 0;
   color: var(--soft-muted);
-  font-size: 0.74rem;
+  font-size: var(--text-meta);
 }

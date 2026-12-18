@@ -167,7 +167,7 @@ export const slashCommands: SlashCommandItem[] = [
   {
     id: "inline-code",
     label: "行内代码",
-    description: "从光标处开始使用行内代码",
+    description: "`文本`",
     keywords: ["inline code", "code", "行内代码"],
     icon: Code,
     action: "inlineCode",
@@ -185,7 +185,7 @@ export const slashCommands: SlashCommandItem[] = [
   {
     id: "blockquote",
     label: "引用",
-    description: "将当前段落设为引用块",
+    description: "> 引用",
     keywords: ["quote", "blockquote", "引用"],
     icon: Quote,
     action: "blockquote",
@@ -194,7 +194,7 @@ export const slashCommands: SlashCommandItem[] = [
   {
     id: "code-block",
     label: "代码块",
-    description: "插入代码围栏",
+    description: "```",
     keywords: ["code", "fence", "代码"],
     icon: Code2,
     action: "codeBlock",

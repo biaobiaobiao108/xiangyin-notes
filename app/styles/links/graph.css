@@ -14,7 +14,7 @@
 .graph-empty,
 .graph-status {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-meta);
   font-weight: 500;
 }
 .graph-controls,
@@ -28,14 +28,14 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 8px;
   min-height: 32px;
-  padding: 0 10px;
+  padding: 0 12px;
   border: 0;
   border-radius: var(--radius-sm);
   background: var(--surface-muted);
   color: var(--quiet-ink);
-  font-size: 13px;
+  font-size: var(--text-body-sm);
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
@@ -109,7 +109,7 @@
   position: absolute;
   inset: 0;
   overflow: clip;
-  transition: inset var(--detail-duration) ease-in-out;
+  transition: inset var(--detail-duration) var(--motion-ease-out);
 }
 .note-graph canvas {
   width: 100cqw;
@@ -140,7 +140,7 @@
   min-width: 48px;
   text-align: center;
   font-variant-numeric: tabular-nums;
-  font-size: 13px;
+  font-size: var(--text-body-sm);
 }
 .graph-controls .icon-button {
   width: 32px;
@@ -191,7 +191,7 @@
   border-left: 1px solid var(--border);
   box-shadow: -4px 0 16px var(--border-soft);
   transition:
-    opacity var(--detail-duration) ease-out,
+    opacity var(--detail-duration) var(--motion-ease-out),
     transform var(--detail-duration) var(--motion-ease-out);
 }
 .graph-detail[data-closing] {
@@ -223,7 +223,7 @@
 .graph-detail header {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 .graph-detail-topline {
   display: flex;
@@ -253,7 +253,7 @@
   -webkit-line-clamp: 1;
 }
 .graph-detail h3 {
-  font-size: 1.04rem;
+  font-size: var(--text-title);
   line-height: 1.46;
   margin: 0;
 }
@@ -282,15 +282,15 @@
   overflow-wrap: anywhere;
 }
 .graph-detail strong {
-  font-size: 13px;
+  font-size: var(--text-body-sm);
   font-weight: 600;
   color: var(--accent-ink);
 }
 .graph-detail p {
-  font-size: 13px;
+  font-size: var(--text-body-sm);
   line-height: 1.65;
   color: var(--quiet-ink);
-  margin: 6px 0 0;
+  margin: 8px 0 0;
 }
 .graph-detail :disabled,
 .graph-actions :disabled {

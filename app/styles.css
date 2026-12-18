@@ -7,6 +7,7 @@
 @import "./styles/note-tags.css" layer(primitives);
 @import "./styles/shell/layout.css" layer(components);
 @import "./styles/shell/controls.css" layer(components);
+@import "./styles/shell/search-toggle.css" layer(components);
 @import "./styles/shell/header.css" layer(components);
 @import "./styles/shell/context-menu.css" layer(components);
 @import "./styles/lists/tasks.css" layer(components);

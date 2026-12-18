@@ -6,11 +6,11 @@
 .editor-replace-panel {
   display: grid;
   width: min(420px, calc(100vw - 32px));
-  gap: 9px;
+  gap: 8px;
   padding: 12px;
   border: 1px solid var(--border-strong);
-  border-radius: 16px;
-  background: var(--surface-glass);
+  border-radius: var(--radius-lg);
+  background: var(--surface-float);
   box-shadow:
     0 12px 30px rgba(39, 47, 41, 0.14),
     0 2px 7px rgba(39, 47, 41, 0.06);
@@ -19,7 +19,7 @@
 }
 .editor-replace-fields {
   display: grid;
-  gap: 7px;
+  gap: 8px;
 }
 .editor-replace-field {
   display: grid;
@@ -28,21 +28,21 @@
   gap: 8px;
   min-height: 36px;
   color: var(--muted);
-  font-size: 0.72rem;
+  font-size: var(--text-meta);
 }
 .editor-replace-field input {
   width: 100%;
   min-width: 0;
   min-height: 36px;
   box-sizing: border-box;
-  padding: 0 10px;
+  padding: 0 12px;
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   outline: none;
   background: var(--surface);
   color: var(--ink);
   font: inherit;
-  font-size: 0.78rem;
+  font-size: var(--text-body-sm);
   transition:
     border-color var(--motion-fast) var(--motion-ease-out),
     box-shadow var(--motion-fast) var(--motion-ease-out);
@@ -57,27 +57,27 @@
 .editor-replace-actions {
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   min-width: 0;
 }
 .editor-replace-result {
   flex: 1 1 auto;
   min-width: 0;
-  padding-inline: 2px 6px;
+  padding-inline: 2px 8px;
   color: var(--muted);
-  font-size: 0.7rem;
+  font-size: var(--text-meta);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .editor-replace-action {
   min-height: 30px;
-  padding: 0 10px;
+  padding: 0 12px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--surface);
   color: var(--ink);
   font: inherit;
-  font-size: 0.7rem;
+  font-size: var(--text-meta);
   white-space: nowrap;
   cursor: pointer;
   transition:
@@ -143,7 +143,7 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 0 14px;
+  padding: 0 16px;
   color: var(--muted);
   line-height: 1;
   text-align: center;
@@ -153,12 +153,12 @@
   display: inline-flex;
   align-items: baseline;
   gap: 4px;
-  font-size: 0.74rem;
+  font-size: var(--text-meta);
   line-height: 1.15;
 }
 .editor-stat.is-primary .editor-stat-value {
   color: var(--ink);
-  font-size: 0.84rem;
+  font-size: var(--text-body-sm);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -167,25 +167,25 @@
 }
 .editor-stat.is-secondary .editor-stat-value {
   color: var(--muted);
-  font-size: 0.75rem;
+  font-size: var(--text-meta);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 .editor-stat.is-secondary .editor-stat-label {
   color: var(--soft-muted);
-  font-size: 0.7rem;
+  font-size: var(--text-meta);
 }
 .editor-stat-divider {
   color: var(--border-strong);
-  font-size: 0.85rem;
+  font-size: var(--text-body-sm);
 }
 .outline-trigger {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding: 0 13px;
+  gap: 8px;
+  padding: 0 12px;
   color: var(--muted);
-  font-size: 0.75rem;
+  font-size: var(--text-meta);
   cursor: pointer;
   transition:
     transform var(--motion-fast) var(--motion-ease-out),
@@ -210,12 +210,12 @@
 
 .note-outline-header {
   flex: none;
-  gap: 10px;
+  gap: 12px;
 }
 
 .outline-back-button {
   flex: none;
-  gap: 5px;
+  gap: 4px;
   margin-left: 12px;
   white-space: nowrap;
   transition:
@@ -326,11 +326,11 @@
   min-width: 0;
   height: 32px;
   min-height: 32px;
-  padding: 5px 6px 5px calc(6px + var(--outline-indent));
+  padding: 4px 8px 4px calc(8px + var(--outline-indent));
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: var(--text-body-sm);
   font-weight: var(--outline-weight);
   letter-spacing: 0;
   background: transparent;
@@ -354,7 +354,7 @@
 }
 
 .note-outline-panel:not(.is-floating) .editor-outline-item button {
-  font-size: 0.9rem;
+  font-size: var(--text-body);
 }
 
 .outline-item-title {
@@ -375,12 +375,12 @@
   padding: 48px 16px;
   text-align: center;
   color: var(--muted);
-  font-size: 0.84rem;
+  font-size: var(--text-body-sm);
   line-height: 1.6;
 }
 .editor-outline-empty code {
-  padding: 2px 6px;
-  border-radius: 4px;
+  padding: 2px 8px;
+  border-radius: var(--radius-xs);
   background: var(--outline-code-surface);
   color: var(--accent-dark);
   font:
@@ -412,12 +412,12 @@
   width: 66px;
   height: 66px;
   place-items: center;
-  margin-bottom: 22px;
+  margin-bottom: 24px;
   border: 1px solid var(--accent-border);
-  border-radius: 19px;
+  border-radius: var(--radius-lg);
   background: var(--accent-soft);
   color: var(--accent);
-  font-size: 33px;
+  font-size: var(--text-display);
   transform: rotate(-7deg);
 }
 .empty-editor h1 {
@@ -429,12 +429,12 @@
 .empty-editor p {
   margin: 12px 0 24px;
   color: var(--muted);
-  font-size: 0.96rem;
+  font-size: var(--text-body-lg);
 }
 .empty-shortcut {
   margin-top: 16px;
   color: var(--soft-muted);
-  font-size: 0.76rem;
+  font-size: var(--text-meta);
 }
 
 dialog {
@@ -443,6 +443,4 @@ dialog {
 }
 dialog::backdrop {
   background: var(--backdrop);
-  -webkit-backdrop-filter: blur(8px);
-  backdrop-filter: blur(8px);
 }

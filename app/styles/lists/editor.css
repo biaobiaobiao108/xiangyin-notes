@@ -12,8 +12,6 @@
   display: grid;
   place-items: center;
   background: var(--editor-switch-backdrop);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
   opacity: 0;
   pointer-events: none;
   transform: translateY(5px);
@@ -30,12 +28,12 @@
 .editor-switch-card {
   display: grid;
   justify-items: center;
-  gap: 15px;
+  gap: 16px;
   width: min(300px, calc(100% - 48px));
-  padding: 30px 24px;
+  padding: 32px 24px;
   border: 1px solid var(--editor-switch-border);
-  border-radius: 18px;
-  background: var(--surface-glass-medium);
+  border-radius: var(--radius-lg);
+  background: var(--surface-float);
   box-shadow: 0 14px 34px rgba(39, 47, 41, 0.07);
   color: var(--muted);
 }
@@ -45,10 +43,10 @@
   height: 48px;
   place-items: center;
   border: 1px solid var(--accent-border);
-  border-radius: 15px;
+  border-radius: var(--radius-lg);
   background: var(--accent-soft);
   color: var(--accent);
-  font-size: 25px;
+  font-size: var(--text-display);
   transform: rotate(-7deg);
 }
 .editor-switch-lines {
@@ -59,7 +57,7 @@
 .editor-switch-lines span {
   display: block;
   height: 9px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--editor-switch-line);
 }
 .editor-switch-lines span:first-child {
@@ -70,17 +68,15 @@
 }
 .editor-switch-card strong {
   color: var(--ink);
-  font-size: 0.84rem;
+  font-size: var(--text-body-sm);
   font-weight: 600;
 }
 .editor-header {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, min(36vw, 360px)) minmax(0, 1fr);
   justify-content: normal;
-  padding: 0 34px;
-  background: var(--surface-glass);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  padding: 0 36px;
+  background: var(--surface-float);
   border-bottom: 1px solid var(--line);
   transition:
     opacity var(--motion-panel) var(--motion-ease-out),
@@ -92,9 +88,7 @@
   left: 0;
   right: 0;
   z-index: 10;
-  background: var(--surface-glass);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background: var(--surface-float);
   opacity: 0;
   pointer-events: auto;
   transform: translateY(-8px);
@@ -112,7 +106,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--quiet-ink);
-  font-size: 0.8125rem;
+  font-size: var(--text-body-sm);
   font-weight: 500;
   letter-spacing: 0.01em;
   line-height: 1.2;
@@ -128,7 +122,7 @@
   min-width: 0;
   gap: 8px;
   color: var(--soft-muted);
-  font-size: 0.76rem;
+  font-size: var(--text-meta);
   white-space: nowrap;
 }
 .editor-meta strong {
@@ -139,7 +133,7 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
 }
 .editor-actions .icon-button {
@@ -158,10 +152,10 @@
 .save-status {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  margin-right: 10px;
+  gap: 8px;
+  margin-right: 12px;
   color: var(--soft-muted);
-  font-size: 0.74rem;
+  font-size: var(--text-meta);
 }
 .save-status--icon {
   display: inline-grid;
@@ -170,10 +164,10 @@
   flex: 0 0 28px;
   place-items: center;
   gap: 0;
-  margin-right: 6px;
+  margin-right: 8px;
   padding: 0;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   font-size: 0;
   line-height: 1;
 }

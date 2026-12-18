@@ -62,7 +62,7 @@
   min-height: 28px;
   padding: 0;
   border: 1px solid var(--scrollbar-thumb-border);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   appearance: none;
   background: var(--scrollbar-thumb);
   box-shadow: 0 1px 5px rgba(39, 47, 41, 0.06);
@@ -125,7 +125,7 @@
   inset-inline: 0;
   inset-block: auto 2px;
   height: 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--border-soft);
 }
 .floating-scrollbar--horizontal .floating-scrollbar-thumb {

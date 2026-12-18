@@ -21,8 +21,6 @@
 }
 
 .backlinks-dialog::backdrop {
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
   transition: opacity var(--motion-panel) ease-out;
 }
 
@@ -57,7 +55,7 @@
   gap: 12px;
   flex-shrink: 0;
   height: 56px;
-  padding: 0 16px 0 22px;
+  padding: 0 16px 0 24px;
   border-bottom: none;
   background: var(--surface);
 }
@@ -73,7 +71,7 @@
 .backlinks-dialog-title {
   margin: 0;
   color: var(--ink);
-  font-size: 1.05rem;
+  font-size: var(--text-body-lg);
   font-weight: 700;
   letter-spacing: 0;
   white-space: nowrap;
@@ -88,10 +86,10 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 12px;
   padding: 48px 16px;
   color: var(--muted);
-  font-size: 0.88rem;
+  font-size: var(--text-body);
 }
 
 .backlink-snippet-mark {

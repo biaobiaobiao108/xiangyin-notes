@@ -18,11 +18,7 @@
   --surface-subtle: light-dark(#eeebe4, #262a2c);
   --cover-surface: light-dark(#eef0ec, #262a2c);
   --surface-keyboard: light-dark(#f2efe8, #2a2e30);
-  --surface-glass: light-dark(rgba(250, 249, 246, 0.96), rgba(31, 34, 36, 0.96));
-  --surface-glass-strong: light-dark(rgba(250, 249, 246, 0.98), rgba(31, 34, 36, 0.98));
-  --surface-glass-menu: light-dark(rgba(250, 249, 246, 0.96), rgba(31, 34, 36, 0.96));
-  --surface-glass-medium: light-dark(rgba(250, 249, 246, 0.92), rgba(31, 34, 36, 0.94));
-  --surface-glass-soft: light-dark(rgba(250, 249, 246, 0.88), rgba(31, 34, 36, 0.9));
+  --surface-float: light-dark(rgba(250, 249, 246, 0.97), rgba(31, 34, 36, 0.97));
   --control-hover: light-dark(rgba(240, 237, 229, 0.8), #292d30);
   --control-hover-soft: light-dark(rgba(240, 237, 229, 0.6), #292d30);
   --surface-search: light-dark(rgba(242, 239, 232, 0.75), rgba(38, 42, 44, 0.75));
@@ -64,7 +60,7 @@
   --danger-primary-hover: light-dark(#a63c28, #ec7c64);
   --danger-soft: light-dark(#fbeee9, rgba(219, 90, 68, 0.16));
   --danger-border: light-dark(#f2d0c6, rgba(219, 90, 68, 0.4));
-  --saved: light-dark(#66806d, #73ab90);
+  --saved: light-dark(#57705f, #73ab90);
   --feedback-border: light-dark(#bad3c5, rgba(90, 158, 125, 0.38));
   --focus-ring: light-dark(#365e4e, #7dbb9a);
   --focus-soft: light-dark(rgba(54, 94, 78, 0.09), rgba(78, 138, 110, 0.16));
@@ -84,7 +80,7 @@
   --editor-switch-line: light-dark(var(--line), rgba(235, 240, 235, 0.08));
   --prose-placeholder: var(--muted);
   --code-ink: light-dark(#222b25, #dce2dc);
-  --code-inline-ink: light-dark(#8d4b37, #cf7563);
+  --code-inline-ink: light-dark(#8d4b37, #d98a76);
   --danger-contrast: light-dark(#ffffff, #161819);
   --tag-color: light-dark(#405b4c, #7aa88f);
   --tag-soft: light-dark(#edf4f0, rgba(78, 138, 110, 0.12));
@@ -111,10 +107,18 @@
     0 2px 6px rgba(32, 38, 33, 0.03),
     0 2px 6px rgba(0, 0, 0, 0.15)
   );
+  --radius-xs: 4px;
   --radius-sm: 6px;
   --radius-md: 10px;
   --radius-lg: 14px;
   --radius-pill: 999px;
+  --text-caption: 0.6875rem;
+  --text-meta: 0.75rem;
+  --text-body-sm: 0.8125rem;
+  --text-body: 0.875rem;
+  --text-body-lg: 1rem;
+  --text-title: 1.125rem;
+  --text-display: 1.75rem;
   --motion-micro: 90ms;
   --motion-fast: 160ms;
   --motion-content: 180ms;
@@ -122,8 +126,25 @@
   --motion-layout: 280ms;
   --motion-page-easing: ease-out;
   --motion-spin: 800ms;
+  --motion-enter: cubic-bezier(0, 0, 0.2, 1);
+  --motion-exit: cubic-bezier(0.3, 0, 1, 1);
   --motion-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --motion-spring: cubic-bezier(0.175, 0.885, 0.32, 1.08);
+  --kanban-inbox-bg: light-dark(#eef0ea, #232b24);
+  --kanban-inbox-bg-hover: light-dark(#e4e8dc, #2b382d);
+  --kanban-inbox-border: light-dark(rgba(65, 85, 60, 0.08), rgba(150, 190, 150, 0.12));
+  --kanban-inbox-border-hover: light-dark(rgba(65, 85, 60, 0.22), rgba(150, 190, 150, 0.28));
+  --kanban-inbox-dot: light-dark(#63775f, #93b494);
+  --kanban-doing-bg: light-dark(#f8f2e6, #2d261e);
+  --kanban-doing-bg-hover: light-dark(#f2e8d6, #383025);
+  --kanban-doing-border: light-dark(rgba(145, 105, 45, 0.09), rgba(220, 175, 95, 0.13));
+  --kanban-doing-border-hover: light-dark(rgba(145, 105, 45, 0.22), rgba(220, 175, 95, 0.3));
+  --kanban-doing-dot: light-dark(#b3792b, #dfaa5f);
+  --kanban-done-bg: light-dark(#ecf3ec, #1c2720);
+  --kanban-done-bg-hover: light-dark(#dfeee0, #233329);
+  --kanban-done-border: light-dark(rgba(45, 95, 60, 0.08), rgba(110, 185, 135, 0.12));
+  --kanban-done-border-hover: light-dark(rgba(45, 95, 60, 0.22), rgba(110, 185, 135, 0.3));
+  --kanban-done-dot: light-dark(#3a7350, #7ec498);
 }
 
 :root[data-theme="light"] {
@@ -193,6 +214,11 @@ button:disabled {
     .ProseMirror-gapcursor::after {
       animation: none;
     }
+    .memo-skeleton span,
+    .memo-skeleton strong,
+    .memo-skeleton i {
+      animation: none;
+    }
   }
   :where([hidden]) {
     display: none;
@@ -209,21 +235,23 @@ button:disabled {
     user-select: none;
   }
 }
-/* Focus must never draw an outline anywhere in the application, including restored container focus. */
-:focus,
+/* One global keyboard-focus ring. Components may replace it with an equivalent
+   ring, but must never leave keyboard focus without a visible indicator. */
 :focus-visible {
-  outline: none !important;
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 :where(input[type="checkbox"]):focus-visible {
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   box-shadow: 0 0 0 2px var(--focus-ring);
+  outline: none;
 }
 
 @media (pointer: coarse) {
   input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
   textarea,
   select {
-    font-size: 16px;
+    font-size: var(--text-body-lg);
   }
 }
 .visually-hidden {
@@ -251,12 +279,12 @@ button:disabled {
 }
 
 .browser-unsupported strong {
-  font-size: 1.1rem;
+  font-size: var(--text-title);
 }
 
 .browser-unsupported span {
   color: #59675f;
-  font-size: 0.9rem;
+  font-size: var(--text-body);
 }
 
 .app-shell {

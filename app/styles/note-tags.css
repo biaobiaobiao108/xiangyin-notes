@@ -6,7 +6,7 @@
   align-items: center;
   min-width: 0;
   gap: 12px;
-  font-size: 0.7rem;
+  font-size: var(--text-meta);
 }
 
 .note-row-tag,
@@ -50,6 +50,6 @@
 
 @media (max-width: 900px) {
   .app-shell[data-mobile-page] .note-row-tags {
-    font-size: 0.8125rem;
+    font-size: var(--text-body-sm);
   }
 }

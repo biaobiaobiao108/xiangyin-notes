@@ -16,7 +16,7 @@
     --card-document-end-space: 20px;
   }
   .editor-floating-outline .editor-outline-item button {
-    padding-left: calc(6px + var(--outline-indent) * 0.6);
+    padding-left: calc(8px + var(--outline-indent) * 0.6);
   }
 }
 @media (max-width: 900px) {
@@ -44,7 +44,7 @@
   }
   .is-mobile-card-grid .card-grid-container,
   .is-mobile-card-grid .card-grid-container.has-trash-action {
-    padding: 14px max(14px, env(safe-area-inset-right)) calc(96px + env(safe-area-inset-bottom))
+    padding: 16px max(16px, env(safe-area-inset-right)) calc(96px + env(safe-area-inset-bottom))
       max(14px, env(safe-area-inset-left));
     overscroll-behavior: contain;
     touch-action: pan-y;
@@ -93,8 +93,8 @@
     background: var(--accent-soft);
   }
   .is-mobile-card-grid .note-card-body {
-    padding: 14px 12px 12px;
-    gap: 10px;
+    padding: 16px 12px 12px;
+    gap: 12px;
   }
   .is-mobile-card-grid .note-card-header {
     position: relative;
@@ -104,7 +104,7 @@
   }
   .is-mobile-card-grid .note-card-title {
     min-width: 0;
-    font-size: 1rem;
+    font-size: var(--text-body-lg);
   }
   .is-mobile-card-grid .note-card-star-btn {
     position: absolute;
@@ -115,10 +115,10 @@
     justify-content: center;
     width: 44px;
     height: 44px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
   }
   .is-mobile-card-grid .note-card-preview-text {
-    font-size: 0.8125rem;
+    font-size: var(--text-body-sm);
     line-height: 1.65;
     -webkit-line-clamp: 6;
   }
@@ -131,7 +131,7 @@
   }
   .is-mobile-card-grid .note-card-date {
     text-align: right;
-    font-size: 0.6875rem;
+    font-size: var(--text-caption);
   }
   .mobile-collection-header .list-header-controls {
     flex-shrink: 0;
@@ -162,7 +162,7 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 12px;
   padding: 72px 20px;
   text-align: center;
   color: var(--muted);
@@ -170,11 +170,11 @@
 
 .card-grid-empty strong {
   color: var(--ink);
-  font-size: 1.05rem;
+  font-size: var(--text-body-lg);
 }
 
 .card-grid-empty span {
-  font-size: 0.85rem;
+  font-size: var(--text-body-sm);
   max-width: 320px;
   line-height: 1.5;
 }
@@ -182,7 +182,7 @@
 .card-grid-load-more {
   display: flex;
   justify-content: center;
-  padding: 20px 0 10px;
+  padding: 20px 0 12px;
 }
 
 @layer overrides {
@@ -227,6 +227,4 @@
 .note-list-group-header,
 .tasks-note-group-header {
   background: var(--surface);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
 }

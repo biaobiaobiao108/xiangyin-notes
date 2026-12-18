@@ -58,21 +58,21 @@
 }
 
 .kanban-card-body {
-  padding: 14px 16px 12px;
+  padding: 16px 16px 12px;
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
 
 .kanban-card .note-card-preview-text {
-  font-size: 0.82rem;
+  font-size: var(--text-body-sm);
   line-height: 1.55;
   -webkit-line-clamp: 3;
   line-clamp: 3;
 }
 
 .kanban-card .note-card-preview-empty {
-  font-size: 0.78rem;
+  font-size: var(--text-body-sm);
 }
 
 .kanban-card-header {
@@ -83,7 +83,7 @@
 }
 
 .kanban-card-title {
-  font-size: 0.96rem;
+  font-size: var(--text-body-lg);
   font-weight: 600;
   line-height: 1.42;
   color: var(--ink);
@@ -101,7 +101,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 0.74rem;
+  font-size: var(--text-meta);
   color: var(--soft-muted);
   margin-top: 2px;
   padding-top: 8px;
@@ -138,14 +138,14 @@
   min-height: 36px;
   align-items: center;
   justify-content: center;
-  padding: 8px 12px 14px;
+  padding: 8px 12px 16px;
   color: var(--soft-muted);
-  font-size: 0.76rem;
+  font-size: var(--text-meta);
 }
 
 .kanban-column-load-more-text {
   color: var(--soft-muted);
-  font-size: 0.76rem;
+  font-size: var(--text-meta);
 }
 
 .kanban-column-load-more-text--idle {
@@ -159,7 +159,7 @@
   background: transparent;
   color: var(--accent-dark);
   font: inherit;
-  font-size: 0.76rem;
+  font-size: var(--text-meta);
   cursor: pointer;
   transition: background-color var(--motion-micro) var(--motion-ease-out);
 }
@@ -181,9 +181,7 @@
   height: 148px;
   pointer-events: auto;
   cursor: copy;
-  background: var(--surface-glass);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: var(--surface-float);
   box-shadow: var(--shadow-sm);
   transition:
     transform var(--motion-fast) var(--motion-ease-out),
@@ -208,7 +206,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   pointer-events: none;
 }
 
@@ -254,7 +252,7 @@
 }
 
 .kanban-corner-label {
-  font-size: 0.78rem;
+  font-size: var(--text-body-sm);
   font-weight: 500;
   letter-spacing: 0.02em;
   white-space: nowrap;

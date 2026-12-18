@@ -22,7 +22,7 @@
   justify-content: center;
   padding: 0;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: transparent;
   opacity: 0;
   pointer-events: none;
@@ -75,8 +75,8 @@
   align-items: center;
   justify-content: center;
   border: 1px solid var(--border-strong);
-  border-radius: 999px;
-  background-color: var(--surface-glass);
+  border-radius: var(--radius-pill);
+  background-color: var(--surface-float);
   box-shadow: 0 1px 4px rgba(39, 47, 41, 0.1);
   pointer-events: none;
   transition:
@@ -94,7 +94,7 @@
 }
 .table-edge-grip-track {
   position: absolute;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--border-soft);
 }
 .table-edge-rail--columns .table-edge-grip-track {
@@ -116,7 +116,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 3px;
+  gap: 4px;
 }
 .table-edge-rail--columns .table-edge-grip-dots {
   flex-direction: column;
@@ -223,13 +223,13 @@
 .table-edge-preview {
   position: fixed;
   z-index: 1;
-  padding: 3px 7px;
+  padding: 4px 8px;
   border: 1px solid var(--border-strong);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--surface);
   box-shadow: 0 2px 6px rgba(39, 47, 41, 0.1);
   color: var(--ink);
-  font-size: 0.68rem;
+  font-size: var(--text-caption);
   font-weight: 600;
   white-space: nowrap;
   pointer-events: none;

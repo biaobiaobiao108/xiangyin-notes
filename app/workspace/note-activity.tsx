@@ -132,7 +132,7 @@ export function Activity({
     const el = scroll.current;
     if (!el) return;
     function align(target: HTMLDivElement) {
-      const cell = target.querySelector<HTMLElement>('[tabindex="0"]');
+      const cell = target.querySelector<HTMLElement>('[data-heat-cell="true"]');
       target.scrollLeft = cell ? cell.offsetLeft - target.clientWidth / 2 : target.scrollWidth;
     }
     align(el);
@@ -152,6 +152,7 @@ export function Activity({
       dates.map((day, i) => (
         <button
           key={day}
+          data-heat-cell="true"
           style={{
             gridColumn: Math.floor((i + offset) / 7) + 1,
             gridRow: ((i + offset) % 7) + 2,

@@ -4,7 +4,7 @@
   align-items: start;
   gap: 12px;
   margin-block: 1.25em;
-  padding: 14px 16px;
+  padding: 16px 16px;
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-md);
   background: var(--surface-notice);
@@ -85,7 +85,7 @@
   min-width: 0;
   box-sizing: border-box;
   align-items: flex-start;
-  gap: 10px;
+  gap: 12px;
   padding-left: 0;
   margin-block: 0.35em;
 }
@@ -106,7 +106,7 @@
   height: 16px;
   accent-color: var(--accent);
   cursor: pointer;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
 }
 .note-prose ul[data-type="taskList"] li[data-checked="true"] > div {
   color: var(--soft-muted);

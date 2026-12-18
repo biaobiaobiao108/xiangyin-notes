@@ -117,7 +117,7 @@
   background: transparent;
   color: var(--quiet-ink);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-body-sm);
   cursor: pointer;
 }
 

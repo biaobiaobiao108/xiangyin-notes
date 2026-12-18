@@ -153,21 +153,19 @@
       max(12px, env(safe-area-inset-left));
     border-bottom: 1px solid var(--line);
     background: var(--canvas);
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
   }
   .mobile-list-back {
     display: inline-flex;
     align-items: center;
     justify-self: start;
-    gap: 3px;
+    gap: 4px;
     min-height: 44px;
-    padding: 0 10px 0 0;
+    padding: 0 12px 0 0;
     border: 0;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: transparent;
     color: var(--accent);
-    font-size: 16px;
+    font-size: var(--text-body-lg);
   }
   .mobile-list-back:focus-visible {
     background: var(--accent-soft);
@@ -188,7 +186,7 @@
     min-width: 0;
   }
   .app-shell[data-mobile-page] .list-header h2 {
-    font-size: 20px;
+    font-size: var(--text-display);
     font-weight: 650;
     letter-spacing: -0.025em;
     overflow: hidden;
@@ -196,7 +194,7 @@
     white-space: nowrap;
   }
   .app-shell[data-mobile-page] .list-header p {
-    font-size: 13px;
+    font-size: var(--text-body-sm);
     margin-top: 2px;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -219,7 +217,7 @@
   }
   .annotation-card-scroll,
   .annotation-note-editor-shell {
-    padding-right: 10px;
+    padding-right: 12px;
   }
   .app-shell[data-mobile-page] .empty-trash-button {
     width: 44px;
@@ -255,8 +253,6 @@
       max(12px, env(safe-area-inset-left));
     border-bottom: 1px solid var(--line);
     background: var(--canvas);
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
   }
   .app-shell[data-mobile-page].is-tasks-open > .tasks-panel > .tasks-header-back,
   .app-shell[data-mobile-page="tasks"] > .tasks-panel > .tasks-header-back,
@@ -289,7 +285,7 @@
   .app-shell[data-mobile-page="tasks"] > .tasks-panel > .tasks-header h2,
   .app-shell[data-mobile-page].is-kanban-open > .kanban-panel > .kanban-header h2,
   .app-shell[data-mobile-page="kanban"] > .kanban-panel > .kanban-header h2 {
-    font-size: 20px;
+    font-size: var(--text-display);
     font-weight: 650;
     letter-spacing: -0.025em;
     margin: 0;
@@ -299,7 +295,7 @@
   .app-shell[data-mobile-page].is-kanban-open > .kanban-panel > .kanban-header .kanban-count,
   .app-shell[data-mobile-page="kanban"] > .kanban-panel > .kanban-header .kanban-count {
     margin-top: 2px;
-    font-size: 13px;
+    font-size: var(--text-body-sm);
     color: var(--muted);
     margin-bottom: 0;
   }

@@ -5,7 +5,7 @@
   z-index: 40;
   display: grid;
   justify-items: end;
-  gap: 10px;
+  gap: 12px;
   pointer-events: none;
   transition:
     opacity var(--motion-panel) var(--motion-ease-out),
@@ -38,7 +38,7 @@
 .editor-scroll.is-focus-reading .note-title-input,
 .editor-scroll.is-focus-reading .note-prose > * {
   opacity: 0.4;
-  transition: opacity 220ms ease;
+  transition: opacity var(--motion-panel) var(--motion-ease-out);
 }
 
 .editor-scroll.is-focus-reading .note-title-input.is-reading-focus,
@@ -71,16 +71,14 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 5px 8px;
-  background: var(--surface-glass-strong);
+  padding: 4px 8px;
+  background: var(--surface-float);
   border: 1px solid var(--border-strong);
-  border-radius: 9999px;
+  border-radius: var(--radius-pill);
   max-width: calc(100vw - 24px);
   box-shadow:
     0 10px 30px rgba(0, 0, 0, 0.12),
     0 2px 8px rgba(0, 0, 0, 0.05);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
   user-select: none;
   -webkit-user-select: none;
   animation: auto-reading-hud-in var(--motion-panel) var(--motion-ease-out);
@@ -105,7 +103,7 @@
   background: transparent;
   color: var(--ink-soft);
   cursor: pointer;
-  border-radius: 9999px;
+  border-radius: var(--radius-pill);
   flex: none;
   transition:
     background-color var(--motion-fast) ease,
@@ -156,12 +154,12 @@
 .auto-reading-dial-group {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   background: var(--surface-subtle);
   border: 1px solid var(--border-soft);
-  border-radius: 9999px;
+  border-radius: var(--radius-pill);
   flex: none;
-  padding: 2px 4px 2px 3px;
+  padding: 2px 4px 2px 4px;
 }
 
 .auto-reading-btn--dial-arrow {
@@ -190,7 +188,7 @@
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--surface-subtle);
   mask-image: linear-gradient(to right, transparent, black 16%, black 84%, transparent);
   -webkit-mask-image: linear-gradient(to right, transparent, black 16%, black 84%, transparent);
@@ -288,7 +286,7 @@
 }
 
 .auto-reading-dial-mult {
-  font-size: 0.76rem;
+  font-size: var(--text-meta);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--ink);
@@ -304,11 +302,11 @@
 }
 
 .auto-reading-btn--exit {
-  gap: 5px;
-  padding: 0 8px 0 10px;
+  gap: 4px;
+  padding: 0 8px 0 12px;
   height: 30px;
   flex: none;
-  font-size: 0.8rem;
+  font-size: var(--text-body-sm);
   font-weight: 500;
   color: var(--muted);
   white-space: nowrap;
@@ -323,12 +321,12 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 1px 5px;
-  font-size: 0.68rem;
+  padding: 1px 4px;
+  font-size: var(--text-caption);
   font-family: inherit;
   font-weight: 600;
   line-height: 1.2;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: var(--surface-keyboard);
   border: 1px solid var(--border);
   color: var(--soft-muted);
@@ -352,7 +350,7 @@
   .auto-reading-hud {
     gap: 2px;
     max-width: calc(100vw - 12px);
-    padding: 4px 6px;
+    padding: 4px 8px;
   }
   .auto-reading-divider {
     display: none;

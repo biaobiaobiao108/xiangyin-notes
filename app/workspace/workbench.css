@@ -51,7 +51,7 @@
   min-width: 0;
 }
 .desk h2 {
-  font-size: 1.04rem;
+  font-size: var(--text-title);
   margin: 0 0 12px;
   font-weight: 600;
 }
@@ -84,17 +84,17 @@
   text-overflow: ellipsis;
 }
 .desk-note strong {
-  font-size: 15px;
+  font-size: var(--text-body);
   font-weight: 600;
 }
 .desk-note span span,
 .desk-columns p {
   color: var(--quiet-ink);
-  font-size: 13px;
+  font-size: var(--text-body-sm);
   margin-top: 4px;
 }
 .desk-columns small {
-  font-size: 12px;
+  font-size: var(--text-meta);
   margin-top: 4px;
   color: var(--muted);
 }
@@ -110,7 +110,7 @@
 }
 .desk-task button {
   display: block;
-  font-size: 14px;
+  font-size: var(--text-body);
 }
 .desk-loading {
   height: 160px;
@@ -154,7 +154,7 @@
 }
 .desk h1 {
   margin: 0 auto 0 0;
-  font-size: 1rem;
+  font-size: var(--text-body-lg);
   font-weight: 500;
   color: var(--quiet-ink);
 }
@@ -197,7 +197,7 @@
   padding-bottom: 20px;
   margin-bottom: 24px;
   border-bottom: 1px solid var(--border-soft);
-  font-size: 13px;
+  font-size: var(--text-body-sm);
   font-variant-numeric: tabular-nums;
   color: var(--muted);
 }
@@ -224,7 +224,7 @@
   position: relative;
   display: flex;
   gap: 8px;
-  font-size: 12px;
+  font-size: var(--text-meta);
 }
 .heat-scroll-shell {
   min-width: 0;
@@ -296,6 +296,12 @@
   transition: none;
   scroll-margin: 4px;
 }
+.desk .heat button::before {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  pointer-events: auto;
+}
 @media (hover: hover) {
   .heat button[aria-pressed="false"]:hover {
     box-shadow: inset 0 0 0 1px var(--muted);
@@ -317,7 +323,7 @@
 .activity-foot {
   justify-content: space-between;
   margin-top: 12px;
-  font-size: 12px;
+  font-size: var(--text-meta);
 }
 .activity-foot div {
   gap: 4px;
@@ -328,7 +334,7 @@
 .desk button.desk-star {
   width: 100%;
   padding: 8px 0;
-  font-size: 14px;
+  font-size: var(--text-body);
 }
 .desk-star span {
   overflow: hidden;
@@ -340,7 +346,7 @@
   color: var(--accent-ink);
 }
 .desk-list h2 button:not(:has(svg)) {
-  font-size: 13px;
+  font-size: var(--text-body-sm);
 }
 @media (pointer: coarse) {
   .heat {
@@ -352,7 +358,7 @@
     flex-direction: column;
     align-items: start;
     gap: 4px;
-    font-size: 13px;
+    font-size: var(--text-body-sm);
   }
   .desk header {
     margin-bottom: 20px;
@@ -398,7 +404,7 @@
 }
 .desk-list h2 button.desk-all {
   margin-left: auto;
-  font-size: 13px;
+  font-size: var(--text-body-sm);
   color: var(--muted);
   gap: 4px;
   font-weight: 400;
@@ -425,7 +431,7 @@
 .review-note strong {
   display: block;
   margin: 12px 0 4px;
-  font-size: 15px;
+  font-size: var(--text-body);
   line-height: 1.42;
 }
 .review-note span {
@@ -433,7 +439,7 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
   overflow: hidden;
-  font-size: 13px;
+  font-size: var(--text-body-sm);
   line-height: 1.6;
   color: var(--quiet-ink);
   margin-bottom: 12px;
@@ -475,6 +481,6 @@
     gap: 8px;
   }
   .desk-list h2 button.desk-tab {
-    font-size: 15px;
+    font-size: var(--text-body);
   }
 }

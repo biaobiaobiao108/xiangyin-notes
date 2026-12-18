@@ -9,9 +9,7 @@
   justify-content: space-between;
   padding: 0 20px;
   border-bottom: 1px solid var(--line);
-  background: var(--surface-glass);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: var(--surface-float);
 }
 .list-header-main {
   min-width: 0;
@@ -21,7 +19,7 @@
   min-width: 0;
   margin: 0;
   overflow: hidden;
-  font-size: 1.04rem;
+  font-size: var(--text-title);
   font-weight: 600;
   letter-spacing: -0.01em;
   text-overflow: ellipsis;
@@ -30,7 +28,7 @@
 .list-header p {
   margin: 4px 0 0;
   color: var(--soft-muted);
-  font-size: 0.76rem;
+  font-size: var(--text-meta);
 }
 .list-header-controls {
   display: flex;
