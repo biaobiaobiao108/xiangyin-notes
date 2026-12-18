@@ -59,6 +59,7 @@ function WorkspaceContentBody({ ready, user, handleUnauthorized }: WorkspaceCont
   const flushEditorDraftRef = useRef<() => void>(() => undefined);
   const splitNoteIdRef = useRef<string | null>(null);
   const focusSplitPaneRef = useRef<() => void>(() => undefined);
+  const focusSplitPane = useCallback(() => focusSplitPaneRef.current(), []);
   const preferences = useWorkspacePreferences();
   const searchState = useWorkspaceSearchState();
   const collection = useWorkspaceCollectionState();
@@ -74,7 +75,7 @@ function WorkspaceContentBody({ ready, user, handleUnauthorized }: WorkspaceCont
     flushEditorDraftRef,
     setCardEditingNoteId: panels.setCardEditingNoteId,
     splitNoteIdRef,
-    focusSplitPane: () => focusSplitPaneRef.current(),
+    focusSplitPane,
   });
 
   const searchOriginRef = useRef<{ view: NoteView; notebookId?: string } | null>(null);
