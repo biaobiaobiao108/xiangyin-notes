@@ -118,13 +118,28 @@ export function useWorkspaceNoteInteractions({
   );
   const handleOpenCardNote = useCallback(
     (id: string) => {
+      // 卡片打开副栏正在编辑的笔记时聚焦副栏，不在主栏再建第二份可编辑实例。
+      if (id === splitNoteId) {
+        setActivePane("secondary");
+        setEditorFocusNoteId(id);
+        return;
+      }
       selectNote(id);
       locateSearchResult(id);
       setNoteSelectionAnchor(id);
       setCardEditingNoteId(id);
       openMobileNote({ noteId: id });
     },
-    [locateSearchResult, openMobileNote, selectNote, setCardEditingNoteId, setNoteSelectionAnchor],
+    [
+      locateSearchResult,
+      openMobileNote,
+      selectNote,
+      setActivePane,
+      setCardEditingNoteId,
+      setEditorFocusNoteId,
+      setNoteSelectionAnchor,
+      splitNoteId,
+    ],
   );
   const handleToggleCardSelection = useCallback(
     (id: string, modifiers: Pick<NoteSelectionClick, "metaKey" | "ctrlKey" | "shiftKey">) => {

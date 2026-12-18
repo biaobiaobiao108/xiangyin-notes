@@ -671,7 +671,6 @@ export async function handleAuthRoute(ctx: RouteContext): Promise<Response | nul
     }
     const headers = new Headers();
     setSessionCookie(headers, request, "", environment, 0, clientAddress);
-    headers.set("Clear-Site-Data", '"cookies"');
     return json({ ok: true }, 200, headers);
   }
 

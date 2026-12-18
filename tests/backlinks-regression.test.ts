@@ -567,6 +567,34 @@ test("graph paginates by distinct neighbors and connects new nodes to previously
   expect(second.edges).toContainEqual({ source: second.nodes[1].id, target: first.id, count: 1 });
 });
 
+test("graph references reject later pages after the collection changes", async () => {
+  const root = await createNote("引用中心");
+  for (let i = 0; i < 25; i++) await createNote(`引用来源${i}`, `[[${root.id}|引用中心]]`);
+  const path = "/api/notes/" + root.id + "/graph?references";
+  const first = await request(path);
+  expect(first.response.status).toBe(200);
+  expect(first.body.references).toHaveLength(20);
+  expect(first.body.more).toBe(true);
+  expect(typeof first.body.version).toBe("string");
+
+  const second = await request(
+    `${path}&offset=20&version=${encodeURIComponent(first.body.version)}`,
+  );
+  expect(second.response.status).toBe(200);
+  expect(second.body.references).toHaveLength(5);
+
+  // 第二页请求前新增一条引用：集合版本变化，旧游标必须被拒绝并重取首页。
+  await createNote("新引用来源", `[[${root.id}|引用中心]]`);
+  const stale = await request(
+    `${path}&offset=20&version=${encodeURIComponent(first.body.version)}`,
+  );
+  expect(stale.response.status).toBe(409);
+  expect(stale.body.error.code).toBe("GRAPH_REFERENCES_CHANGED");
+  const fresh = await request(path);
+  expect(fresh.response.status).toBe(200);
+  expect(fresh.body.version).not.toBe(first.body.version);
+});
+
 test("graph mention pages match the backlink list without returning linked rows", async () => {
   const target = await createNote("知识管理");
   const text = Array.from({ length: BACKLINK_MENTION_LIMIT + 1 }, () => "知识管理").join("\n\n");

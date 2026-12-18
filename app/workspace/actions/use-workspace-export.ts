@@ -10,8 +10,8 @@ type WorkspaceExportOptions = {
   selectedRef: RefObject<Note | null>;
   isNoteLoading: boolean;
   flushEditorDraftRef: RefObject<() => void>;
-  flushPendingSaves: (mode: "now") => Promise<void>;
-  hasUnsavedWork: () => boolean;
+  flushPendingSaves: (mode: "now", noteId?: string) => Promise<void>;
+  hasUnsavedWork: (noteId?: string) => boolean;
   notifyWarning: (message: string) => void;
   notifyError: (message: string) => void;
 };
@@ -53,13 +53,43 @@ export function useWorkspaceExport({
 
     try {
       flushEditorDraftRef.current();
-      await flushPendingSaves("now");
-      if (hasUnsavedWork()) {
+      // 单篇导出只等待目标笔记；其他笔记的失败草稿不阻断已保存笔记的导出。
+      await flushPendingSaves("now", note.id);
+      if (hasUnsavedWork(note.id)) {
         notifyWarning("仍有内容未保存，请保存成功后再导出");
         return;
       }
       const a = document.createElement("a");
       a.href = `/api/notes/${encodeURIComponent(note.id)}/export`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    } catch {
+      notifyError("导出失败，请检查网络后重试");
+    }
+  }, [
+    flushEditorDraftRef,
+    flushPendingSaves,
+    hasUnsavedWork,
+    activePane,
+    exportTarget,
+    notifyError,
+    notifyWarning,
+  ]);
+
+  const handleExportNoteZip = useCallback(async () => {
+    const note = exportTarget(activePane);
+    if (!note) return;
+
+    try {
+      flushEditorDraftRef.current();
+      await flushPendingSaves("now", note.id);
+      if (hasUnsavedWork(note.id)) {
+        notifyWarning("仍有内容未保存，请保存成功后再导出");
+        return;
+      }
+      const a = document.createElement("a");
+      a.href = `/api/notes/${encodeURIComponent(note.id)}/export?format=zip`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -144,6 +174,7 @@ export function useWorkspaceExport({
   return {
     imageExportSnapshot,
     handleExportNote,
+    handleExportNoteZip,
     handleExportLibrary,
     handleExportImage,
     closeImageExport,

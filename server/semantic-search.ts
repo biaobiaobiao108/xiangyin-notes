@@ -2,6 +2,7 @@ import type { SqliteDatabase } from "./core";
 import {
   cachedQueryVector,
   type CachedVectorRow,
+  semanticQueryGeneration,
   semanticVectorRevision,
   storeVectorRows,
   waitForShared,
@@ -141,12 +142,13 @@ export async function semanticSearch(
     Math.min(requestedLimit ?? SEMANTIC_SEARCH_LIMIT, SEMANTIC_SEARCH_LIMIT),
   );
   const structured = useStructured(config);
-  let vector: Float32Array;
+  let vector!: Float32Array;
+  let freshVector = false;
   let lexical: ReturnType<typeof structuredLexicalCandidates> = [];
   let lexicalStatus: "success" | "error" = "success";
   try {
     const queryKey = `${config.hash}\0${config.queryPrefix}${query}`;
-    const embedding = cachedQueryVector(queryKey, config.queryCacheSize, 3_600_000, async () => {
+    const loadQueryVector = async () => {
       const [value] = await embed(
         config,
         config.queryPrefix + query,
@@ -154,7 +156,17 @@ export async function semanticSearch(
         config.queryTimeoutMs,
       );
       return value;
-    });
+    };
+    // 缓存命中或与他人合并的在途响应只证明“拿到过向量”；维度切换清空旧代际后必须重新取，
+    // 陈旧响应不得计入维度确认。
+    let generation = semanticQueryGeneration();
+    let embedding = cachedQueryVector(
+      queryKey,
+      config.queryCacheSize,
+      3_600_000,
+      loadQueryVector,
+      generation,
+    );
     if (structured) {
       try {
         lexical = structuredLexicalCandidates(database, config, userId, input, query);
@@ -163,7 +175,21 @@ export async function semanticSearch(
         lexicalStatus = "error";
       }
     }
-    vector = await waitForShared(embedding, input.signal);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      vector = await waitForShared(embedding, input.signal);
+      if (semanticQueryGeneration() === generation) {
+        freshVector = true;
+        break;
+      }
+      generation = semanticQueryGeneration();
+      embedding = cachedQueryVector(
+        queryKey,
+        config.queryCacheSize,
+        3_600_000,
+        loadQueryVector,
+        generation,
+      );
+    }
   } catch (error) {
     if (input.signal?.aborted)
       return { error: { code: "SEMANTIC_SEARCH_CANCELLED", message: "语义搜索已取消" } };
@@ -193,7 +219,7 @@ export async function semanticSearch(
   const queryInvNorm = 1 / Math.sqrt(squaredNorm(vector));
   const queued = queuedConfiguration(database, storage);
   if (queued === undefined) prepareSemanticJobs(database, config.hash, storage);
-  if (queued === undefined || queued === config.hash) {
+  if (freshVector && (queued === undefined || queued === config.hash)) {
     acceptVectorSize(
       database,
       config.hash,

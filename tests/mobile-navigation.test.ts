@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   MobileNavigationHistory,
+  mobilePageForContext,
   shouldShowTasksPanel,
   shouldShowKanbanPanel,
   shouldShowMemoPage,
@@ -33,6 +34,14 @@ const context: MobileListContext = {
 };
 
 describe("mobile page navigation", () => {
+  test("returning to mobile width derives the page from the current desktop panels", () => {
+    expect(mobilePageForContext(context)).toBe("list");
+    expect(mobilePageForContext({ ...context, noteId: "n1" })).toBe("editor");
+    expect(mobilePageForContext({ ...context, noteId: "n1", tasksOpen: true })).toBe("tasks");
+    expect(mobilePageForContext({ ...context, noteId: "n1", kanbanOpen: true })).toBe("kanban");
+    expect(mobilePageForContext({ ...context, memosOpen: true })).toBe("memos");
+    expect(mobilePageForContext({ ...context, workbenchOpen: true })).toBe("home");
+  });
   test("fresh workbench launch keeps home behind it for system back", () => {
     const history = new TestHistory();
     const navigation = new MobileNavigationHistory(

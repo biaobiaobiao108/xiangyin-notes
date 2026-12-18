@@ -131,28 +131,32 @@ export function legacySearchResults({
     });
   }
   const activeConfig = queuedConfiguration(database, storage) === config.hash;
+  // 进度统计与结果筛选同范围：笔记本、收藏、收件箱条件一致，不再统计筛选外笔记。
+  const progressJoin = inbox ? " JOIN notebooks b ON b.id = n.notebook_id AND b.is_system = 1" : "";
+  const progressScope = `n.deleted_at IS NULL${scope}${view}`;
+  const progressParams: Array<string | number> = [userId, ...(notebookId ? [notebookId] : [])];
   const jobCounts = activeConfig
     ? (database
-        .query<{ pending: number; failed: number }, [string]>(
+        .query<{ pending: number; failed: number }, Array<string | number>>(
           `
         SELECT count(CASE WHEN j.failed_at IS NULL THEN 1 END) AS pending,
           count(CASE WHEN j.failed_at IS NOT NULL THEN 1 END) AS failed
-        FROM ${storage.jobs} j JOIN notes n ON n.id = j.note_id
-        WHERE n.user_id = ?
+        FROM ${storage.jobs} j JOIN notes n ON n.id = j.note_id${progressJoin}
+        WHERE n.user_id = ? AND ${progressScope}
       `,
         )
-        .get(userId) ?? { pending: 0, failed: 0 })
+        .get(...progressParams) ?? { pending: 0, failed: 0 })
     : {
         pending:
           database
-            .query<{ count: number }, [string, string]>(
+            .query<{ count: number }, Array<string | number>>(
               `
-        SELECT count(*) AS count FROM notes n LEFT JOIN ${storage.index} i ON i.note_id = n.id
-        WHERE n.user_id = ? AND n.deleted_at IS NULL
+        SELECT count(*) AS count FROM notes n LEFT JOIN ${storage.index} i ON i.note_id = n.id${progressJoin}
+        WHERE n.user_id = ? AND ${progressScope}
           AND (i.note_id IS NULL OR i.version != n.semantic_revision OR i.config_hash != ?)
       `,
             )
-            .get(userId, config.hash)?.count ?? 0,
+            .get(...progressParams, config.hash)?.count ?? 0,
         failed: 0,
       };
   const { pending, failed } = jobCounts;

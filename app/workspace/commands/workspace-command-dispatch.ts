@@ -33,6 +33,7 @@ export type UseWorkspaceCommandsOptions = {
   restoreFromTrash: () => void;
   handleExportImage: () => void;
   handleExportNote: () => Promise<void>;
+  handleExportNoteZip: () => Promise<void>;
   handleExportLibrary: () => Promise<void>;
   setSidebarCollapsed: Dispatch<SetStateAction<boolean>>;
   setThemePreference: (preference: ThemePreference) => void;
@@ -84,6 +85,7 @@ export function dispatchWorkspaceCommand(
   if (id === "restore") options.restoreFromTrash();
   if (id === "export-image") options.handleExportImage();
   if (id === "export-note") void options.handleExportNote();
+  if (id === "export-note-zip") void options.handleExportNoteZip();
   if (id === "export-library") void options.handleExportLibrary();
   if (id === "install-app") {
     if (options.pwaState.canInstall) void installPwa();

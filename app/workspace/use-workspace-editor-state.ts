@@ -17,6 +17,8 @@ type Options = {
   clearNoteSelection: () => void;
   flushEditorDraftRef: Ref<() => void>;
   setCardEditingNoteId: Setter<string | null>;
+  splitNoteIdRef?: Ref<string | null>;
+  focusSplitPane?: () => void;
 };
 
 export function useWorkspaceEditorState({
@@ -29,8 +31,10 @@ export function useWorkspaceEditorState({
   clearNoteSelection,
   flushEditorDraftRef,
   setCardEditingNoteId,
+  splitNoteIdRef,
+  focusSplitPane,
 }: Options) {
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedIdState] = useState<string | null>(null);
   const selectedIdRef = useRef<string | null>(null);
   selectedIdRef.current = selectedId;
   const [selectedNote, setSelectedNote] = useState<Note | null>(null);
@@ -64,6 +68,18 @@ export function useWorkspaceEditorState({
   const setSelectedNoteMetadata = useCallback((note: Note | null) => {
     setSelectedNote(note ? noteMetadataSnapshot(note) : null);
   }, []);
+  // 所有主栏 ID 写入共用同一守卫：副栏笔记只聚焦，不复制为第二份主栏编辑器。
+  const setSelectedId = useCallback(
+    (value: string | null | ((prev: string | null) => string | null)) => {
+      const next = typeof value === "function" ? value(selectedIdRef.current) : value;
+      if (next && splitNoteIdRef?.current === next) {
+        focusSplitPane?.();
+        return;
+      }
+      setSelectedIdState(next);
+    },
+    [focusSplitPane, splitNoteIdRef],
+  );
   const selectNote = useCallback(
     (id: string | null) => {
       navigationIntentRef.current += 1;
@@ -72,12 +88,17 @@ export function useWorkspaceEditorState({
       setResultSearch(null);
       setTaskNavigation(null);
       clearNoteSelection();
+      // 同一篇笔记只能有一个可编辑实例：目标已在副栏时聚焦副栏，不把主栏切成同一 ID。
+      if (id && splitNoteIdRef?.current === id) {
+        focusSplitPane?.();
+        return;
+      }
       if (activeNoteIdRef.current === id) return;
       flushEditorDraftRef.current();
       noteLoadRequestRef.current += 1;
 
       activeNoteIdRef.current = id;
-      setSelectedId(id);
+      setSelectedIdState(id);
       setIsNoteLoading(Boolean(id));
       if (!id) {
         selectedRef.current = null;
@@ -87,6 +108,7 @@ export function useWorkspaceEditorState({
     },
     [
       clearNoteSelection,
+      focusSplitPane,
       flushEditorDraftRef,
       navigationIntentRef,
       setCardEditingNoteId,
@@ -94,6 +116,7 @@ export function useWorkspaceEditorState({
       setMemosOpen,
       setResultSearch,
       setTaskNavigation,
+      splitNoteIdRef,
     ],
   );
 

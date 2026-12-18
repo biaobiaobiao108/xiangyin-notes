@@ -17,3 +17,9 @@ export type GraphReference = {
   sourceTitle: string;
   targetTitle: string;
 };
+
+export type GraphReferencesPage = {
+  references: GraphReference[];
+  more: boolean;
+  version: string;
+};

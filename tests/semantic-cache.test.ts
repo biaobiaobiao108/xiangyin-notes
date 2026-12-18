@@ -2,8 +2,10 @@ import { expect, test } from "bun:test";
 import {
   cachedQueryVector,
   cachedVectorRows,
+  clearQueryCache,
   clearSemanticCaches,
   clearVectorRowsForNote,
+  semanticQueryGeneration,
   storeVectorRows,
   waitForShared,
 } from "../server/semantic-cache";
@@ -24,6 +26,59 @@ test("query cache deduplicates in-flight loads and serves the cached vector", as
   expect(first).toBe(second);
   await cachedQueryVector("query", 4, 60_000, load);
   expect(calls).toBe(1);
+  clearSemanticCaches();
+});
+
+test("query generation clears cached and in-flight vectors from the old dimension", async () => {
+  clearSemanticCaches();
+  let calls = 0;
+  const loadOld = async () => {
+    calls++;
+    return Float32Array.from([1, 0]);
+  };
+  await cachedQueryVector("dimension-query", 4, 60_000, loadOld);
+  expect(calls).toBe(1);
+
+  const generationBefore = semanticQueryGeneration();
+  clearQueryCache();
+  expect(semanticQueryGeneration()).toBe(generationBefore + 1);
+
+  const fresh = await cachedQueryVector(
+    "dimension-query",
+    4,
+    60_000,
+    async () => {
+      calls++;
+      return Float32Array.from([1, 0, 0]);
+    },
+    semanticQueryGeneration(),
+  );
+  expect(fresh).toHaveLength(3);
+  expect(calls).toBe(2);
+
+  // 旧代际的在途响应不得回写新代际缓存。
+  let releaseOld!: (value: Float32Array) => void;
+  const oldGate = new Promise<Float32Array>((done) => {
+    releaseOld = done;
+  });
+  const staleGeneration = semanticQueryGeneration();
+  const stale = cachedQueryVector("stale-query", 4, 60_000, () => oldGate, staleGeneration);
+  clearQueryCache();
+  releaseOld(Float32Array.from([1, 0]));
+  await expect(stale).resolves.toHaveLength(2);
+  let freshCalls = 0;
+  const reloaded = await cachedQueryVector(
+    "stale-query",
+    4,
+    60_000,
+    async () => {
+      freshCalls++;
+      return Float32Array.from([1, 0, 0]);
+    },
+    semanticQueryGeneration(),
+  );
+  expect(reloaded).toHaveLength(3);
+  expect(freshCalls).toBe(1);
   clearSemanticCaches();
 });
 

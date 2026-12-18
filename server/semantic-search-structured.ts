@@ -419,7 +419,7 @@ export async function structuredSearchResults({
     readPassage: (id, ordinal) => readPassage.get(config.hash, id, ordinal, ...scopeParams),
   });
   let total = byNote.size;
-  const returned = notes.slice(0, limit);
+  let returned = notes;
   if (!isAnswerQuery(query) && !operationQuery && !FIELD_QUERY.test(query)) {
     const exact = database
       .query<NoteRow & { tags_json: string }, string[]>(
@@ -432,14 +432,13 @@ export async function structuredSearchResults({
     if (exact.length === 1) {
       const row = exact[0]!;
       if (!byNote.has(row.id)) total++;
-      if (!returned.some((note) => note.id === row.id)) {
-        const match =
-          notes.find((note) => note.id === row.id) ?? toNote(row, parseIndexedTags(row.tags_json));
-        if (returned.length === limit) returned.pop();
-        returned.push(match);
+      if (!notes.some((note) => note.id === row.id)) {
+        // 同名笔记是追加的导航备选：先合并再截断，不能挤掉已排序的正文结果。
+        returned = [...notes, toNote(row, parseIndexedTags(row.tags_json))];
       }
     }
   }
+  returned = returned.slice(0, limit);
   const { pending, failed } = structuredSearchProgress(database, scope);
   const rerankDegraded = modelCandidates.length > 0 && !reranked && rerank.status !== "disabled";
   const finalDegraded = degraded || rerankDegraded;

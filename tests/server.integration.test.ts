@@ -3620,6 +3620,22 @@ describe("Bun Server API", () => {
     expect(allowed.response.status).toBe(201);
   });
 
+  test("logout revokes only the current session without broad cookie clearing", async () => {
+    const login = await request("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({
+        username: environment.XIANGYING_USERNAME,
+        password: environment.XIANGYING_PASSWORD,
+      }),
+    });
+    expect(login.response.status).toBe(200);
+    const logout = await request("/api/auth/logout", { method: "POST" }, login.cookie);
+    expect(logout.response.status).toBe(200);
+    expect(logout.response.headers.get("Clear-Site-Data")).toBeNull();
+    const reuse = await request("/api/notes", {}, login.cookie);
+    expect(reuse.response.status).toBe(401);
+  });
+
   test("rejects invalid credentials and missing environment configuration", async () => {
     const wrong = await request("/api/auth/login", {
       method: "POST",

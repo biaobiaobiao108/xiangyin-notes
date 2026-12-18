@@ -57,6 +57,8 @@ function WorkspaceContentBody({ ready, user, handleUnauthorized }: WorkspaceCont
   const { preference: themePreference, setPreference: setThemePreference } = useThemePreference();
   const navigationIntentRef = useRef(0);
   const flushEditorDraftRef = useRef<() => void>(() => undefined);
+  const splitNoteIdRef = useRef<string | null>(null);
+  const focusSplitPaneRef = useRef<() => void>(() => undefined);
   const preferences = useWorkspacePreferences();
   const searchState = useWorkspaceSearchState();
   const collection = useWorkspaceCollectionState();
@@ -71,6 +73,8 @@ function WorkspaceContentBody({ ready, user, handleUnauthorized }: WorkspaceCont
     clearNoteSelection: collection.clearNoteSelection,
     flushEditorDraftRef,
     setCardEditingNoteId: panels.setCardEditingNoteId,
+    splitNoteIdRef,
+    focusSplitPane: () => focusSplitPaneRef.current(),
   });
 
   const searchOriginRef = useRef<{ view: NoteView; notebookId?: string } | null>(null);
@@ -103,7 +107,8 @@ function WorkspaceContentBody({ ready, user, handleUnauthorized }: WorkspaceCont
   });
   const realtimeRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingRealtimeRefreshRef = useRef<RealtimeRefreshPlan>(emptyRealtimeRefreshPlan());
-  const splitState = useWorkspaceSplitState(editorState.selectedIdRef);
+  const splitState = useWorkspaceSplitState(editorState.selectedIdRef, splitNoteIdRef);
+  focusSplitPaneRef.current = () => splitState.setActivePane("secondary");
 
   const toggleViewLayout = useCallback(() => {
     if (window.matchMedia("(max-width: 900px)").matches) return;

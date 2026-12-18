@@ -22,6 +22,8 @@ export function semanticSearchPage(page: unknown): SemanticSearchResponse | null
 
 export function semanticSearchPollInterval(page: SemanticSearchResponse | null) {
   if (!page || page.degraded || page.lexicalStatus === "error") return false;
+  // failed 只是终态计数；仍有 pending 时索引还在推进，必须继续刷新。
+  if (page.pending > 0) return SEMANTIC_SEARCH_REFRESH_MS;
   if (page.failed > 0 || page.truncated) return false;
   if (!page.pending && !page.incomplete) return false;
   return SEMANTIC_SEARCH_REFRESH_MS;
@@ -61,7 +63,12 @@ export function useNotesListQuery({
     getNextPageParam: (lastPage) =>
       "nextCursor" in lastPage ? (lastPage.nextCursor ?? undefined) : undefined,
     retry: searchMode === "semantic" && Boolean(query.trim()) ? false : undefined,
-    refetchOnWindowFocus: searchMode === "semantic" && Boolean(query.trim()) ? false : undefined,
+    refetchOnWindowFocus: (currentQuery) => {
+      if (searchMode !== "semantic" || !query.trim() || view === "trash") return false;
+      return (
+        semanticSearchPollInterval(semanticSearchPage(currentQuery.state.data?.pages[0])) !== false
+      );
+    },
     refetchInterval: (currentQuery) => {
       if (searchMode !== "semantic" || !query.trim() || view === "trash") return false;
       if (currentQuery.state.status === "error") return false;

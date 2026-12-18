@@ -12,9 +12,21 @@ const queryInFlight = new Map<string, Promise<Float32Array>>();
 const vectorCache = new Map<string, VectorEntry>();
 let vectorBytes = 0;
 let vectorRevision = 0;
+let queryGeneration = 0;
 
 export function semanticVectorRevision() {
   return vectorRevision;
+}
+
+export function semanticQueryGeneration() {
+  return queryGeneration;
+}
+
+// 维度代际切换后旧查询向量作废；已缓存或在途的旧响应不得再计入新代际。
+export function clearQueryCache() {
+  queryCache.clear();
+  queryInFlight.clear();
+  queryGeneration++;
 }
 
 export function waitForShared<T>(promise: Promise<T>, signal?: AbortSignal) {
@@ -44,8 +56,10 @@ export function cachedQueryVector(
   limit: number,
   ttlMs: number,
   load: () => Promise<Float32Array>,
+  generation = queryGeneration,
 ) {
   if (limit <= 0) return load();
+  if (generation !== queryGeneration) return load();
   const now = Date.now();
   const cached = queryCache.get(key);
   if (cached && cached.expiresAt > now) {
@@ -58,6 +72,7 @@ export function cachedQueryVector(
   if (pending) return pending;
   const promise = load()
     .then((vector) => {
+      if (generation !== queryGeneration) return vector;
       while (queryCache.size >= limit) {
         const oldest = queryCache.keys().next().value;
         if (oldest === undefined) break;
@@ -66,7 +81,9 @@ export function cachedQueryVector(
       queryCache.set(key, { vector, expiresAt: now + ttlMs });
       return vector;
     })
-    .finally(() => queryInFlight.delete(key));
+    .finally(() => {
+      if (queryInFlight.get(key) === promise) queryInFlight.delete(key);
+    });
   queryInFlight.set(key, promise);
   return promise;
 }
@@ -103,6 +120,7 @@ export function storeVectorRows(key: string, rows: CachedVectorRow[], maxBytes: 
 export function clearSemanticCaches() {
   queryCache.clear();
   queryInFlight.clear();
+  queryGeneration++;
   vectorCache.clear();
   vectorBytes = 0;
   vectorRevision++;

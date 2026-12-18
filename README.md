@@ -266,7 +266,7 @@ docker run --rm \
   -v xiangying-notes-restore:/data \
   -v "$PWD/backups:/backup:ro" \
   busybox:latest \
-  tar -xzf /backup/xiangying-notes-YYYYMMDD-HHMMSS.tar.gz -C /data
+  sh -c 'set -eu; tar -xzf /backup/xiangying-notes-YYYYMMDD-HHMMSS.tar.gz -C /data; test -f /data/xiangying-notes.sqlite'
 docker run -d \
   --name xiangying-notes-restore \
   -p 127.0.0.1:3001:3000 \
@@ -274,15 +274,18 @@ docker run -d \
   --env DATABASE_PATH=/data/xiangying-notes.sqlite \
   --env ASSETS_PATH=/data/attachments \
   --env PORT=3000 \
+  --env PUBLIC_URL=http://127.0.0.1:3001 \
+  --env COOKIE_SECURE=false \
+  --env TRUST_PROXY=false \
   -v xiangying-notes-restore:/data \
   ghcr.io/biaobiaobiao108/xiangyin-notes:latest
 ```
 
-临时实例请使用备份时的登录用户名。上例按默认数据布局恢复。如果原实例有自定义数据库或附件路径，先确认归档包含两者，再将恢复后的路径传给临时实例。
+上面三个覆盖变量只用于绑定环回地址的临时实例：生产 `.env` 里的 `PUBLIC_URL`、`COOKIE_SECURE` 和 `TRUST_PROXY` 不适用于本地登录请求，正式实例不要照抄。解包后先确认数据库文件存在再启动，解包失败立即停。临时实例请使用备份时的登录用户名。上例按默认数据布局恢复。如果原实例有自定义数据库或附件路径，先确认归档包含两者，再将恢复后的路径传给临时实例。
 
 打开 `http://127.0.0.1:3001/app`，核对笔记本、笔记正文、图片、反向链接、随记、看板和回收站。可以在临时实例中恢复一篇已删除的笔记，确认正文仍可读取。验证完成后，先从原备份重新解压到另一个新卷，以免将验收操作带入正式实例。然后执行 `docker stop xiangying-notes-restore && docker rm xiangying-notes-restore && docker rm xiangying-notes`，再按原启动参数重建正式容器，将 `/data` 挂载到最终恢复卷。确认恢复后的服务稳定前，请保留原来的 `xiangying-notes-data` 数据卷。
 
-若本机运行使用默认路径，停服后把整个 `data/` 归档到目录之外。恢复时解包到空目录，用 `DATABASE_PATH` 和 `ASSETS_PATH` 同时指向恢复后的数据库和附件目录，再用独立端口验收。设置了自定义路径时，备份必须包含这两个位置。
+若本机运行使用默认路径，停服后把整个 `data/` 归档到目录之外。恢复时解包到空目录，确认数据库文件存在，再用 `DATABASE_PATH` 和 `ASSETS_PATH` 同时指向恢复后的数据库和附件目录，并用同样的 `PUBLIC_URL=http://127.0.0.1:<端口>`、`COOKIE_SECURE=false`、`TRUST_PROXY=false` 覆盖变量启动临时实例验收。设置了自定义路径时，备份必须包含这两个位置。
 
 ### Agent 接入（MCP）
 

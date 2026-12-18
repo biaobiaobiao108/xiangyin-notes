@@ -56,6 +56,7 @@ export type UseWorkspaceSplitOptions = {
   setEditorFocusNoteId: Setter<string | null>;
   setSidebarCollapsed: Setter<boolean>;
   replaceList: (notes: NoteSummary[]) => void;
+  focusSplitPane?: () => void;
 };
 
 export function flushSecondaryNoteDraft(options: UseWorkspaceSplitOptions) {

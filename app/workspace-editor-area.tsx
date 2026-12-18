@@ -105,7 +105,6 @@ export type WorkspaceEditorAreaProps = {
   renderedNoteContent: string;
   splitRenderedNote: Note | null;
   splitRenderedNoteContent: string;
-  splitNoteId: string | null;
   isMobileViewport: boolean;
   isSplitEditor: boolean;
   splitRatio: number;
@@ -202,7 +201,6 @@ export const WorkspaceEditorArea = memo(function WorkspaceEditorArea({
   renderedNoteContent,
   splitRenderedNote,
   splitRenderedNoteContent,
-  splitNoteId,
   isMobileViewport,
   isSplitEditor,
   splitRatio,
@@ -382,7 +380,7 @@ export const WorkspaceEditorArea = memo(function WorkspaceEditorArea({
   return (
     <main
       ref={editorRegionRef}
-      className={`editor-region ${splitNoteId && !isMobileViewport ? "is-split" : ""}`}
+      className={`editor-region ${isSplitEditor ? "is-split" : ""}`}
       tabIndex={-1}
       aria-hidden={editorContentInert || undefined}
       inert={editorContentInert}

@@ -23,9 +23,14 @@ import {
 } from "../server/db";
 import { snapshotSchema } from "../server/schema-snapshot";
 
-const existingPath = process.argv[2]?.trim() || databasePathFromEnv(Bun.env);
+const explicitPath = process.argv[2]?.trim();
+const existingPath = explicitPath || databasePathFromEnv(Bun.env);
 
 if (!existsSync(existingPath)) {
+  if (explicitPath) {
+    console.error(`[db:check] 显式指定的数据库文件不存在（${existingPath}），检查失败。`);
+    process.exit(1);
+  }
   console.log(`[db:check] 数据库文件不存在（${existingPath}），全新环境无需检测 schema 漂移。`);
   process.exit(0);
 }

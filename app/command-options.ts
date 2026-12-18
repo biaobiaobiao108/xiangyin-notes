@@ -53,6 +53,7 @@ export type CommandId =
   | "move-to-notebook"
   | "open-kanban"
   | "export-note"
+  | "export-note-zip"
   | "export-library"
   | "export-image";
 
@@ -243,10 +244,17 @@ export function buildCommandItems({
       ? [
           {
             id: "export-note" as const,
-            label: "导出当前笔记 Markdown",
+            label: "导出当前笔记 Markdown（不含附件）",
             shortcut: "↵",
             icon: Download,
-            keywords: "导出 下载 markdown 文件",
+            keywords: "导出 下载 markdown 文件 纯文本",
+          },
+          {
+            id: "export-note-zip" as const,
+            label: "导出当前笔记 ZIP（含附件）",
+            shortcut: "↵",
+            icon: Download,
+            keywords: "导出 下载 zip 附件 图片",
           },
         ]
       : []),

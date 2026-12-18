@@ -53,7 +53,7 @@ export function useWorkspaceCommandActions(
   const { splitNoteId, splitSelectedRef, activePane, toggleAutoReadingMode } = splitState;
   const { notifyError, notifyWarning, notifyInfo } = notices;
   const { pwaState } = lifecycle;
-  const { flushPendingSaves, hasUnsavedWork } = saveQueue;
+  const { flushPendingSaves, flushDraftRecoveries, hasUnsavedWork } = saveQueue;
   const { createNoteInInbox } = noteCreation;
   const {
     openMobileHome,
@@ -65,7 +65,8 @@ export function useWorkspaceCommandActions(
     openMobileNote,
     isMobileViewport,
   } = mobile;
-  const { handleExportImage, handleExportNote, handleExportLibrary } = exportState;
+  const { handleExportImage, handleExportNote, handleExportNoteZip, handleExportLibrary } =
+    exportState;
   const { splitActions, trashActions, collectionActions } = content;
   const { flushSecondaryDraft, closeSplit, handleToggleSplit } = splitActions;
   const { moveToTrash, restoreFromTrash } = trashActions;
@@ -99,6 +100,7 @@ export function useWorkspaceCommandActions(
     flushSecondaryDraft,
     flushPendingSaves,
     hasUnsavedWork,
+    flushDraftRecoveries,
     notifyWarning,
     flushEditorDraftRef,
     splitNoteId,
@@ -135,6 +137,7 @@ export function useWorkspaceCommandActions(
     restoreFromTrash,
     handleExportImage,
     handleExportNote,
+    handleExportNoteZip,
     handleExportLibrary,
     setSidebarCollapsed,
     setThemePreference,

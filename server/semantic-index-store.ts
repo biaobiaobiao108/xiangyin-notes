@@ -13,6 +13,7 @@ import {
 import {
   type CachedVectorRow,
   cachedVectorRows,
+  clearQueryCache,
   clearSemanticCaches,
   clearVectorRowsForNote,
   storeVectorRows,
@@ -502,6 +503,8 @@ export function acceptVectorSize(
     })
     .immediate();
   for (const note of removed) clearVectorRowsForNote(note.note_id);
+  // 新维度已生效：旧代际的查询缓存和合并请求作废，后续查询必须重新向供应商取向量。
+  clearQueryCache();
   return true;
 }
 

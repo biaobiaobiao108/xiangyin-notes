@@ -37,6 +37,7 @@ export type UseWorkspaceNavigationOptions = {
   flushSecondaryDraft: () => void;
   flushPendingSaves: Queue["flushPendingSaves"];
   hasUnsavedWork: Queue["hasUnsavedWork"];
+  flushDraftRecoveries: () => void;
   notifyWarning: (message: string) => void;
   flushEditorDraftRef: Ref<() => void>;
   splitNoteId: string | null;
@@ -72,9 +73,10 @@ export async function openCollectionDestination(
   await options.flushPendingSaves("now");
   if (intent !== options.navigationIntentRef.current) return;
   if (options.hasUnsavedWork()) {
+    // 失败草稿落盘为恢复记录后允许切换面板；返回该笔记时走既有草稿恢复流程。
+    options.flushDraftRecoveries();
     const label = { workbench: "工作台", tasks: "任务", kanban: "看板", memos: "随记" }[collection];
-    options.notifyWarning(`仍有内容未保存，请保存成功后再查看${label}`);
-    return;
+    options.notifyWarning(`有笔记保存失败，草稿已保留，可继续查看${label}`);
   }
   options.setQuery("");
   options.setView("all");

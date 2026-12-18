@@ -152,6 +152,10 @@ export function useWorkspaceNoteRuntime(options: UseWorkspaceNoteRuntimeOptions)
     ]);
     if (!alreadyInList) collection.setTotalNotes((value) => value + 1);
     collection.playListTransition();
+    // 新建笔记不可能已在副栏；若状态被污染，先关闭副栏保全草稿再设主栏。
+    if (splitState.splitNoteIdRef.current === note.id) {
+      splitState.closeSplitRef.current();
+    }
     editorState.setSelectedNote(noteMetadataSnapshot(note));
     editorState.setIsNoteLoading(false);
     editorState.selectedRef.current = note;

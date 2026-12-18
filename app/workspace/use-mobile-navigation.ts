@@ -48,6 +48,15 @@ export function shouldShowMobileHome(
   return page === "home" && !workbenchOpen && !tasksOpen && !kanbanOpen && !memosOpen;
 }
 
+export function mobilePageForContext(context: MobileListContext): MobilePage {
+  if (context.kanbanOpen) return "kanban";
+  if (context.tasksOpen) return "tasks";
+  if (context.memosOpen) return "memos";
+  if (context.workbenchOpen) return "home";
+  if (context.noteId) return "editor";
+  return "list";
+}
+
 export function useMobileNavigation(
   context: MobileListContext,
   onRestore: (context: MobileListContext, page: MobilePage) => void,
@@ -58,6 +67,7 @@ export function useMobileNavigation(
   const [mobilePage, setMobilePage] = useState<MobilePage>("home");
   const [historyRestored, setHistoryRestored] = useState(false);
   const historyRef = useRef<MobileNavigationHistory | null>(null);
+  const historyRestoredRef = useRef(false);
   const contextRef = useRef(context);
   const restoreRef = useRef(onRestore);
   const enabledRef = useRef(isMobileViewport);
@@ -78,14 +88,27 @@ export function useMobileNavigation(
     const media = window.matchMedia(MOBILE_VIEWPORT);
     const update = () => {
       setIsMobileViewport(media.matches);
-      if (!media.matches) setHistoryRestored(false);
-      if (media.matches && !historyRef.current) {
+      if (!media.matches) {
+        setHistoryRestored(false);
+        historyRestoredRef.current = false;
+        return;
+      }
+      if (!historyRef.current) {
         const navigation = ensureHistory();
         if (contextRef.current.kanbanOpen) navigation.open("kanban", contextRef.current);
         else if (contextRef.current.tasksOpen) navigation.open("tasks", contextRef.current);
         else if (contextRef.current.memosOpen) navigation.open("memos", contextRef.current);
         else if (!contextRef.current.workbenchOpen && contextRef.current.noteId)
           navigation.open("editor", contextRef.current);
+        setMobilePage(navigation.page);
+        return;
+      }
+      // 桌面回到移动宽度时按当前真实面板同步，不沿用过期的移动历史页。
+      if (!historyRestoredRef.current) {
+        const navigation = historyRef.current;
+        const current = contextRef.current;
+        const page = mobilePageForContext(current);
+        if (page !== navigation.page) navigation.open(page, current);
         setMobilePage(navigation.page);
       }
     };
@@ -115,6 +138,7 @@ export function useMobileNavigation(
       if (!entry) return;
       restoreRef.current(entry.context, entry.page);
       setHistoryRestored(true);
+      historyRestoredRef.current = true;
       setMobilePage(entry.page);
     };
     window.addEventListener("popstate", onPopState);
@@ -124,7 +148,10 @@ export function useMobileNavigation(
     (next?: Partial<MobileListContext>) => {
       if (!enabledRef.current) return;
       const pushed = ensureHistory().open("list", { ...contextRef.current, ...next });
-      if (pushed) setHistoryRestored(false);
+      if (pushed) {
+        setHistoryRestored(false);
+        historyRestoredRef.current = false;
+      }
       setMobilePage("list");
     },
     [ensureHistory],
@@ -133,7 +160,10 @@ export function useMobileNavigation(
     (next?: Partial<MobileListContext>) => {
       if (!enabledRef.current) return;
       const pushed = ensureHistory().open("editor", { ...contextRef.current, ...next });
-      if (pushed) setHistoryRestored(false);
+      if (pushed) {
+        setHistoryRestored(false);
+        historyRestoredRef.current = false;
+      }
       setMobilePage("editor");
     },
     [ensureHistory],
@@ -146,31 +176,46 @@ export function useMobileNavigation(
         ...next,
         workbenchOpen: true,
       });
-      if (pushed) setHistoryRestored(false);
+      if (pushed) {
+        setHistoryRestored(false);
+        historyRestoredRef.current = false;
+      }
       setMobilePage("home");
     },
     [ensureHistory],
   );
   const openMobileTasks = useCallback(
     (next?: Partial<MobileListContext>) => {
+      if (!enabledRef.current) return;
       const pushed = ensureHistory().open("tasks", { ...contextRef.current, ...next });
-      if (pushed) setHistoryRestored(false);
+      if (pushed) {
+        setHistoryRestored(false);
+        historyRestoredRef.current = false;
+      }
       setMobilePage("tasks");
     },
     [ensureHistory],
   );
   const openMobileKanban = useCallback(
     (next?: Partial<MobileListContext>) => {
+      if (!enabledRef.current) return;
       const pushed = ensureHistory().open("kanban", { ...contextRef.current, ...next });
-      if (pushed) setHistoryRestored(false);
+      if (pushed) {
+        setHistoryRestored(false);
+        historyRestoredRef.current = false;
+      }
       setMobilePage("kanban");
     },
     [ensureHistory],
   );
   const openMobileMemos = useCallback(
     (next?: Partial<MobileListContext>) => {
+      if (!enabledRef.current) return;
       const pushed = ensureHistory().open("memos", { ...contextRef.current, ...next });
-      if (pushed) setHistoryRestored(false);
+      if (pushed) {
+        setHistoryRestored(false);
+        historyRestoredRef.current = false;
+      }
       setMobilePage("memos");
     },
     [ensureHistory],

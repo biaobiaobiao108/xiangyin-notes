@@ -70,7 +70,7 @@ export function registerMcpNoteTools(
         })
         .strict(),
     },
-    async ({ query, notebookId, notebookName, view, limit }) => {
+    async ({ query, notebookId, notebookName, view, limit }, ctx) => {
       if (!user)
         return responseValue(
           { error: { code: "UNAUTHENTICATED", message: "MCP 请求未通过认证" } },
@@ -95,6 +95,8 @@ export function registerMcpNoteTools(
         notebookId: resolved.notebook?.id,
         view,
         limit,
+        // 只取消本调用的等待；共享查询由 waitForShared 保留给其他等待者。
+        signal: ctx.mcpReq.signal,
       });
       if ("error" in result && result.error) return mcpOperationError(result.error);
       return responseValue(result);

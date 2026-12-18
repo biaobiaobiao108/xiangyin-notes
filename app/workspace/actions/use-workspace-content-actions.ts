@@ -90,6 +90,7 @@ export function useWorkspaceContentActions(sources: ContentActionSources) {
     setEditorFocusNoteId: editorState.setEditorFocusNoteId,
     setSidebarCollapsed: preferences.setSidebarCollapsed,
     replaceList: collection.replaceList,
+    focusSplitPane: () => splitState.setActivePane("secondary"),
   });
 
   const taskActions = useWorkspaceTaskActions({

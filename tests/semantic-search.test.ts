@@ -317,6 +317,108 @@ test("requeues incompatible vectors when the provider changes its default dimens
   }
 });
 
+test("cached query vectors do not revert a completed dimension migration", async () => {
+  let embedding = [1, 0];
+  let queryRequests = 0;
+  const server = Bun.serve({
+    port: 0,
+    async fetch(request) {
+      const { input } = (await request.json()) as { input: string };
+      if (input.includes("查询")) queryRequests++;
+      return Response.json({ data: [{ index: 0, embedding }] });
+    },
+  });
+  const db = await openDatabase(":memory:");
+  // 刻意保留默认查询缓存（线上配置），不设 XIANGYING_EMBEDDING_QUERY_CACHE=0。
+  const env = {
+    XIANGYING_EMBEDDING_URL: String(server.url),
+    XIANGYING_EMBEDDING_MODEL: "m",
+    XIANGYING_EMBEDDING_CHUNK_STRATEGY: "paragraph",
+    XIANGYING_EMBEDDING_CHUNK_SIZE: "64",
+    XIANGYING_EMBEDDING_CONCURRENCY: "1",
+  };
+  const config = semanticConfig(env)!;
+  try {
+    db.exec(`INSERT INTO users (id, username, password_hash, password_salt, created_at) VALUES ('u', 'u', 'h', 's', 1);
+      INSERT INTO notebooks (id, user_id, name, created_at, updated_at) VALUES ('b', 'u', 'B', 1, 1);`);
+    const first = createNote(db, "u", "b", "第一篇", "甲".repeat(59));
+    const second = createNote(db, "u", "b", "第二篇", "乙".repeat(59));
+    while (await indexOneSemanticNote(db, config)) {}
+    const warm = await semanticSearch(db, env, "u", { query: "查询" });
+    expect(warm).toMatchObject({ total: 2, pending: 0, incomplete: false });
+    expect(queryRequests).toBe(1);
+
+    embedding = [1, 0, 0];
+    db.query("UPDATE notes SET content_markdown = ?, version = version + 1 WHERE id = ?").run(
+      "丙".repeat(59),
+      first,
+    );
+    while (await indexOneSemanticNote(db, config)) {}
+    expect(semanticIndexProgress(db, config.hash).pending).toBe(0);
+
+    // 迁移后的热查询必须重新取向量并命中新索引，不能把旧缓存计作新维度证据。
+    const migrated = await semanticSearch(db, env, "u", { query: "查询" });
+    expect(migrated).toMatchObject({ total: 2, pending: 0, incomplete: false });
+    expect(migrated.notes?.map((entry) => entry.id).sort()).toEqual([first, second].sort());
+    expect(queryRequests).toBe(2);
+    const repeated = await semanticSearch(db, env, "u", { query: "查询" });
+    expect(repeated).toMatchObject({ total: 2, pending: 0, incomplete: false });
+    expect(queryRequests).toBe(2);
+    expect(semanticIndexProgress(db, config.hash).pending).toBe(0);
+  } finally {
+    db.close();
+    await server.stop(true);
+  }
+});
+
+test("cancelling one waiter does not cancel a shared query embedding", async () => {
+  let releaseEmbed!: () => void;
+  const gate = new Promise<void>((done) => {
+    releaseEmbed = done;
+  });
+  let embedCalls = 0;
+  const server = Bun.serve({
+    port: 0,
+    async fetch(request) {
+      const { input } = (await request.json()) as { input: string };
+      embedCalls++;
+      if (input.includes("慢查询")) await gate;
+      return Response.json({ data: [{ index: 0, embedding: [1, 0] }] });
+    },
+  });
+  const db = await openDatabase(":memory:");
+  const env = {
+    XIANGYING_EMBEDDING_URL: String(server.url),
+    XIANGYING_EMBEDDING_MODEL: "m",
+  };
+  try {
+    db.exec(`INSERT INTO users (id, username, password_hash, password_salt, created_at) VALUES ('u', 'u', 'h', 's', 1);
+      INSERT INTO notebooks (id, user_id, name, created_at, updated_at) VALUES ('b', 'u', 'B', 1, 1);`);
+    const note = createNote(db, "u", "b", "目标笔记", "正文内容");
+    while (await indexOneSemanticNote(db, semanticConfig(env)!)) {}
+
+    const controller = new AbortController();
+    const cancelled = semanticSearch(db, env, "u", {
+      query: "慢查询",
+      signal: controller.signal,
+    });
+    const waiting = semanticSearch(db, env, "u", { query: "慢查询" });
+    await Bun.sleep(30);
+    controller.abort();
+    await expect(cancelled).resolves.toMatchObject({
+      error: { code: "SEMANTIC_SEARCH_CANCELLED" },
+    });
+    releaseEmbed();
+    const result = await waiting;
+    expect(result.notes?.map((entry) => entry.id)).toContain(note);
+    // 两个等待者共享同一次供应商请求（含索引外的查询请求）。
+    expect(embedCalls).toBeLessThanOrEqual(2);
+  } finally {
+    db.close();
+    await server.stop(true);
+  }
+});
+
 test("semantic minimum score of one accepts identical embeddings", async () => {
   const server = Bun.serve({
     port: 0,
@@ -473,12 +575,20 @@ test("paragraph batches preserve boundaries and map vectors by the provider inde
     );
     await indexOneSemanticNote(db, config);
     expect(requests).toEqual([[`标题\n${first}`, `标题\n${second}`]]);
+    db.exec(
+      "INSERT INTO notebooks (id, user_id, name, created_at, updated_at) VALUES ('other', 'u', 'Other', 1, 1);",
+    );
+    createNote(db, "u", "other", "未索引", "筛选外笔记");
     const result = await semanticSearch(db, env, "u", { query: "梨", notebookId: "b" });
     expect(result.notes?.[0]).toMatchObject({
       id,
       semanticSnippet: second,
       semanticPosition: 0.5,
     });
+    // 进度统计只算筛选范围内的笔记。
+    expect(result.pending).toBe(0);
+    const unscoped = await semanticSearch(db, env, "u", { query: "梨" });
+    expect(unscoped.pending).toBeGreaterThan(0);
     const hidden = await semanticSearch(db, env, "u", { query: "梨", view: "favorites" });
     expect(hidden.notes).toEqual([]);
   } finally {
@@ -2479,7 +2589,13 @@ test("hybrid title navigation coexists with lexical section evidence and survive
     expect(activateStructuredIndex(db, config)).toBe(true);
     const exact = createNote(db, "u", "b", "松柏养护", "待索引");
     const result = await semanticSearch(db, env, "u", { query: "松柏养护" });
-    expect(result.notes?.map((n) => n.id)).toContain(exact);
+    // 先合并后截断：正文命中已满上限时同名备选只计入 total，不挤掉正文结果。
+    expect(result.notes?.map((n) => n.id)).not.toContain(exact);
+    expect(result.total).toBeGreaterThan(result.notes?.length ?? 0);
+    // limit: 1 时返回唯一的正文结果，而不是同名备选。
+    const limited = await semanticSearch(db, env, "u", { query: "松柏养护", limit: 1 });
+    expect(limited.notes).toHaveLength(1);
+    expect(limited.notes?.[0]?.id).not.toBe(exact);
     expect(result.notes?.find((n) => n.id === guide)?.semanticEvidence?.heading).toEqual([
       "实际章节",
     ]);

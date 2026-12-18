@@ -5,16 +5,20 @@ import { noteMetadataSnapshot } from "../helpers";
 import { DEFAULT_SPLIT_RATIO } from "./split-resizer";
 import { useOutlineState } from "../use-outline-state";
 
-export function useWorkspaceSplitState(selectedIdRef: MutableRefObject<string | null>) {
+export function useWorkspaceSplitState(
+  selectedIdRef: MutableRefObject<string | null>,
+  sharedSplitNoteIdRef?: MutableRefObject<string | null>,
+) {
   const [splitNoteId, setSplitNoteId] = useState<string | null>(null);
-  const splitNoteIdRef = useRef<string | null>(null);
+  const ownSplitNoteIdRef = useRef<string | null>(null);
+  const splitNoteIdRef = sharedSplitNoteIdRef ?? ownSplitNoteIdRef;
   splitNoteIdRef.current = splitNoteId;
 
   const [autoReadingMode, setAutoReadingMode] = useState(false);
   const toggleAutoReadingMode = useCallback(() => {
     if (splitNoteIdRef.current || !selectedIdRef.current) return;
     setAutoReadingMode((current) => !current);
-  }, [selectedIdRef]);
+  }, [selectedIdRef, splitNoteIdRef]);
   const exitAutoReadingMode = useCallback(() => {
     setAutoReadingMode(false);
   }, []);

@@ -46,6 +46,33 @@ export async function noteGraph(
   );
   if (!center) return jsonError(404, "NOTE_NOT_FOUND", "笔记不存在");
   if (url.searchParams.has("references")) {
+    // OFFSET 分页依赖 s.updated_at 排序；跨页期间集合变化时用版本让客户端重取首页。
+    const versionRow = first<{
+      total: number;
+      refs: number;
+      newest: number;
+      snippetBytes: number;
+    }>(
+      database,
+      `
+        SELECT count(*) AS total, coalesce(sum(l.reference_count), 0) AS refs,
+          coalesce(max(s.updated_at), 0) AS newest, coalesce(sum(length(l.snippet)), 0) AS snippetBytes
+        FROM note_links l
+        JOIN notes s ON s.id = l.source_note_id AND s.user_id = l.user_id AND s.deleted_at IS NULL
+        JOIN notes t ON t.id = l.target_note_id AND t.user_id = l.user_id AND t.deleted_at IS NULL
+        WHERE ((l.user_id = ? AND l.source_note_id = ?) OR (l.user_id = ? AND l.target_note_id = ?))
+        AND s.id != t.id
+      `,
+      userId,
+      id,
+      userId,
+      id,
+    );
+    const version = `${versionRow?.total ?? 0}:${versionRow?.refs ?? 0}:${versionRow?.newest ?? 0}:${versionRow?.snippetBytes ?? 0}`;
+    const expectedVersion = url.searchParams.get("version");
+    if (offset > 0 && expectedVersion !== null && expectedVersion !== version) {
+      return jsonError(409, "GRAPH_REFERENCES_CHANGED", "引用列表已变化，请重新加载");
+    }
     const references = all<GraphReference>(
       database,
       `
@@ -62,7 +89,11 @@ export async function noteGraph(
       id,
       offset,
     );
-    return json({ references: references.slice(0, 20), more: references.length > 20 });
+    return json({
+      references: references.slice(0, 20),
+      more: references.length > 20,
+      version,
+    });
   }
   const neighbors = all<GraphNode>(
     database,

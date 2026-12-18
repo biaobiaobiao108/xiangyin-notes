@@ -287,7 +287,8 @@ export function WorkspaceLayout({
   const editorContentInert = isMobileViewport && mobilePage !== "editor";
   if (mobilePage === "editor") mobileEditorVisitedRef.current = true;
   const mountEditor = !isMobileViewport || mobileEditorVisitedRef.current;
-  const isSplitEditor = Boolean(splitNoteId && !isMobileViewport);
+  // 主副栏同 ID 时不渲染第二个编辑器；状态转换另行拦截，此处是最后防线。
+  const isSplitEditor = Boolean(splitNoteId && splitNoteId !== selectedId && !isMobileViewport);
   const [recent, setRecent] = useState(false);
   const reading =
     isSplitEditor && activePane === "secondary"
@@ -544,7 +545,6 @@ export function WorkspaceLayout({
               renderedNoteContent={renderedNoteContent}
               splitRenderedNote={splitRenderedNote}
               splitRenderedNoteContent={splitRenderedNoteContent}
-              splitNoteId={splitNoteId}
               isMobileViewport={isMobileViewport}
               isSplitEditor={isSplitEditor}
               splitRatio={splitRatio}

@@ -13,6 +13,7 @@ export function useWorkspaceSplit(options: UseWorkspaceSplitOptions) {
   const {
     ready,
     splitNoteId,
+    selectedId,
     isMobileViewport,
     splitLoadRequestRef,
     splitAbortRef,
@@ -54,7 +55,8 @@ export function useWorkspaceSplit(options: UseWorkspaceSplitOptions) {
   );
 
   useEffect(() => {
-    if (!ready || !splitNoteId) {
+    // 主副栏同 ID 不加载第二个编辑器；状态转换拦截后这里只作防线。
+    if (!ready || !splitNoteId || splitNoteId === selectedId) {
       splitLoadRequestRef.current += 1;
       splitAbortRef.current?.abort();
       setSplitIsNoteLoading(false);
@@ -74,6 +76,7 @@ export function useWorkspaceSplit(options: UseWorkspaceSplitOptions) {
     isMobileViewport,
     loadSplitNote,
     ready,
+    selectedId,
     setSplitIsNoteLoading,
     setSplitSaveState,
     setSplitSelectedNote,
@@ -142,6 +145,11 @@ export function useWorkspaceSplit(options: UseWorkspaceSplitOptions) {
     const current = optionsRef.current;
     current.setSplitPickerOpen(false);
     if (current.viewLayout !== "cards") return;
+    if (noteId === current.selectedId) {
+      current.focusSplitPane?.();
+      current.setEditorFocusNoteId(noteId);
+      return;
+    }
     if (current.cardEditingNoteId === null) {
       const primaryId = current.selectedId ?? noteId;
       current.setCardEditingNoteId(primaryId);

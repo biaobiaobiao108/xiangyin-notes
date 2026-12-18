@@ -12,6 +12,8 @@ import {
   MAX_RECENT_SPLIT_NOTES,
   SplitNoteDialog,
 } from "../app/workspace/split/split-note-dialog";
+import { useWorkspaceEditorState } from "../app/workspace/use-workspace-editor-state";
+import { useWorkspaceNoteInteractions } from "../app/workspace/notes/use-workspace-note-interactions";
 import type { NoteSummary } from "../shared/types";
 
 describe("split view layout and interaction logic", () => {
@@ -25,98 +27,76 @@ describe("split view layout and interaction logic", () => {
     expect(clampSplitRatio(1)).toBe(MAX_SPLIT_RATIO);
   });
 
-  test("resolves anti-conflict pane target when note is already open in opposite pane", () => {
-    const primaryId = "note-primary";
-    const splitId = "note-secondary";
-
-    function resolveListClickPaneAction(
-      clickedId: string,
-      currentActivePane: "primary" | "secondary",
-      primaryNoteId: string,
-      secondaryNoteId: string,
-    ):
-      | { action: "switch-pane"; target: "primary" | "secondary" }
-      | { action: "open"; target: "primary" | "secondary" } {
-      if (currentActivePane === "secondary") {
-        if (clickedId === primaryNoteId) {
-          return { action: "switch-pane", target: "primary" };
-        }
-        return { action: "open", target: "secondary" };
-      } else {
-        if (clickedId === secondaryNoteId) {
-          return { action: "switch-pane", target: "secondary" };
-        }
-        return { action: "open", target: "primary" };
-      }
-    }
-
-    expect(resolveListClickPaneAction(primaryId, "secondary", primaryId, splitId)).toEqual({
-      action: "switch-pane",
-      target: "primary",
-    });
-
-    expect(resolveListClickPaneAction(splitId, "primary", primaryId, splitId)).toEqual({
-      action: "switch-pane",
-      target: "secondary",
-    });
-
-    expect(resolveListClickPaneAction("note-other", "secondary", primaryId, splitId)).toEqual({
-      action: "open",
-      target: "secondary",
-    });
-
-    expect(resolveListClickPaneAction("note-other", "primary", primaryId, splitId)).toEqual({
-      action: "open",
-      target: "primary",
-    });
+  // 直接驱动生产状态转换，不再在测试里重写一遍判断。
+  test("selecting the split note focuses the secondary pane instead of duplicating the primary", () => {
+    const splitNoteIdRef = { current: "note-secondary" as string | null };
+    let focusCalls = 0;
+    let editorState!: ReturnType<typeof useWorkspaceEditorState>;
+    renderToString(
+      React.createElement(function Harness() {
+        editorState = useWorkspaceEditorState({
+          focusMode: false,
+          navigationIntentRef: { current: 0 },
+          setMemosOpen: () => undefined,
+          setInNoteSearchQuery: () => undefined,
+          setResultSearch: () => undefined,
+          setTaskNavigation: () => undefined,
+          clearNoteSelection: () => undefined,
+          flushEditorDraftRef: { current: () => undefined },
+          setCardEditingNoteId: () => undefined,
+          splitNoteIdRef,
+          focusSplitPane: () => {
+            focusCalls++;
+          },
+        });
+        return null;
+      }),
+    );
+    editorState.selectNote("note-secondary");
+    expect(focusCalls).toBe(1);
+    expect(editorState.selectedIdRef.current).toBeNull();
+    editorState.setSelectedId("note-secondary");
+    expect(focusCalls).toBe(2);
+    expect(editorState.selectedIdRef.current).toBeNull();
+    editorState.selectNote("note-other");
+    expect(editorState.activeNoteIdRef.current).toBe("note-other");
   });
 
-  test("prevents opening same note in split pane when already selected as primary", () => {
-    const primaryId = "note-primary";
-
-    function decideSplitOpenAction(
-      targetNoteId: string,
-      currentPrimaryId: string,
-      currentSplitId: string | null,
-    ): "focus-primary" | "focus-secondary" | "open-split" {
-      if (targetNoteId === currentPrimaryId) return "focus-primary";
-      if (targetNoteId === currentSplitId) return "focus-secondary";
-      return "open-split";
-    }
-
-    expect(decideSplitOpenAction(primaryId, primaryId, null)).toBe("focus-primary");
-    expect(decideSplitOpenAction("note-2", primaryId, "note-2")).toBe("focus-secondary");
-    expect(decideSplitOpenAction("note-3", primaryId, null)).toBe("open-split");
-  });
-
-  test("handles card view split pairing correctly", () => {
-    function resolveCardViewSplitAction(
-      clickedId: string,
-      currentSelectedId: string | null,
-    ):
-      | { action: "open-split-pair"; primaryId: string; secondaryId: string }
-      | { action: "open-primary-and-pick"; primaryId: string } {
-      if (currentSelectedId && currentSelectedId !== clickedId) {
-        return { action: "open-split-pair", primaryId: currentSelectedId, secondaryId: clickedId };
-      }
-      return { action: "open-primary-and-pick", primaryId: clickedId };
-    }
-
-    expect(resolveCardViewSplitAction("card-2", "card-1")).toEqual({
-      action: "open-split-pair",
-      primaryId: "card-1",
-      secondaryId: "card-2",
-    });
-
-    expect(resolveCardViewSplitAction("card-2", null)).toEqual({
-      action: "open-primary-and-pick",
-      primaryId: "card-2",
-    });
-
-    expect(resolveCardViewSplitAction("card-2", "card-2")).toEqual({
-      action: "open-primary-and-pick",
-      primaryId: "card-2",
-    });
+  test("opening a card already in the split pane focuses it instead of selecting it as primary", () => {
+    const selected: Array<string | null> = [];
+    const panes: string[] = [];
+    let interactions!: ReturnType<typeof useWorkspaceNoteInteractions>;
+    renderToString(
+      React.createElement(function Harness() {
+        interactions = useWorkspaceNoteInteractions({
+          isMobileViewport: false,
+          openInSplit: () => undefined,
+          locateSearchResult: () => undefined,
+          notesRef: { current: [] },
+          noteSelectionRef: {
+            current: { ids: new Set(), anchorId: null },
+          } as never,
+          toggleNoteSelection: () => undefined,
+          splitNoteId: "note-secondary",
+          activePane: "primary",
+          selectedId: "note-primary",
+          setActivePane: (pane: "primary" | "secondary") => panes.push(pane),
+          setEditorFocusNoteId: () => undefined,
+          flushSecondaryDraft: () => undefined,
+          setSplitNoteId: () => undefined,
+          selectNote: (id: string | null) => selected.push(id),
+          setNoteSelectionAnchor: () => undefined,
+          openMobileNote: () => undefined,
+          setCardEditingNoteId: () => undefined,
+        } as never);
+        return null;
+      }),
+    );
+    interactions.handleOpenCardNote("note-secondary");
+    expect(selected).toEqual([]);
+    expect(panes).toEqual(["secondary"]);
+    interactions.handleOpenCardNote("note-third");
+    expect(selected).toEqual(["note-third"]);
   });
 
   const makeNote = (
