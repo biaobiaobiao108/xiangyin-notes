@@ -235,16 +235,18 @@ button:disabled {
     user-select: none;
   }
 }
-/* One global keyboard-focus ring. Components may replace it with an equivalent
-   ring, but must never leave keyboard focus without a visible indicator. */
+/* Default: no outline. This file is imported into the base layer, so
+   component :focus-visible rules (components layer) win: each component
+   shows exactly one indicator (inset ring, shadow ring, or tint), and
+   components whose indicator is an outline keep theirs. Never escalate
+   this rule's priority or component outlines die again. */
+:focus,
 :focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
+  outline: none;
 }
 :where(input[type="checkbox"]):focus-visible {
   border-radius: var(--radius-xs);
   box-shadow: 0 0 0 2px var(--focus-ring);
-  outline: none;
 }
 
 @media (pointer: coarse) {
