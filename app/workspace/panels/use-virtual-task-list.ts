@@ -2,8 +2,6 @@ import {
   buildVisibleVirtualRows,
   getCachedVirtualRowStyle,
   pruneRetainedVirtualRows,
-  createVirtualRowsResizeObserver,
-  observeListViewport,
   getOrCreateVirtualRefCallback,
   indexAtVirtualOffset,
 } from "../../core/virtual-list";
@@ -19,6 +17,7 @@ import {
   type RefObject,
 } from "react";
 import { stickyGroupOffset } from "./group-layout";
+import { useVirtualListObservers } from "../use-virtual-list-observers";
 import {
   VIRTUALIZE_TASKS_AFTER,
   VIRTUAL_TASK_OVERSCAN_PX,
@@ -95,56 +94,36 @@ export function useVirtualTaskList(
     );
   }, [retainedRowIds]);
 
-  useLayoutEffect(() => {
-    const container = scrollRef.current;
-    if (!container || !isVirtualized) return;
-    const header = container.querySelector<HTMLElement>(".tasks-virtual-sticky-header");
-    return observeListViewport({
-      container: container,
-      extraElement: header,
-      readTop: () => container.scrollTop - contentInsetRef.current,
-      onViewport: (next) =>
-        setViewport((current) =>
-          current.top === next.top && current.height === next.height ? current : next,
-        ),
-      updateGeometry: () => {
-        const height =
-          container
-            .querySelector<HTMLElement>(".tasks-virtual-sticky-header")
-            ?.getBoundingClientRect().height ?? 0;
-        contentInsetRef.current = height;
-        if (height > 0)
-          setGroupHeaderHeight((current) => (Math.abs(current - height) < 0.5 ? current : height));
-      },
-    });
-  }, [isVirtualized, scrollRef]);
-
-  useLayoutEffect(() => {
-    const container = scrollRef.current;
-    if (!isVirtualized || !container) return;
-    const observer = createVirtualRowsResizeObserver({
-      container: container,
-      offsetsRef,
-      indexByIdRef,
-      rowsRef,
-      heightsRef,
-      readTop: () => container.scrollTop - contentInsetRef.current,
-      rowAttribute: "data-task-row-id",
-      estimate: (row) => estimatedTaskRowHeight(row, groupHeaderHeight),
-      onAdjustedViewport: () =>
-        setViewport((current) => ({
-          ...current,
-          top: container.scrollTop - contentInsetRef.current,
-        })),
-      onMeasured: () => setMeasurementRevision((revision) => revision + 1),
-    });
-    observerRef.current = observer;
-    for (const element of rowElementsRef.current.values()) observer.observe(element);
-    return () => {
-      observer.disconnect();
-      if (observerRef.current === observer) observerRef.current = null;
-    };
-  }, [groupHeaderHeight, isVirtualized, scope, scrollRef]);
+  useVirtualListObservers({
+    containerRef: scrollRef,
+    enabled: isVirtualized,
+    resetKey: groupHeaderHeight,
+    headerSelector: ".tasks-virtual-sticky-header",
+    rowAttribute: "data-task-row-id",
+    readTop: (container) => container.scrollTop - contentInsetRef.current,
+    updateGeometry: (_container, height) => {
+      contentInsetRef.current = height;
+      if (height > 0)
+        setGroupHeaderHeight((current) => (Math.abs(current - height) < 0.5 ? current : height));
+    },
+    onViewport: (next) =>
+      setViewport((current) =>
+        current.top === next.top && current.height === next.height ? current : next,
+      ),
+    estimate: (row) => estimatedTaskRowHeight(row, groupHeaderHeight),
+    onAdjustedViewport: (container) =>
+      setViewport((current) => ({
+        ...current,
+        top: container.scrollTop - contentInsetRef.current,
+      })),
+    onMeasured: () => setMeasurementRevision((revision) => revision + 1),
+    offsetsRef,
+    indexByIdRef,
+    rowsRef,
+    heightsRef,
+    rowElementsRef,
+    observerRef,
+  });
 
   const startIndex = isVirtualized
     ? indexAtVirtualOffset(layoutOffsets, Math.max(0, viewport.top - VIRTUAL_TASK_OVERSCAN_PX))

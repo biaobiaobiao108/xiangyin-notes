@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync, readdirSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join, relative, sep } from "node:path";
 
 const workspaceRoot = join(import.meta.dir, "../app/workspace");
 const lineBudget = 250;
@@ -32,8 +32,8 @@ describe("workspace hook module budget", () => {
   test("keeps use-* modules focused and prevents unreviewed growth", () => {
     const violations: string[] = [];
     for (const file of walk(workspaceRoot)) {
-      if (!/\/use-[^/]+\.(?:ts|tsx)$/.test(file)) continue;
-      const key = relative(workspaceRoot, file).split("\\").join("/");
+      const key = relative(workspaceRoot, file).split(sep).join("/");
+      if (!/(^|\/)use-[^/]+\.(?:ts|tsx)$/.test(key)) continue;
       const source = readFileSync(file, "utf8");
       const lines = lineCount(source);
       if (!exportsHook(source)) {

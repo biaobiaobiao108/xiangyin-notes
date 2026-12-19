@@ -2,8 +2,6 @@ import {
   buildVisibleVirtualRows,
   getCachedVirtualRowStyle,
   pruneRetainedVirtualRows,
-  createVirtualRowsResizeObserver,
-  observeListViewport,
   getOrCreateVirtualRefCallback,
 } from "../core/virtual-list";
 import {
@@ -18,6 +16,7 @@ import {
   type RefObject,
 } from "react";
 import { stickyGroupOffset } from "./panels/group-layout";
+import { useVirtualListObservers } from "./use-virtual-list-observers";
 import {
   VIRTUALIZE_NOTES_AFTER,
   computeNoteRowScrollTarget,
@@ -90,52 +89,31 @@ export function useVirtualNoteList(
     );
   }, [retainedRowIds]);
 
-  useLayoutEffect(() => {
-    if (!scrollElement || !isVirtualized) return;
-    const header = scrollElement.querySelector<HTMLElement>(
-      ".note-list-group-header.is-virtual-sticky",
-    );
-    return observeListViewport({
-      container: scrollElement,
-      extraElement: header,
-      readTop: () => Math.max(0, scrollElement.scrollTop - contentInsetRef.current),
-      onViewport: (next) =>
-        setViewport((current) =>
-          current.top === next.top && current.height === next.height ? current : next,
-        ),
-      updateGeometry: () => {
-        const height =
-          scrollElement
-            .querySelector<HTMLElement>(".note-list-group-header.is-virtual-sticky")
-            ?.getBoundingClientRect().height ?? 0;
-        contentInsetRef.current =
-          Number.parseFloat(getComputedStyle(scrollElement).paddingTop) || 0;
-        setStickyHeaderHeight((current) => (Math.abs(current - height) < 0.5 ? current : height));
-      },
-    });
-  }, [hasGroupRows, isVirtualized, scrollElement, scrollRef]);
-
-  useLayoutEffect(() => {
-    if (!scrollElement || !isVirtualized || typeof ResizeObserver === "undefined") return;
-    const observer = createVirtualRowsResizeObserver({
-      container: scrollElement,
-      offsetsRef,
-      indexByIdRef,
-      rowsRef,
-      heightsRef,
-      readTop: () => scrollElement.scrollTop - contentInsetRef.current,
-      rowAttribute: "data-note-id",
-      estimate: estimatedNoteRowHeight,
-
-      onMeasured: () => setMeasurementRevision((revision) => revision + 1),
-    });
-    observerRef.current = observer;
-    for (const element of rowElementsRef.current.values()) observer.observe(element);
-    return () => {
-      observer.disconnect();
-      if (observerRef.current === observer) observerRef.current = null;
-    };
-  }, [isVirtualized, scrollElement, scrollRef]);
+  useVirtualListObservers({
+    containerRef: scrollRef,
+    containerKey: scrollElement,
+    enabled: isVirtualized,
+    resetKey: hasGroupRows,
+    headerSelector: ".note-list-group-header.is-virtual-sticky",
+    rowAttribute: "data-note-id",
+    readTop: (container) => Math.max(0, container.scrollTop - contentInsetRef.current),
+    updateGeometry: (container, height) => {
+      contentInsetRef.current = Number.parseFloat(getComputedStyle(container).paddingTop) || 0;
+      setStickyHeaderHeight((current) => (Math.abs(current - height) < 0.5 ? current : height));
+    },
+    onViewport: (next) =>
+      setViewport((current) =>
+        current.top === next.top && current.height === next.height ? current : next,
+      ),
+    estimate: estimatedNoteRowHeight,
+    onMeasured: () => setMeasurementRevision((revision) => revision + 1),
+    offsetsRef,
+    indexByIdRef,
+    rowsRef,
+    heightsRef,
+    rowElementsRef,
+    observerRef,
+  });
 
   const { startIndex, topVisibleIndex, endIndex } = computeVirtualNoteWindowIndices({
     offsets: layoutOffsets,
