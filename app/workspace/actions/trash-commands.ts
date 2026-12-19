@@ -255,7 +255,7 @@ export async function restoreNoteFromTrashList(options: UseTrashActionsOptions, 
   }
 }
 
-export async function performEmptyTrash(options: UseTrashActionsOptions) {
+export async function performEmptyTrash(options: UseTrashActionsOptions, revision: string) {
   const { refs, saveQueue, list, ui } = options;
   if (refs.emptyingTrashRef.current || refs.trashOperationsRef.current.size) {
     throw new ApiError(409, "TRASH_BUSY", "回收站正在处理其他操作，请稍后重试");
@@ -273,7 +273,7 @@ export async function performEmptyTrash(options: UseTrashActionsOptions) {
   list.invalidateCollections();
   try {
     await Promise.all(pendingTrash.map((note) => saveQueue.runSave(note.id)));
-    await api.emptyTrash();
+    await api.emptyTrash(revision);
     for (const id of localTrashIds) saveQueue.clearPendingForNote(id);
     list.clearTrashCaches();
     if (scope === refs.listScopeRef.current) {

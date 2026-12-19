@@ -142,7 +142,7 @@ test("emptying trash clears cached trash pages before the list reloads", async (
   const original = api.emptyTrash;
   api.emptyTrash = async () => ({ ok: true, deletedCount: 1 });
   try {
-    await performEmptyTrash(options);
+    await performEmptyTrash(options, "revision");
   } finally {
     api.emptyTrash = original;
   }

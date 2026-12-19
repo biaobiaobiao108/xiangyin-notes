@@ -267,7 +267,12 @@ export const api = {
       method: "DELETE",
       body: JSON.stringify({ notes }),
     }),
-  emptyTrash: () => request<{ ok: true; deletedCount: number }>("/api/trash", { method: "DELETE" }),
+  trashSnapshot: () => request<{ total: number; revision: string }>("/api/trash"),
+  emptyTrash: (revision: string) =>
+    request<{ ok: true; deletedCount: number }>("/api/trash", {
+      method: "DELETE",
+      headers: { "X-Trash-Revision": revision },
+    }),
   listNotebooks: (options?: RequestOptions) =>
     request<{ notebooks: Notebook[] }>("/api/notebooks", options),
   listTasks: (

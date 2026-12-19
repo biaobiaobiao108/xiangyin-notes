@@ -110,6 +110,17 @@ function batchConflictResponse(error: BatchNoteConflictError) {
   );
 }
 
+function trashSnapshot(database: SqliteDatabase, userId: string) {
+  const rows = all<BatchNoteState>(
+    database,
+    "SELECT id, version, notebook_id, created_at, deleted_at FROM notes WHERE user_id = ? AND deleted_at IS NOT NULL ORDER BY id",
+    userId,
+  );
+  const hash = new Bun.CryptoHasher("sha256");
+  for (const row of rows) hash.update(JSON.stringify([row.id, row.version]));
+  return { rows, revision: hash.digest("hex") };
+}
+
 export async function handleNoteBatchRoute(
   ctx: RouteContext,
   user: UserRow,
@@ -120,20 +131,19 @@ export async function handleNoteBatchRoute(
   const resource = segments[0] ?? "";
   const id = segments[1] ?? "";
 
-  if (
-    method === "DELETE" &&
-    (url.pathname === "/api/trash" || (resource === "notes" && id === "trash"))
-  ) {
+  const isTrash =
+    url.pathname === "/api/trash" ||
+    (resource === "notes" && id === "trash" && segments.length === 2);
+  if (isTrash && method === "GET") {
+    const { rows, revision } = trashSnapshot(database, user.id);
+    return json({ total: rows.length, revision }, 200, { "Cache-Control": "no-store" });
+  }
+  if (isTrash && method === "DELETE") {
+    const expected = request.headers.get("X-Trash-Revision");
+    if (!expected) return jsonError(400, "MISSING_TRASH_REVISION", "请重新确认清空回收站");
     const emptyTrash = database.transaction(() => {
-      const trashedNotes = all<{
-        id: string;
-        notebook_id: string;
-        created_at: number;
-      }>(
-        database,
-        "SELECT id, notebook_id, created_at FROM notes WHERE user_id = ? AND deleted_at IS NOT NULL",
-        user.id,
-      );
+      const { rows: trashedNotes, revision } = trashSnapshot(database, user.id);
+      if (revision !== expected) return null;
       const assetPaths = assetPathsForTrash(database, user.id);
       for (const note of trashedNotes)
         syncNoteTasks(database, user.id, note.id, note.notebook_id, note.created_at, "");
@@ -142,6 +152,7 @@ export async function handleNoteBatchRoute(
       return { deletedCount, assetPaths };
     });
     const emptiedTrash = emptyTrash.immediate();
+    if (!emptiedTrash) return jsonError(409, "VERSION_CONFLICT", "回收站内容已变化，请重新确认");
     if (emptiedTrash.deletedCount > 0)
       publishWorkspaceChange(options, user.id, { resource: "notebooks" }, request);
     if (emptiedTrash.deletedCount > 0) maybeReclaimDatabaseSpace(database);

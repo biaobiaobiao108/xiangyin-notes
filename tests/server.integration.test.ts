@@ -62,6 +62,15 @@ afterEach(async () => {
   await rm(staticRoot, { recursive: true, force: true });
 });
 
+async function emptyTrash(cookie?: string) {
+  const snapshot = await request("/api/trash", {}, cookie);
+  return request(
+    "/api/trash",
+    { method: "DELETE", headers: { "X-Trash-Revision": snapshot.body?.revision } },
+    cookie,
+  );
+}
+
 async function request(
   path: string,
   init: RequestInit = {},
@@ -576,7 +585,7 @@ describe("Bun Server API", () => {
         .get(ownerId, notebookId),
     ).toEqual({ task_count: 1 });
 
-    const emptied = await request("/api/trash", { method: "DELETE" }, login.cookie);
+    const emptied = await emptyTrash(login.cookie);
     expect(emptied.response.status).toBe(200);
     expect(
       database
@@ -3284,13 +3293,27 @@ describe("Bun Server API", () => {
       )
       .run(imageAssetId, login.body?.user.id, deletedIds[1], storagePath);
 
+    const snapshot = await request("/api/trash", {}, login.cookie);
+    expect(snapshot.body?.total).toBe(deletedIds.length);
+    expect((await request("/api/trash", { method: "DELETE" }, login.cookie)).response.status).toBe(
+      400,
+    );
+    database.query("UPDATE notes SET version = version + 1 WHERE id = ?").run(deletedIds[0]);
+    const stale = await request(
+      "/api/trash",
+      { method: "DELETE", headers: { "X-Trash-Revision": snapshot.body?.revision } },
+      login.cookie,
+    );
+    expect(stale.response.status).toBe(409);
+    expect(stale.body?.error.code).toBe("VERSION_CONFLICT");
+    expect(await Bun.file(join(assetRoot, storagePath)).exists()).toBe(true);
     const unauthorized = await request("/api/trash", { method: "DELETE" });
     expect(unauthorized.response.status).toBe(401);
     expect((await request("/api/notes?view=trash", {}, login.cookie)).body?.total).toBe(
       deletedIds.length,
     );
 
-    const emptied = await request("/api/trash", { method: "DELETE" }, login.cookie);
+    const emptied = await emptyTrash(login.cookie);
     expect(emptied.response.status).toBe(200);
     expect(emptied.body?.ok).toBe(true);
     expect(emptied.body?.deletedCount).toBe(deletedIds.length);
@@ -3334,7 +3357,7 @@ describe("Bun Server API", () => {
         )
       ).body?.total,
     ).toBe(1);
-    expect((await request("/api/trash", { method: "DELETE" }, login.cookie)).body).toEqual({
+    expect((await emptyTrash(login.cookie)).body).toEqual({
       ok: true,
       deletedCount: 0,
     });
@@ -3364,7 +3387,7 @@ describe("Bun Server API", () => {
     );
     const log = spyOn(console, "error").mockImplementation(() => {});
     try {
-      const emptied = await request("/api/trash", { method: "DELETE" }, login.cookie);
+      const emptied = await emptyTrash(login.cookie);
       expect(emptied.response.status).toBe(500);
       expect(emptied.body?.error.code).toBe("INTERNAL_ERROR");
     } finally {

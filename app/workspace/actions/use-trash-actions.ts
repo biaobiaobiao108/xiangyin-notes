@@ -148,22 +148,39 @@ export function useTrashActions(options: UseTrashActionsOptions) {
     }
   }, []);
 
-  const emptyTrash = useCallback(() => {
+  const loadingTrash = useRef(false);
+  const emptyTrash = useCallback(async () => {
     const current = optionsRef.current;
     if (
+      loadingTrash.current ||
+      current.state.view !== "trash" ||
       !current.state.totalNotes ||
       current.state.pendingTrashCount ||
       current.refs.emptyingTrashRef.current
     ) {
       return;
     }
-    current.ui.requestConfirm({
-      title: "清空回收站？",
-      description: `将永久删除回收站中的全部笔记（当前共 ${current.state.totalNotes} 篇），包括列表尚未显示的笔记。删除后无法恢复。`,
-      confirmLabel: "清空回收站",
-      danger: true,
-      onConfirm: () => performEmptyTrash(optionsRef.current),
-    });
+    loadingTrash.current = true;
+    const scope = current.refs.listScopeRef.current;
+    try {
+      const { total, revision } = await api.trashSnapshot();
+      if (scope !== current.refs.listScopeRef.current) return;
+      if (!total) {
+        current.list.reloadNotes();
+        return;
+      }
+      current.ui.requestConfirm({
+        title: "清空回收站？",
+        description: `将永久删除回收站中的全部 ${total} 篇笔记，删除后无法恢复。`,
+        confirmLabel: "清空回收站",
+        danger: true,
+        onConfirm: () => performEmptyTrash(optionsRef.current, revision),
+      });
+    } catch (reason) {
+      current.ui.notifyError(errorMessage(reason, "读取回收站失败，请重试"));
+    } finally {
+      loadingTrash.current = false;
+    }
   }, []);
 
   return {
