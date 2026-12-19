@@ -24,6 +24,7 @@ import { noteGraph } from "./note-graph";
 import { handleNoteBatchRoute } from "./note-batch";
 import { noteListInput, operationErrorResponse } from "./operation-response";
 import { syncNoteTasks } from "./note-mutations";
+import { maybeReclaimDatabaseSpace } from "../db";
 export { createNote, updateNote, updateNoteInTransaction } from "./note-mutations";
 import { handleTasksRoute } from "./tasks";
 
@@ -199,6 +200,7 @@ export async function handleNotesRoute(
       request,
     );
     await removeAssetFiles(assetRoot, result.assetPaths);
+    maybeReclaimDatabaseSpace(database);
     return json({ ok: true });
   }
 

@@ -8,11 +8,12 @@ import {
   syncNoteTitleShortSearchTerms,
 } from "./note-search";
 import { importContentHash, recordImportRequest } from "./import-idempotency";
+import { MIGRATION_V26 } from "./schema-migration-v26";
 import { passageTerms, structuredPassageBody } from "./semantic-hybrid";
 
 export const BASELINE_SCHEMA_VERSION = 1;
 export const MIN_SUPPORTED_SCHEMA_VERSION = BASELINE_SCHEMA_VERSION;
-export const CURRENT_SCHEMA_VERSION = 25;
+export const CURRENT_SCHEMA_VERSION = 26;
 export const SEARCH_INDEX_REBUILD_KEY = "search-index-rebuild-required";
 export const NOTE_SEARCH_REVISION_KEY = "note-search-revision";
 
@@ -95,19 +96,17 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     sourceVersion: 3,
     targetVersion: 4,
     migrate: (database) =>
-      database.exec(`
-        DROP INDEX IF EXISTS idx_note_links_source;
-        DROP INDEX IF EXISTS idx_note_links_target;
-      `),
+      database.exec(
+        "DROP INDEX IF EXISTS idx_note_links_source; DROP INDEX IF EXISTS idx_note_links_target;",
+      ),
   },
   {
     sourceVersion: 4,
     targetVersion: 5,
     migrate: (database) =>
-      database.exec(`
-        CREATE INDEX IF NOT EXISTS idx_memo_tags_user_tag
-          ON memo_tags(user_id, tag_normalized, tag);
-      `),
+      database.exec(
+        "CREATE INDEX IF NOT EXISTS idx_memo_tags_user_tag ON memo_tags(user_id, tag_normalized, tag);",
+      ),
   },
   {
     sourceVersion: 5,
@@ -703,4 +702,5 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
       }
     },
   },
+  MIGRATION_V26,
 ];

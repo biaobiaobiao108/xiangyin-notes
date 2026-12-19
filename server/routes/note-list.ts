@@ -116,6 +116,18 @@ export function buildOptimizedNoteListPlan(input: {
     "n.user_id = ?",
     ...(view === "trash" ? ["n.deleted_at IS NOT NULL"] : ["n.deleted_at IS NULL"]),
   ];
+  // Trashed notes are excluded from both FTS indexes; trash-view search scans
+  // them directly so the result set matches the indexed path.
+  const trashSearch = view === "trash";
+  const trashTokens = trashSearch ? [...ftsTokens, ...shortTokens] : [];
+  const trashPredicateFor = (alias: string) =>
+    `(instr(${alias}.title_normalized, ?) > 0 OR search_contains(COALESCE(${alias}.search_text, ${alias}.content_markdown), ?))`;
+  const trashConditions = trashTokens.map(() => trashPredicateFor("n"));
+  const trashTokenParams = trashTokens.flatMap((term) => [normalizeSearchTitle(term), term]);
+  const trashScoreParams = trashTokens.map((term) => normalizeSearchTitle(term));
+  const trashScore = trashTokens
+    .map(() => "(CASE WHEN instr(n.title_normalized, ?) > 0 THEN -8.0 ELSE 0 END)")
+    .join(" + ");
   const noteParams: SqlValue[] = [userId];
   if (view === "favorites") noteConditions.push("n.is_favorite = 1");
   for (const notebookId of notebookIds) {
@@ -144,7 +156,7 @@ export function buildOptimizedNoteListPlan(input: {
 
   const shortCtes: string[] = [];
   const shortParams: SqlValue[] = [];
-  shortTokens.forEach((term, index) => {
+  (trashSearch ? [] : shortTokens).forEach((term, index) => {
     // Stream the outer rowids. Other terms are probed repeatedly and need a reusable index.
     const stream = index === 0 && !ftsTokens.length && !includeLinkTitles;
     shortCtes.push(`short_matches_${index} AS ${stream ? "NOT MATERIALIZED" : "MATERIALIZED"} (
@@ -171,16 +183,21 @@ export function buildOptimizedNoteListPlan(input: {
   const shortScore = shortTokens
     .map(() => "(CASE WHEN instr(n.title_normalized, ?) > 0 THEN -8.0 ELSE 0 END)")
     .join(" + ");
-  const scoreExpression = isRanked
-    ? [ftsTokens.length ? "bm25(notes_fts, 8.0, 1.0)" : "", shortScore ? `(${shortScore})` : ""]
-        .filter(Boolean)
-        .join(" + ")
-    : "";
-  const usesFts = ftsTokens.length > 0;
-  const otherShortIndexes = shortTokens.map((_, index) => index).slice(usesFts ? 0 : 1);
+  const scoreExpression = trashSearch
+    ? trashScore
+    : isRanked
+      ? [ftsTokens.length ? "bm25(notes_fts, 8.0, 1.0)" : "", shortScore ? `(${shortScore})` : ""]
+          .filter(Boolean)
+          .join(" + ")
+      : "";
+  const usesFts = !trashSearch && ftsTokens.length > 0;
+  const otherShortIndexes = trashSearch
+    ? []
+    : shortTokens.map((_, index) => index).slice(usesFts ? 0 : 1);
   const conditions = [
     ...(usesFts ? ["notes_fts MATCH ?"] : []),
     ...noteConditions,
+    ...trashConditions,
     ...(otherShortIndexes.length ? [shortMatches(otherShortIndexes)] : []),
     ...(tagWhere ? [tagWhere] : []),
   ];
@@ -188,9 +205,11 @@ export function buildOptimizedNoteListPlan(input: {
     ? `${scoreExpression || "0"} AS score`
     : `n.${sortColumn} AS sort_value`;
   // Keep short-word hits on the outer side. SQLite otherwise walks every active note to probe a temporary index.
-  const candidateFrom = usesFts
-    ? "notes_fts JOIN notes n ON n.rowid = notes_fts.rowid"
-    : `short_matches_0 short_source ${view === "all" && !notebookIds.length ? "CROSS JOIN" : "JOIN"} notes n ON n.rowid = short_source.rowid`;
+  const candidateFrom = trashSearch
+    ? "notes n"
+    : usesFts
+      ? "notes_fts JOIN notes n ON n.rowid = notes_fts.rowid"
+      : `short_matches_0 short_source ${view === "all" && !notebookIds.length ? "CROSS JOIN" : "JOIN"} notes n ON n.rowid = short_source.rowid`;
   const directCteName = includeLinkTitles ? "direct_candidates" : "candidates";
   // Preserve shared candidates and evaluate bm25 inside the FTS query.
   const materialize = includeTotal || includeLinkTitles || (isRanked && usesFts);
@@ -219,13 +238,20 @@ export function buildOptimizedNoteListPlan(input: {
       linkParams.push(short ? match : `title : ${match}`, userId);
       if (needsTermCoverage) {
         // Build each term's direct match set once, even for high-fanout links.
-        const directMatches = short
-          ? `SELECT rowid FROM short_matches_${shortIndex}`
-          : "SELECT rowid FROM notes_fts WHERE notes_fts MATCH ?";
-        remainingTerms.push(
-          `(instr(link_sources.tokens, ',${index},') > 0 OR n.rowid IN (${directMatches}))`,
-        );
-        if (!short) remainingParams.push(match);
+        if (trashSearch) {
+          remainingTerms.push(
+            `(instr(link_sources.tokens, ',${index},') > 0 OR EXISTS (SELECT 1 FROM notes tn WHERE tn.rowid = n.rowid AND ${trashPredicateFor("tn")}))`,
+          );
+          remainingParams.push(normalizeSearchTitle(term), term);
+        } else {
+          const directMatches = short
+            ? `SELECT rowid FROM short_matches_${shortIndex}`
+            : "SELECT rowid FROM notes_fts WHERE notes_fts MATCH ?";
+          remainingTerms.push(
+            `(instr(link_sources.tokens, ',${index},') > 0 OR n.rowid IN (${directMatches}))`,
+          );
+          if (!short) remainingParams.push(match);
+        }
       }
     }
 
@@ -269,9 +295,16 @@ export function buildOptimizedNoteListPlan(input: {
 
   const withParts = [...shortCtes, candidateCte, ...linkCtes, topCte];
   const candidateParams: SqlValue[] = [
-    ...(isRanked && shortTokens.length ? shortScoreParams : []),
+    ...(trashSearch
+      ? isRanked
+        ? trashScoreParams
+        : []
+      : isRanked && shortTokens.length
+        ? shortScoreParams
+        : []),
     ...(usesFts ? [ftsQuery] : []),
     ...noteParams,
+    ...(trashSearch ? trashTokenParams : []),
     ...tagParams,
   ];
   const cursorParams: SqlValue[] = cursor

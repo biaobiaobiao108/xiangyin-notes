@@ -267,11 +267,14 @@ export async function indexOneSemanticNote(
         if (structured) {
           const insert = database.query(`INSERT INTO semantic_structured_chunks
             (note_id, ordinal, text, embedding, embedding_q8, embedding_inv_norm,
-              start_offset, end_offset, heading, terms)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+              start_offset, end_offset, heading)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+          const insertFts = database.query(
+            "INSERT INTO semantic_structured_fts(rowid, terms) VALUES (?, ?)",
+          );
           chunks.forEach((chunk, index) => {
             const vector = prepared[index]!;
-            insert.run(
+            const inserted = insert.run(
               note.id,
               index,
               chunk.text,
@@ -281,8 +284,8 @@ export async function indexOneSemanticNote(
               chunk.start,
               chunk.end,
               JSON.stringify(chunk.heading),
-              lexicalTerms[index]!,
             );
+            insertFts.run(inserted.lastInsertRowid, lexicalTerms[index]!);
           });
         } else {
           const insert = database.query(

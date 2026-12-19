@@ -12,6 +12,8 @@ import {
 import { publishWorkspaceChange } from "../realtime";
 import { assetPathsForNotes, assetPathsForTrash, removeAssetFiles } from "./assets";
 import { syncNoteTasks } from "./note-mutations";
+import { maybeReclaimDatabaseSpace } from "../db";
+import { syncNoteContentShortSearchTerms, syncNoteTitleShortSearchTerms } from "../note-search";
 
 const NOTE_BATCH_BODY_MAX_BYTES = 2 * 1024 * 1024;
 
@@ -142,6 +144,7 @@ export async function handleNoteBatchRoute(
     const emptiedTrash = emptyTrash.immediate();
     if (emptiedTrash.deletedCount > 0)
       publishWorkspaceChange(options, user.id, { resource: "notebooks" }, request);
+    if (emptiedTrash.deletedCount > 0) maybeReclaimDatabaseSpace(database);
     await removeAssetFiles(assetRoot, emptiedTrash.assetPaths);
     return json({ ok: true, deletedCount: emptiedTrash.deletedCount });
   }
@@ -185,6 +188,9 @@ export async function handleNoteBatchRoute(
             const readBody = database.query<{ content_markdown: string }, [string, string]>(
               "SELECT content_markdown FROM notes WHERE id = ? AND user_id = ?",
             );
+            const readSearch = database.query<{ title: string; text: string }, [string, string]>(
+              "SELECT title, COALESCE(search_text, content_markdown) AS text FROM notes WHERE id = ? AND user_id = ?",
+            );
             const rowsById = new Map(rows.map((row) => [row.id, row]));
             for (const entry of entries) {
               const note = rowsById.get(entry.id)!;
@@ -198,6 +204,9 @@ export async function handleNoteBatchRoute(
               );
               if (!update.run(entry.id, user.id, entry.version).changes)
                 throw new BatchNoteConflictError([entry.id]);
+              const restored = readSearch.get(note.id, user.id)!;
+              syncNoteContentShortSearchTerms(database, user.id, note.id, restored.text);
+              syncNoteTitleShortSearchTerms(database, user.id, note.id, restored.title);
             }
             return { restoredIds: entries.map((entry) => entry.id) };
           })
@@ -264,5 +273,6 @@ export async function handleNoteBatchRoute(
   }
   publishWorkspaceChange(options, user.id, { resource: "notebooks" }, request);
   await removeAssetFiles(assetRoot, deleted.assetPaths);
+  maybeReclaimDatabaseSpace(database);
   return json({ ok: true, deletedIds: deleted.deletedIds });
 }

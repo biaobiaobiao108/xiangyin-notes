@@ -1563,6 +1563,7 @@ test("structured window intent picks the matching action instead of the top-rank
       XIANGYING_EMBEDDING_URL: String(provider.url),
       XIANGYING_EMBEDDING_MODEL: "fixture",
       XIANGYING_SEMANTIC_MODE: "hybrid",
+      XIANGYING_EMBEDDING_MERGE_SHORT_CHUNKS: "0",
       XIANGYING_RERANK_URL: new URL("/rerank", provider.url).href,
       XIANGYING_RERANK_MIN_SCORE: "0.5",
     };
@@ -1897,6 +1898,7 @@ test("structured evidence policy resolves a contradictory table pair", async () 
       XIANGYING_EMBEDDING_URL: String(provider.url),
       XIANGYING_EMBEDDING_MODEL: "fixture",
       XIANGYING_SEMANTIC_MODE: "hybrid",
+      XIANGYING_EMBEDDING_MERGE_SHORT_CHUNKS: "0",
       XIANGYING_RERANK_URL: new URL("/rerank", provider.url).href,
       XIANGYING_RERANK_MIN_SCORE: "0.5",
     };
@@ -2546,6 +2548,7 @@ test("structured config hash tracks short chunk merging", () => {
     XIANGYING_EMBEDDING_URL: "https://example.test/v1/embeddings",
     XIANGYING_EMBEDDING_MODEL: "fixture",
   })!;
+  expect(config.mergeShortChunks).toBe(false);
   const plain = structuredSemanticConfig(config);
   expect(structuredSemanticConfig(config).hash).toBe(plain.hash);
   expect(structuredSemanticConfig({ ...config, mergeShortChunks: true }).hash).not.toBe(plain.hash);

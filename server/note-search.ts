@@ -126,7 +126,7 @@ export function rebuildNoteShortSearchIndex(database: SqliteDatabase) {
   );
   const notes = database
     .query(
-      "SELECT id, user_id, title, COALESCE(search_text, content_markdown) AS content_markdown FROM notes ORDER BY rowid",
+      "SELECT id, user_id, title, COALESCE(search_text, content_markdown) AS content_markdown FROM notes WHERE deleted_at IS NULL ORDER BY rowid",
     )
     .iterate() as IterableIterator<{
     id: string;

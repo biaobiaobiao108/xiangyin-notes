@@ -118,11 +118,44 @@ export function reclaimDatabaseSpace(database: SqliteDatabase) {
       INSERT INTO notes_title_short_fts(notes_title_short_fts) VALUES('optimize');
       INSERT INTO memos_short_fts(memos_short_fts) VALUES('optimize');
       INSERT INTO memos_fts(memos_fts) VALUES('optimize');
+      INSERT INTO semantic_structured_fts(semantic_structured_fts) VALUES('optimize');
     `);
   } catch (error) {
     console.warn("[db] FTS optimize failed; continuing space reclaim", error);
   }
   database.exec("PRAGMA incremental_vacuum;");
+  checkpointDatabase(database);
+}
+
+// Returns freed pages to the OS without a full VACUUM. Runs FTS optimize only
+// when a meaningful share of the file is free pages, and caps pages per call
+// so startup and delete paths stay responsive.
+export function maybeReclaimDatabaseSpace(database: SqliteDatabase) {
+  const pageCount = Number(
+    (database.query("PRAGMA page_count").get() as { page_count: number } | null)?.page_count ?? 0,
+  );
+  const freelist = Number(
+    (database.query("PRAGMA freelist_count").get() as { freelist_count: number } | null)
+      ?.freelist_count ?? 0,
+  );
+  if (freelist < 1024 || freelist <= pageCount * 0.1) return;
+  try {
+    database.exec(`
+      INSERT INTO notes_fts(notes_fts) VALUES('optimize');
+      INSERT INTO notes_short_fts(notes_short_fts) VALUES('optimize');
+      INSERT INTO notes_title_short_fts(notes_title_short_fts) VALUES('optimize');
+      INSERT INTO memos_short_fts(memos_short_fts) VALUES('optimize');
+      INSERT INTO memos_fts(memos_fts) VALUES('optimize');
+      INSERT INTO semantic_structured_fts(semantic_structured_fts) VALUES('optimize');
+    `);
+  } catch (error) {
+    console.warn("[db] FTS optimize failed; continuing space reclaim", error);
+  }
+  let remaining = Math.min(freelist, 2048);
+  while (remaining > 0) {
+    database.exec("PRAGMA incremental_vacuum(256);");
+    remaining -= 256;
+  }
   checkpointDatabase(database);
 }
 
@@ -407,8 +440,10 @@ export async function openDatabase(
       rebuildSearchIndexes(database);
     }
     database.exec("PRAGMA journal_mode = WAL;");
+    database.exec("PRAGMA wal_autocheckpoint = 256;");
     if (mmapSizeBytes > 0 && resolvedPath !== ":memory:")
       database.exec(`PRAGMA mmap_size = ${mmapSizeBytes};`);
+    maybeReclaimDatabaseSpace(database);
     return database;
   } catch (error) {
     database.close();

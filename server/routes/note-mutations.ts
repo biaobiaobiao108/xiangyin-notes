@@ -219,8 +219,23 @@ export function updateNoteInTransaction(
     )
     .get(...values, current.id, userId, current.version) as { id: string } | null;
   if (!updated) return false;
-  if (titleChanged) syncNoteTitleShortSearchTerms(database, userId, current.id, title);
-  if (contentChanged) syncNoteContentShortSearchTerms(database, userId, current.id, searchText!);
+  if (titleChanged && deletedAt === null)
+    syncNoteTitleShortSearchTerms(database, userId, current.id, title);
+  if (contentChanged && deletedAt === null)
+    syncNoteContentShortSearchTerms(database, userId, current.id, searchText!);
+  if (deletedChanged && deletedAt === null) {
+    const restoredText =
+      searchText ??
+      (
+        database
+          .query(
+            "SELECT COALESCE(search_text, content_markdown) AS text FROM notes WHERE id = ? AND user_id = ?",
+          )
+          .get(current.id, userId) as { text: string }
+      ).text;
+    syncNoteContentShortSearchTerms(database, userId, current.id, restoredText);
+    syncNoteTitleShortSearchTerms(database, userId, current.id, title);
+  }
   if (
     contentChanged &&
     !syncNoteAssetReferences(

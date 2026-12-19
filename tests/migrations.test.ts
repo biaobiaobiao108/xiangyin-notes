@@ -16,6 +16,7 @@ import {
 } from "../server/db";
 import { buildShortSearchTokens, shortSearchToken } from "../server/note-search";
 import { createNote } from "../server/routes/note-mutations";
+import { patchNote } from "../server/note-write";
 import { passageTerms } from "../server/semantic-hybrid";
 
 test("upgrades structured search terms from stored UTF-16 spans and preserves vectors", async () => {
@@ -59,7 +60,7 @@ test("upgrades structured search terms from stored UTF-16 spans and preserves ve
       database
         .query(
           `
-      SELECT text, hex(embedding_q8) AS vector, embedding_inv_norm, terms
+      SELECT text, hex(embedding_q8) AS vector, embedding_inv_norm
       FROM semantic_structured_chunks WHERE note_id = ?
     `,
         )
@@ -68,8 +69,12 @@ test("upgrades structured search terms from stored UTF-16 spans and preserves ve
       text,
       vector: "0102",
       embedding_inv_norm: 0.5,
-      terms: passageTerms(body).join(" "),
     });
+    const chunkColumns = database
+      .query<{ name: string }, []>("PRAGMA table_info(semantic_structured_chunks)")
+      .all()
+      .map((row) => row.name);
+    expect(chunkColumns).not.toContain("terms");
   } finally {
     database.close();
   }
@@ -925,6 +930,101 @@ test("v25 normalizes legacy task text without modifying the note or completion s
       content_markdown: markdown,
       version: 1,
     });
+  } finally {
+    database.close();
+  }
+});
+
+test("v26 excludes trashed notes from full-text indexes and restores them on undete", async () => {
+  const database = await openDatabase(":memory:");
+  try {
+    database.exec(`
+      INSERT INTO users (id, username, password_hash, password_salt, created_at)
+      VALUES ('u', 'u', 'h', 's', 1);
+      INSERT INTO notebooks (id, user_id, name, created_at, updated_at)
+      VALUES ('b', 'u', 'B', 1, 1);
+    `);
+    const id = createNote(database, "u", "b", "会议标题", "正文会议记录内容");
+    const inLongFts = database.query("SELECT rowid FROM notes_fts WHERE notes_fts MATCH ?");
+    const inShortFts = database.query(
+      "SELECT rowid FROM notes_short_fts WHERE notes_short_fts MATCH ?",
+    );
+    const inTitleFts = database.query(
+      "SELECT rowid FROM notes_title_short_fts WHERE notes_title_short_fts MATCH ?",
+    );
+    const expectIndexed = () => {
+      expect(inLongFts.get('"会议记录"')).not.toBeNull();
+      expect(inShortFts.get(shortSearchToken("会"))).not.toBeNull();
+      expect(inTitleFts.get(shortSearchToken("会"))).not.toBeNull();
+    };
+    const expectUnindexed = () => {
+      expect(inLongFts.get('"会议记录"')).toBeNull();
+      expect(inShortFts.get(shortSearchToken("会"))).toBeNull();
+      expect(inTitleFts.get(shortSearchToken("会"))).toBeNull();
+    };
+    expectIndexed();
+
+    const trashed = patchNote(database, "u", id, { version: 1, deleted: true });
+    if (!("kind" in trashed) || trashed.kind !== "updated" || !trashed.note)
+      throw new Error("trash failed");
+    expectUnindexed();
+
+    const restored = patchNote(database, "u", id, {
+      version: trashed.note.version,
+      deleted: false,
+    });
+    if (!("kind" in restored) || restored.kind !== "updated" || !restored.note)
+      throw new Error("restore failed");
+    expectIndexed();
+
+    const editedAndTrashed = patchNote(database, "u", id, {
+      version: restored.note.version,
+      contentMarkdown: "全新正文独特短语",
+      deleted: true,
+    });
+    if (!("kind" in editedAndTrashed) || editedAndTrashed.kind !== "updated")
+      throw new Error("edit-and-trash failed");
+    expect(inLongFts.get('"独特短语"')).toBeNull();
+    expect(inLongFts.get('"会议记录"')).toBeNull();
+    expect(inShortFts.get(shortSearchToken("全"))).toBeNull();
+  } finally {
+    database.close();
+  }
+});
+
+test("v26 contentless semantic FTS tracks chunk deletion", async () => {
+  const database = await openDatabase(":memory:");
+  try {
+    database.exec(`
+      INSERT INTO users (id, username, password_hash, password_salt, created_at)
+      VALUES ('u', 'u', 'h', 's', 1);
+      INSERT INTO notebooks (id, user_id, name, created_at, updated_at)
+      VALUES ('b', 'u', 'B', 1, 1);
+    `);
+    const id = createNote(database, "u", "b", "标题", "正文");
+    database
+      .query(
+        "INSERT INTO semantic_structured_index (note_id, version, config_hash) VALUES (?, 1, 'test')",
+      )
+      .run(id);
+    const inserted = database
+      .query(
+        `INSERT INTO semantic_structured_chunks
+          (note_id, ordinal, text, embedding, start_offset, end_offset, heading)
+         VALUES (?, 0, '词项甲文本', X'', 0, 1, '[]')`,
+      )
+      .run(id);
+    database
+      .query("INSERT INTO semantic_structured_fts(rowid, terms) VALUES (?, ?)")
+      .run(inserted.lastInsertRowid, passageTerms("词项甲").join(" "));
+    const find = database.query(
+      "SELECT rowid FROM semantic_structured_fts WHERE semantic_structured_fts MATCH ?",
+    );
+    expect(find.get(passageTerms("词项甲").join(" OR "))).not.toBeNull();
+    database
+      .query("DELETE FROM semantic_structured_chunks WHERE id = ?")
+      .run(inserted.lastInsertRowid);
+    expect(find.get(passageTerms("词项甲").join(" OR "))).toBeNull();
   } finally {
     database.close();
   }
