@@ -369,7 +369,7 @@ bun run build
 bun run start
 ```
 
-访问 `http://127.0.0.1:3000/app`。修改项目并进行开发时，可以运行 `bun run dev`。
+访问 `http://127.0.0.1:3000/app`。修改项目并进行开发时，可以运行 `bun run dev`；开发服务器默认只监听回环地址并开启本地自动登录，监听局域网地址时需显式设置 `HOST`、登录凭据与 `XIANGYING_DEV_AUTO_LOGIN=true`。
 
 手动测试可参考 [Safari 验收清单](docs/Safari-验收清单.md) 和 [无障碍验收清单](docs/无障碍验收清单.md)。
 

@@ -15,7 +15,7 @@ DEV_ASSETS_PATH=./data/safari-acceptance-attachments \
 bun run dev
 ```
 
-`bun run dev` 默认使用开发账号并开启本地自动登录；若页面要求登录，默认用户名为 `dev`。服务启动后，在 Mac Safari 打开 `http://localhost:3037/app`。脚本会打印局域网地址；iPhone/iPad 与 Mac 连到同一 Wi-Fi 后，用该地址加 `:3037/app` 打开。若端口已占用，换一个 `PORT` 值。
+`bun run dev` 默认只监听本机回环地址，并使用开发账号 `dev` 开启本地自动登录；若页面要求登录，默认用户名为 `dev`。服务启动后，在 Mac Safari 打开 `http://localhost:3037/app`。iPhone/iPad 验收需显式在同一 Wi-Fi 下设置 `HOST=0.0.0.0 XIANGYING_USERNAME=<用户名> XIANGYING_PASSWORD=<密码> XIANGYING_DEV_AUTO_LOGIN=true bun run dev`，脚本会打印局域网地址，用该地址加 `:3037/app` 打开；该模式下同一网络其他设备也能进入，只在可信网络使用。若端口已占用，换一个 `PORT` 值。
 
 不要把 `DEV_DATABASE_PATH` 或 `DEV_ASSETS_PATH` 指向日常使用的数据。若指定的验收数据库已存在而需要保留其中数据，请换一个新文件名。结束后先在终端按 `Ctrl-C` 停服；只有确认路径仍是这两个验收专用路径、且不再需要测试内容时，才手动删除数据库文件及附件目录。不要在服务运行时复制或删除 SQLite 文件。
 
