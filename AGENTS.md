@@ -11,6 +11,13 @@
 - `database/schema.sql` 是 schema 基线，`PRAGMA user_version` 标记版本，迁移登记在 `server/db.ts`。
 - `app/core/`、`app/services/`、`app/ui/` 不得依赖具体业务域；`shared/` 与服务端不得反向依赖前端。边界由 `bun lint` 读取的 `eslint.config.mjs` 强制，并由 `tests/import-boundaries.test.ts` 固化。
 
+## 构建、测试与开发命令
+
+- 开发服务器：`bun run dev`，默认监听 `127.0.0.1:3000` 并开启本地自动登录（`scripts/dev.ts`）；非回环地址的凭据要求见该文件和 `README.md`「本机运行」。
+- 测试：`bun run test`（即 `bun test --check --parallel`）；单个文件用 `bun test tests/<文件>.test.ts`。
+- 提交前执行与 CI `verify` 相同的检查：`bun run format --check && bun run lint && bun run typecheck && bun run build && bun run css:budget`。CI 另跑 `bun audit` 与 Docker 构建冒烟，本地不重复（见下「开发与提交」）。
+- `db:*`、`semantic:*`、`bench:*` 等运维和基准命令只在 `README.md` 维护，此处不复制，避免两处漂移。
+
 ## 开发与提交
 
 - 每个完成的改动集都要提交。提交标题用中文，前缀 `feat:`、`fix:`、`docs:`、`test:`、`chore:` 或 `ci:`。
