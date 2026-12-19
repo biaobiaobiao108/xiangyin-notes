@@ -1,6 +1,3 @@
-import reactHooks from "eslint-plugin-react-hooks";
-import tseslint from "typescript-eslint";
-
 export default [
   {
     ignores: ["data/**", "dist/**", "node_modules/**", "scratch/**"],
@@ -8,7 +5,7 @@ export default [
   {
     files: ["**/*.{ts,tsx,mjs}"],
     languageOptions: {
-      parser: tseslint.parser,
+      parser: "@typescript-eslint/parser",
       parserOptions: {
         ecmaFeatures: { jsx: true },
         ecmaVersion: "latest",
@@ -16,7 +13,7 @@ export default [
       },
     },
     plugins: {
-      "@typescript-eslint": tseslint.plugin,
+      "@typescript-eslint": {},
     },
     rules: {
       "no-var": "error",
@@ -35,7 +32,7 @@ export default [
   {
     files: ["app/**/*.{ts,tsx}"],
     plugins: {
-      "react-hooks": reactHooks,
+      "react-hooks": {},
     },
     rules: {
       "react-hooks/exhaustive-deps": "error",
