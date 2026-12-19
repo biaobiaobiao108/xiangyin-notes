@@ -461,7 +461,7 @@ macOS 上把 `Ctrl` 换成 `⌘`，把 `Alt` 换成 `⌥`。
 
 ## 项目信息
 
-象映笔记使用 Bun、TypeScript、React、Bun Server 和 SQLite 构建。开发时运行 `bun run dev`，类型检查、测试和构建命令分别是 `bun run typecheck`、`bun test` 和 `bun run build`；`bun run css:budget` 检查样式总量预算，内容性能基准使用 `bun run bench:content`。
+象映笔记使用 Bun、TypeScript、React、Bun Server 和 SQLite 构建。开发时运行 `bun run dev`，格式检查、lint、类型检查、测试和构建命令分别是 `bun run format --check`、`bun run lint`、`bun run typecheck`、`bun run test` 和 `bun run build`；`bun run css:budget` 检查样式总量预算，内容性能基准使用 `bun run bench:content`。
 
 浏览器基准使用生产构建、临时数据库、全局 Playwright 1.64.1 和 Chromium。可用 `PLAYWRIGHT_MODULE` 指定 Playwright 的 `index.mjs` 绝对路径。
 
