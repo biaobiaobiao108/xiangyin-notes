@@ -116,7 +116,6 @@ XIANGYING_EMBEDDING_API_KEY=服务商密钥
 # XIANGYING_EMBEDDING_DIMENSIONS=1024
 # XIANGYING_EMBEDDING_CHUNK_SIZE=512
 # XIANGYING_EMBEDDING_CHUNK_STRATEGY=fixed
-# XIANGYING_EMBEDDING_MERGE_SHORT_CHUNKS=0
 # XIANGYING_EMBEDDING_BATCH_SIZE=1
 # XIANGYING_EMBEDDING_CONCURRENCY=4
 # XIANGYING_EMBEDDING_MIN_SCORE=0.5
@@ -131,7 +130,7 @@ XIANGYING_EMBEDDING_API_KEY=服务商密钥
 
 端点填写完整 embeddings URL；密钥可为空。HTTP 仅允许本机回环地址，远程端点必须使用 HTTPS。可选设置 `XIANGYING_EMBEDDING_DIMENSIONS` 指定输出维度，不设置时使用服务端默认值；所选模型和端点必须支持该维度。修改维度会重建索引，较小的维度可减少数据库体积。分段长度以 Unicode 字素簇计，默认 512，允许 64–8192，并包含标题及文档前缀；文档前缀必须至少比分段长度短 3 个字符，查询前缀不能超过分段长度，超长标题会在索引前缀中截断。字符数与模型 token 数不同，请根据模型限制调小。需要不同查询和文档前缀的模型可配置对应变量。默认使用 `fixed` 定长分段，`paragraph` 优先在 Markdown 段落、列表等边界分段；切换策略会重建语义索引。索引默认每个请求发送一个片段，端点支持数组输入时可设置 `XIANGYING_EMBEDDING_BATCH_SIZE` 为 2–32。索引默认并发 4 个请求，可通过 `XIANGYING_EMBEDDING_CONCURRENCY` 设置为 1–16；如果服务商限流，可调低并发。语义查询每次最多扫描 `XIANGYING_EMBEDDING_MAX_SCAN_CHUNKS` 个片段，默认 250000；超过上限会返回 `truncated=true`，结果标记为不完整。
 
-查询向量默认在内存中缓存 256 条，可用 `XIANGYING_EMBEDDING_QUERY_CACHE` 设为 0–4096，设为 0 关闭。查询嵌入默认 8000 毫秒超时，可用 `XIANGYING_EMBEDDING_QUERY_TIMEOUT_MS` 调整；结构化模式超时后返回全文候选并标记 `degraded=true`，不会让请求一直等待远程服务。向量扫描缓存默认 64MB，可用 `XIANGYING_SEMANTIC_VECTOR_CACHE_MB` 设为 0–1024。结构化向量默认只保存 Float32；设置 `XIANGYING_EMBEDDING_ENCODING=int8` 后只保存 Int8，查询读取 Int8，数据库体积约为 Float32 的四分之一。已有 Float32 索引可用 `bun run semantic:quantize` 在停服后补齐 Int8 并释放 Float32 列，不需要重新调用嵌入端点。`XIANGYING_EMBEDDING_MERGE_SHORT_CHUNKS=1` 会合并同一小节下的相邻短片段；评测集上直接开启会降低引文准确率，默认关闭，需在真实语料上验收后再启用。
+查询向量默认在内存中缓存 256 条，可用 `XIANGYING_EMBEDDING_QUERY_CACHE` 设为 0–4096，设为 0 关闭。查询嵌入默认 8000 毫秒超时，可用 `XIANGYING_EMBEDDING_QUERY_TIMEOUT_MS` 调整；结构化模式超时后返回全文候选并标记 `degraded=true`，不会让请求一直等待远程服务。向量扫描缓存默认 64MB，可用 `XIANGYING_SEMANTIC_VECTOR_CACHE_MB` 设为 0–1024。结构化向量默认只保存 Float32；设置 `XIANGYING_EMBEDDING_ENCODING=int8` 后只保存 Int8，查询读取 Int8，数据库体积约为 Float32 的四分之一。已有 Float32 索引可用 `bun run semantic:quantize` 在停服后补齐 Int8 并释放 Float32 列，不需要重新调用嵌入端点。
 
 启用后，非回收站笔记的标题和正文会自动发送到该端点，历史笔记也会建立索引；语义查询同样发送到端点。索引文本保留 Wiki 链接的显示标题和别名，目标笔记改名或删除后会自动重索引引用它的笔记；图片 alt 文本和可见 HTML 文本也会进入索引。这可能产生费用，请选择信任的服务商。向量和文本片段存储在本地数据库，数据库备份会包含它们。修改端点、模型、维度、分段长度、分段策略、文档前缀或索引文本格式会触发重新索引，修改查询前缀不会。服务端日志显示启动及错误状态。索引期间可搜索已完成部分，结果标记为不完整。普通搜索不依赖嵌入服务。
 
@@ -168,7 +167,7 @@ Docker 部署时使用同一数据卷和当前镜像执行 `dist/server/quantize
 
 ### 结构化语义搜索
 
-以相同的嵌入配置启动新版。设置 `XIANGYING_SEMANTIC_MODE=prepare` 后，后台补齐结构化索引，搜索继续走旧索引。运行验收后改为 `hybrid` 并重新创建容器。服务确认新索引覆盖所有未删除笔记、无失败任务且有向量维度记录后，自动切换，删除旧索引，之后只维护结构化索引。切换模型或维度时先回到 `prepare`，完成重建后再切 `hybrid`；`hybrid` 模式不会重建旧索引。删除旧索引后运行 `bun run db:vacuum` 归还磁盘空间。默认 `legacy` 只构建及查询旧索引。准备期间保持嵌入端点、模型和索引参数不变。只需重建结构化索引时，停服后给语义重建命令加 `--structured`。将 `XIANGYING_EMBEDDING_MERGE_SHORT_CHUNKS` 设为 `1` 可合并相邻短片段以减小索引体积，但会改变配置哈希并按上述 `prepare` 流程全量重建，且相邻列表行、表格行被合并后证据定位精度下降，仅在确认可接受时开启。重建期间每篇笔记的待生成向量以 Float32 暂存在 pending 表，约为最终 Int8 体积的 4 倍，部署前需预留相应磁盘空间。
+以相同的嵌入配置启动新版。设置 `XIANGYING_SEMANTIC_MODE=prepare` 后，后台补齐结构化索引，搜索继续走旧索引。运行验收后改为 `hybrid` 并重新创建容器。服务确认新索引覆盖所有未删除笔记、无失败任务且有向量维度记录后，自动切换，删除旧索引，之后只维护结构化索引。切换模型或维度时先回到 `prepare`，完成重建后再切 `hybrid`；`hybrid` 模式不会重建旧索引。删除旧索引后运行 `bun run db:vacuum` 归还磁盘空间。默认 `legacy` 只构建及查询旧索引。准备期间保持嵌入端点、模型和索引参数不变。只需重建结构化索引时，停服后给语义重建命令加 `--structured`。重建期间每篇笔记的待生成向量以 Float32 暂存在 pending 表，约为最终 Int8 体积的 4 倍，部署前需预留相应磁盘空间。
 
 网页与 MCP 共用混合排序。段落、列表项、表格行和代码块带小节上下文生成向量，段落全文索引只匹配正文。数据库升级时用现有片段重建全文索引，保留原向量。查询全文与唯一笔记标题一致且没有问答意图时直接定位，无需访问嵌入和重排服务。其他查询先在向量和全文候选中按笔记保留代表片段，再填补同篇的不同片段，单篇最多 2 段，操作类问句最多 3 段。一次查询最多重排 24 段，重复且送排内容完全一致的查询可以复用最近 5 分钟的成功分数。混合模式的 `total` 是通过本次候选筛选的去重笔记数，`semanticScore` 仍是向量相似度。达到重排门槛时返回原文摘要 `semanticSnippet`、小节和主要锚点 `semanticEvidence`，以及可选的补充引文与锚点 `semanticRelatedEvidence`；`semanticEvidenceType` 区分直接答案 `direct`、相关原文 `related` 和仅章节定位 `heading`。明确询问操作时，主引文按动作、范围、方向、否定条件和软件归属校验原文行；支持恢复、上一个/下一个、关闭全部和多意图，单条引文回答不了的动作放入补充引文。键位按原文识别，`Ctrl+w → q`、`⌘W`、`⌘[ / ]` 等写法都按动作与键的绑定校验，不预设某个软件的键位。查询点名软件时，其他软件的小节只保留定位；测试记录、预期叙述和复述问句不作为直接引文；字段问句只在同一结构单元同时出现所问词和字段值时引用，操作问句只在表格行或列表项明确绑定动作和值时引用，否则只保留小节定位。主引文和补充引文共用同一条件。结果先在同一有界候选池完成引文核验和排序，再按 `limit` 截断。点击搜索结果走主要锚点，点击编辑器上方的引文可跳至各自位置。重排成功时按引文、窗口操作和主题定位各自的规则采纳结果，可以少于请求条数或为空。重排不可用时按正文全文命中或向量最低分保留本地候选及可确认的小节路径。混合响应中的 `reranked` 表示该次查询是否成功重排，`rerankStatus` 记录成功、禁用、超时或 HTTP 错误，`lexicalStatus` 记录全文召回状态，`degraded` 和 `degradedReason` 标记嵌入或重排降级。
 

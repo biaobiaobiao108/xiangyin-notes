@@ -10,7 +10,6 @@ type ChunkOptions = {
   chunkSize: number;
   chunkStrategy: "fixed" | "paragraph";
   documentPrefix: string;
-  mergeShortChunks?: boolean;
 };
 
 type GraphemeSegmenter = {
@@ -161,12 +160,10 @@ export function* structuredSemanticChunks(
   };
   const prefix = chunkPrefix(title, config);
   const budget = config.chunkSize - textCharacters(prefix).length;
-  const minimumCharacters = 60;
   const headings: { depth: number; name: string }[] = [];
   let tableHeader = "";
   let group: ChunkRange | undefined;
   let emitted = false;
-  const raw: StructuredChunk[] = [];
 
   function emit(range: ChunkRange, header = "") {
     const heading = headings.map(({ name }) => name);
@@ -203,8 +200,7 @@ export function* structuredSemanticChunks(
           Math.ceil((budget * 2) / 3))
     ) {
       const chunks = emit(group);
-      if (config.mergeShortChunks) raw.push(...chunks);
-      else yield* chunks;
+      yield* chunks;
       group = undefined;
     }
     if (span.kind === "heading") {
@@ -223,14 +219,12 @@ export function* structuredSemanticChunks(
       else group = { start: span.start, end: span.end };
     } else if (span.kind !== "heading") {
       const chunks = emit(span, span.kind === "table" ? tableHeader : "");
-      if (config.mergeShortChunks) raw.push(...chunks);
-      else yield* chunks;
+      yield* chunks;
     }
   }
   if (group) {
     const chunks = emit(group);
-    if (config.mergeShortChunks) raw.push(...chunks);
-    else yield* chunks;
+    yield* chunks;
   }
   if (!emitted) {
     for (const part of semanticChunks(title, source.text, {
@@ -240,33 +234,6 @@ export function* structuredSemanticChunks(
       yield { ...part, heading: [] };
     return;
   }
-
-  if (!config.mergeShortChunks) return;
-
-  const merged: typeof raw = [];
-  for (const chunk of raw) {
-    const previous = merged.at(-1);
-    if (previous) {
-      const previousLength = textCharacters(previous.body).length;
-      const nextLength = textCharacters(chunk.body).length;
-      const gap = source.text.slice(previous.end, chunk.start);
-      const limit = budget - textCharacters(previous.contextPrefix).length;
-      if (
-        previous.contextPrefix === chunk.contextPrefix &&
-        JSON.stringify(previous.heading) === JSON.stringify(chunk.heading) &&
-        previousLength < minimumCharacters &&
-        nextLength < minimumCharacters &&
-        previousLength + nextLength + (gap.trim() ? 1 : 0) <= Math.floor(limit * 0.5)
-      ) {
-        previous.end = chunk.end;
-        previous.body = source.text.slice(previous.start, previous.end).trimEnd();
-        previous.text = prefix + previous.contextPrefix + previous.body;
-        continue;
-      }
-    }
-    merged.push({ ...chunk });
-  }
-  for (const chunk of merged) yield chunk;
 }
 
 export function wikiLinkTextForUser(database: SqliteDatabase, userId: string): WikiLinkText {

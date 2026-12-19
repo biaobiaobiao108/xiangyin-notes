@@ -52,7 +52,6 @@ export type SemanticConfig = {
   hash: string;
   concurrency: number;
   maxScanChunks: number;
-  mergeShortChunks: boolean;
   encoding: "f32" | "int8";
   queryCacheSize: number;
   queryTimeoutMs: number;
@@ -109,9 +108,6 @@ export function semanticConfig(env: SemanticEnvironment): SemanticConfig | null 
   );
   if (!Number.isInteger(maxScanChunks) || maxScanChunks < 1_000 || maxScanChunks > 5_000_000)
     throw new Error("语义搜索扫描片段上限必须为 1000 到 5000000 的整数");
-  const mergeShortChunks = env.XIANGYING_EMBEDDING_MERGE_SHORT_CHUNKS?.trim() || "0";
-  if (mergeShortChunks !== "0" && mergeShortChunks !== "1")
-    throw new Error("结构化短片段合并必须为 0 或 1");
   const encoding = env.XIANGYING_EMBEDDING_ENCODING?.trim() || "f32";
   if (encoding !== "f32" && encoding !== "int8") throw new Error("语义向量编码必须为 f32 或 int8");
   const queryCacheSize = Number(env.XIANGYING_EMBEDDING_QUERY_CACHE ?? "256");
@@ -131,7 +127,6 @@ export function semanticConfig(env: SemanticEnvironment): SemanticConfig | null 
   const identity = [url, model, chunkSize, documentPrefix, "", 1, SEMANTIC_INDEX_FORMAT_VERSION];
   if (dimensions !== undefined) identity.push(dimensions);
   if (chunkStrategy === "paragraph") identity.push("paragraph-v1");
-  if (mergeShortChunks === "1") identity.push("merge-short-v1");
   const hash = new Bun.CryptoHasher("sha256").update(JSON.stringify(identity)).digest("hex");
   return {
     url,
@@ -147,7 +142,6 @@ export function semanticConfig(env: SemanticEnvironment): SemanticConfig | null 
     hash,
     concurrency,
     maxScanChunks,
-    mergeShortChunks: mergeShortChunks === "1",
     encoding,
     queryCacheSize,
     queryTimeoutMs,
@@ -168,7 +162,6 @@ export function structuredSemanticConfig(config: SemanticConfig): SemanticConfig
           config.documentPrefix,
           config.dimensions,
           "structure-v1",
-          ...(config.mergeShortChunks ? ["merge-short-v1"] : []),
         ]),
       )
       .digest("hex"),
