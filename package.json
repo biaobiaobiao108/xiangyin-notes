@@ -14,7 +14,7 @@
     "lint": "bun lint app server shared scripts tests",
     "typecheck": "bun check",
     "css:budget": "bun run scripts/check-css-budget.ts",
-    "test": "bun test --check",
+    "test": "bun test --check --parallel",
     "bench:search": "bun run scripts/benchmark-search.ts",
     "bench:stress": "bun run scripts/browser-stress.mjs",
     "bench:content": "bun run scripts/benchmark-content.ts",
@@ -60,6 +60,6 @@
     "@types/d3-force": "^3.0.10",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
-    "bun-types": "1.4.5"
+    "bun-types": "1.5.0"
   }
 }

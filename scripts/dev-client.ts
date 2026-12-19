@@ -19,6 +19,7 @@ const build = Bun.spawn(
     "--splitting",
     "--entry-naming=[name].[ext]",
     "--watch",
+    "--development",
   ],
   { stdin: "inherit", stdout: "inherit", stderr: "inherit" },
 );

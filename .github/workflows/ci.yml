@@ -39,7 +39,7 @@ jobs:
       - name: Test
         env:
           TZ: ${{ matrix.timezone }}
-        run: bun test --check
+        run: bun test --check --parallel
 
   verify:
     name: Check Bun application
