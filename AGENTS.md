@@ -13,7 +13,6 @@
 
 ## 开发与提交
 
-- 提交前依次运行 `bun run format`、检查 diff、`bun run lint`、`bun run typecheck`、`bun test`、`bun run build`；改样式时加跑 `bun run css:budget`。仅文档改动可跳过。
 - 每个完成的改动集都要提交。提交标题用中文，前缀 `feat:`、`fix:`、`docs:`、`test:`、`chore:` 或 `ci:`。
 - 本地不构建 Docker 镜像，由 CI 负责。提交中不要包含 `dist/`、`data/`、`.env`、`.wrangler/` 或临时文件。
 
