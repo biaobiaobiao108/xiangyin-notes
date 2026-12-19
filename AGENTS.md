@@ -13,10 +13,34 @@
 
 ## 构建、测试与开发命令
 
-- 开发服务器：`bun run dev`，默认监听 `127.0.0.1:3000` 并开启本地自动登录（`scripts/dev.ts`）；非回环地址的凭据要求见该文件和 `README.md`「本机运行」。
-- 测试：`bun run test`（即 `bun test --check --parallel`）；单个文件用 `bun test tests/<文件>.test.ts`。
-- 提交前执行与 CI `verify` 相同的检查：`bun run format --check && bun run lint && bun run typecheck && bun run build && bun run css:budget`。CI 另跑 `bun audit` 与 Docker 构建冒烟，本地不重复（见下「开发与提交」）。
-- `db:*`、`semantic:*`、`bench:*` 等运维和基准命令只在 `README.md` 维护，此处不复制，避免两处漂移。
+CI 固定 Bun 1.5.0。命令以 `package.json` 的 `scripts` 和 `.github/workflows/ci.yml` 为准，不要改用其他包管理器或工具链。
+
+```bash
+bun install --frozen-lockfile  # 按 bun.lock 安装，与 CI 一致
+bun run dev                    # 并行运行服务端 --hot 与前端 --watch，默认监听 127.0.0.1:3000
+bun run dev:client             # 只运行前端构建 --watch 到 dist/dev-client
+bun run build:client           # 只构建前端生产产物到 dist/client
+bun run build:server           # 只构建服务端到 dist/server
+bun run build                  # 构建前端与服务端生产产物
+bun run start                  # 运行 dist/server/index.js，需先执行 bun run build
+```
+
+提交前验证按 CI 顺序执行（Docker 构建与 smoke test 只在 CI 中运行）：
+
+```bash
+bun audit
+bun run format --check
+bun run lint
+bun run typecheck
+bun run build
+bun run css:budget
+bun run test                   # bun test --check --parallel；CI 在独立 job 中用 UTC、Asia/Shanghai、America/Los_Angeles 三种时区各跑一次
+```
+
+- 单文件测试用 `bun test tests/<文件>.test.ts`，按用例名筛选用 `bun test -t <pattern>`。
+- `bun run format` 会直接改写文件；验证时用 `bun run format --check`，不要无意中格式化无关文件。
+- `bun run dev` 只在回环地址默认开启自动登录；监听局域网地址时需显式设置 `HOST`、登录凭据与 `XIANGYING_DEV_AUTO_LOGIN=true`，细节见 `scripts/dev.ts` 和 `README.md`「本机运行」。
+- `db:*`、`semantic:*`、`bench:*` 等运维与基准命令见 `README.md`，此处不复制，避免两处漂移。
 
 ## 开发与提交
 
