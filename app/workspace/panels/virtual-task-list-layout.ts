@@ -1,9 +1,5 @@
 import type { TaskSummary } from "../../../shared/types";
-import {
-  indexAtVirtualOffset,
-  observeVirtualViewport,
-  readResizedElementHeight,
-} from "../../core/virtual-list";
+import { virtualRowOffsets } from "../../core/virtual-list";
 
 export const VIRTUALIZE_TASKS_AFTER = 140;
 export const VIRTUAL_TASK_OVERSCAN_PX = 640;
@@ -64,17 +60,9 @@ export function offsetsForTaskRows(
   heights: Map<string, number>,
   groupHeaderHeight: number,
 ) {
-  const offsets = new Array<number>(rows.length + 1);
-  offsets[0] = 0;
-  for (let index = 0; index < rows.length; index += 1) {
-    const row = rows[index]!;
-    offsets[index + 1] =
-      offsets[index]! +
-      (row.firstGroup
-        ? 0
-        : (heights.get(row.id) ?? estimatedTaskRowHeight(row, groupHeaderHeight)));
-  }
-  return offsets;
+  return virtualRowOffsets(rows, (row) =>
+    row.firstGroup ? 0 : (heights.get(row.id) ?? estimatedTaskRowHeight(row, groupHeaderHeight)),
+  );
 }
 
 export function resolveTaskTabFocusStep(options: {
@@ -115,80 +103,4 @@ export function resolveTaskTabFocusStep(options: {
     ? Math.max(0, nextTop - container.clientHeight + nextHeight + 80)
     : Math.max(0, nextTop - 80);
   return { rowId: nextRow.id, tabIndex: nextTabIndex, targetTop };
-}
-
-export function observeTaskListContainer(options: {
-  container: HTMLDivElement;
-  contentInsetRef: { current: number };
-  onViewport: (next: { top: number; height: number }) => void;
-  onGroupHeaderHeight: (height: number) => void;
-}) {
-  const { container, contentInsetRef, onViewport, onGroupHeaderHeight } = options;
-  let viewportHeight = container.clientHeight || 800;
-  const updateViewport = () => {
-    onViewport({ top: container.scrollTop - contentInsetRef.current, height: viewportHeight });
-  };
-  const updateGeometry = () => {
-    const header = container.querySelector<HTMLElement>(".tasks-virtual-sticky-header");
-    const inset = header?.getBoundingClientRect().height ?? 0;
-    contentInsetRef.current = inset;
-    if (inset > 0) onGroupHeaderHeight(inset);
-    viewportHeight = container.clientHeight || viewportHeight;
-    updateViewport();
-  };
-  const header = container.querySelector<HTMLElement>(".tasks-virtual-sticky-header");
-  return observeVirtualViewport(container, updateViewport, updateGeometry, header);
-}
-
-export function createTaskRowsResizeObserver(options: {
-  container: HTMLDivElement;
-  contentInsetRef: { current: number };
-  offsetsRef: { current: readonly number[] };
-  indexByIdRef: { current: ReadonlyMap<string, number> };
-  rowsRef: { current: readonly TaskVirtualRow[] };
-  heightsRef: { current: Map<string, number> };
-  groupHeaderHeight: number;
-  onAdjustedViewportTop: (top: number) => void;
-  onMeasured: () => void;
-}) {
-  const {
-    container,
-    contentInsetRef,
-    offsetsRef,
-    indexByIdRef,
-    rowsRef,
-    heightsRef,
-    groupHeaderHeight,
-    onAdjustedViewportTop,
-    onMeasured,
-  } = options;
-  return new ResizeObserver((entries) => {
-    const anchorIndex = indexAtVirtualOffset(
-      offsetsRef.current,
-      Math.max(0, container.scrollTop - contentInsetRef.current),
-    );
-    let anchorAdjustment = 0;
-    let changed = false;
-    for (const entry of entries) {
-      const element = entry.target as HTMLLIElement;
-      const rowId = element.dataset.taskRowId;
-      const index = rowId ? indexByIdRef.current.get(rowId) : undefined;
-      if (!rowId || index === undefined) continue;
-      const nextHeight = readResizedElementHeight(entry, element);
-      if (!Number.isFinite(nextHeight) || nextHeight <= 0) continue;
-      const previousHeight =
-        heightsRef.current.get(rowId) ??
-        estimatedTaskRowHeight(rowsRef.current[index]!, groupHeaderHeight);
-      if (Math.abs(previousHeight - nextHeight) < 0.75) continue;
-      heightsRef.current.set(rowId, nextHeight);
-      if (index < anchorIndex) anchorAdjustment += nextHeight - previousHeight;
-      changed = true;
-    }
-    if (!changed) return;
-    if (anchorAdjustment !== 0) {
-      container.scrollTop += anchorAdjustment;
-      onAdjustedViewportTop(container.scrollTop - contentInsetRef.current);
-    }
-    onMeasured();
-  });
 }

@@ -15,6 +15,7 @@
     "typecheck": "bun check",
     "css:budget": "bun run scripts/check-css-budget.ts",
     "test": "bun test --check --parallel",
+    "bench:virtual": "bun run scripts/benchmark-virtual-list.ts",
     "bench:search": "bun run scripts/benchmark-search.ts",
     "bench:stress": "bun run scripts/browser-stress.mjs",
     "bench:content": "bun run scripts/benchmark-content.ts",

@@ -1,5 +1,7 @@
 import {
   getOrCreateVirtualRefCallback,
+  indexAtVirtualOffset,
+  pruneRetainedVirtualRows,
   observeVirtualViewport,
   readResizedElementHeight,
 } from "../../core/virtual-list";
@@ -33,18 +35,6 @@ export function kanbanTotalHeight(
   if (lastIndex < 0) return 0;
   const last = cards[lastIndex]!;
   return offsets[lastIndex]! + (heights.get(last.noteId) ?? ESTIMATED_CARD_HEIGHT);
-}
-
-function indexAtOffset(offsets: readonly number[], offset: number) {
-  const count = offsets.length;
-  let low = 0;
-  let high = count;
-  while (low < high) {
-    const middle = (low + high) >>> 1;
-    if (offsets[middle]! <= offset) low = middle + 1;
-    else high = middle;
-  }
-  return Math.min(Math.max(0, low - 1), Math.max(0, count - 1));
 }
 
 export type VirtualKanbanColumnResult = {
@@ -90,15 +80,13 @@ export function useVirtualKanbanColumn(
 
   useLayoutEffect(() => {
     const presentIds = new Set(cards.map((card) => card.noteId));
-    for (const noteId of heightsRef.current.keys()) {
-      if (!presentIds.has(noteId)) heightsRef.current.delete(noteId);
-    }
-    for (const [noteId, element] of elementsRef.current) {
-      if (presentIds.has(noteId)) continue;
-      observerRef.current?.unobserve(element);
-      elementsRef.current.delete(noteId);
-      refCallbacksRef.current.delete(noteId);
-    }
+    pruneRetainedVirtualRows(
+      presentIds,
+      heightsRef.current,
+      refCallbacksRef.current,
+      elementsRef.current,
+      observerRef.current,
+    );
   }, [cards]);
 
   useLayoutEffect(() => {
@@ -140,12 +128,12 @@ export function useVirtualKanbanColumn(
   }, [isVirtualized]);
 
   const startIndex = isVirtualized
-    ? indexAtOffset(offsets, Math.max(0, viewport.top - OVERSCAN_PX))
+    ? indexAtVirtualOffset(offsets, Math.max(0, viewport.top - OVERSCAN_PX))
     : 0;
   const endIndex = isVirtualized
     ? Math.min(
         cards.length,
-        indexAtOffset(offsets, viewport.top + viewport.height + OVERSCAN_PX) + 1,
+        indexAtVirtualOffset(offsets, viewport.top + viewport.height + OVERSCAN_PX) + 1,
       )
     : cards.length;
   const paddingTop = isVirtualized ? (offsets[startIndex] ?? 0) : 0;

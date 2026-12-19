@@ -1,8 +1,12 @@
 import {
   getOrCreateVirtualRefCallback,
   indexAtVirtualOffset,
-  observeVirtualViewport,
-  readResizedElementHeight,
+  buildVisibleVirtualRows,
+  getCachedVirtualRowStyle,
+  pruneRetainedVirtualRows,
+  createVirtualRowsResizeObserver,
+  observeListViewport,
+  virtualRowOffsets,
 } from "../core/virtual-list";
 import {
   useCallback,
@@ -80,15 +84,17 @@ function estimatedRowHeight(row: MemoVirtualRow) {
 }
 
 export function memoRowOffsets(rows: readonly MemoVirtualRow[], heights: Map<string, number>) {
-  const offsets = new Array<number>(rows.length + 1);
-  offsets[0] = 0;
-  for (let index = 0; index < rows.length; index += 1) {
-    const row = rows[index]!;
-    offsets[index + 1] = offsets[index]! + (heights.get(row.id) ?? estimatedRowHeight(row));
-  }
-  return offsets;
+  return virtualRowOffsets(rows, (row) => heights.get(row.id) ?? estimatedRowHeight(row));
 }
 
+function memoViewportTop(container: HTMLElement, list: HTMLElement | null) {
+  return Math.max(
+    0,
+    list
+      ? container.getBoundingClientRect().top - list.getBoundingClientRect().top
+      : container.scrollTop,
+  );
+}
 export function useVirtualMemoList(
   rows: readonly MemoVirtualRow[],
   scrollRef: RefObject<HTMLDivElement | null>,
@@ -106,7 +112,7 @@ export function useVirtualMemoList(
   const refCallbacksRef = useRef(new Map<string, (element: HTMLElement | null) => void>());
   const observerRef = useRef<ResizeObserver | null>(null);
   const listElementRef = useRef<HTMLDivElement | null>(null);
-  const rowStylesRef = useRef(new Map<number, CSSProperties>());
+  const rowStylesRef = useRef(new Map<string, CSSProperties>());
   const indexById = useMemo(() => new Map(rows.map((row, index) => [row.id, index])), [rows]);
   const indexByIdRef = useRef(indexById);
   indexByIdRef.current = indexById;
@@ -136,65 +142,39 @@ export function useVirtualMemoList(
 
   useLayoutEffect(() => {
     const presentIds = new Set(rows.map((row) => row.id));
-    for (const id of heightsRef.current.keys()) {
-      if (!presentIds.has(id)) heightsRef.current.delete(id);
-    }
-    for (const [id, element] of elementsRef.current) {
-      if (presentIds.has(id)) continue;
-      observerRef.current?.unobserve(element);
-      elementsRef.current.delete(id);
-      refCallbacksRef.current.delete(id);
-    }
+    pruneRetainedVirtualRows(
+      presentIds,
+      heightsRef.current,
+      refCallbacksRef.current,
+      elementsRef.current,
+      observerRef.current,
+    );
   }, [rows]);
 
   useLayoutEffect(() => {
     if (!container || !isVirtualized) return;
-    let viewportHeight = container.clientHeight || 800;
-    const update = () => {
-      const list = listElementRef.current;
-      const top = list
-        ? Math.max(0, container.getBoundingClientRect().top - list.getBoundingClientRect().top)
-        : Math.max(0, container.scrollTop);
-      setViewport((current) => {
-        const next = { top, height: viewportHeight };
-        return current.top === next.top && current.height === next.height ? current : next;
-      });
-    };
-    const onResize = () => {
-      viewportHeight = container.clientHeight || viewportHeight;
-      update();
-    };
-    return observeVirtualViewport(container, update, onResize);
+    return observeListViewport({
+      container,
+      readTop: () => memoViewportTop(container, listElementRef.current),
+      onViewport: (next) =>
+        setViewport((current) =>
+          current.top === next.top && current.height === next.height ? current : next,
+        ),
+    });
   }, [container, isVirtualized, scope]);
 
   useLayoutEffect(() => {
     if (!container || !isVirtualized || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver((entries) => {
-      const list = listElementRef.current;
-      const viewportTop = list
-        ? Math.max(0, container.getBoundingClientRect().top - list.getBoundingClientRect().top)
-        : container.scrollTop;
-      const anchorIndex = indexAtVirtualOffset(offsetsRef.current, viewportTop);
-      let anchorAdjustment = 0;
-      let changed = false;
-      for (const entry of entries) {
-        const element = entry.target as HTMLElement;
-        const rowId = element.dataset.memoRowId;
-        if (!rowId) continue;
-        const index = indexByIdRef.current.get(rowId);
-        if (index === undefined) continue;
-        const nextHeight = readResizedElementHeight(entry, element);
-        if (!Number.isFinite(nextHeight) || nextHeight <= 0) continue;
-        const previousHeight =
-          heightsRef.current.get(rowId) ?? estimatedRowHeight(rowsRef.current[index]!);
-        if (Math.abs(previousHeight - nextHeight) < 0.75) continue;
-        heightsRef.current.set(rowId, nextHeight);
-        if (index < anchorIndex) anchorAdjustment += nextHeight - previousHeight;
-        changed = true;
-      }
-      if (!changed) return;
-      if (anchorAdjustment !== 0) container.scrollTop += anchorAdjustment;
-      setMeasurementRevision((revision) => revision + 1);
+    const observer = createVirtualRowsResizeObserver({
+      container,
+      readTop: () => memoViewportTop(container, listElementRef.current),
+      rowAttribute: "data-memo-row-id",
+      estimate: estimatedRowHeight,
+      offsetsRef,
+      indexByIdRef,
+      rowsRef,
+      heightsRef,
+      onMeasured: () => setMeasurementRevision((revision) => revision + 1),
     });
     observerRef.current = observer;
     for (const element of elementsRef.current.values()) observer.observe(element);
@@ -216,17 +196,7 @@ export function useVirtualMemoList(
   const rowStyle = useCallback(
     (top: number) => {
       if (!isVirtualized) return undefined;
-      const cached = rowStylesRef.current.get(top);
-      if (cached) return cached;
-      const style: CSSProperties = {
-        position: "absolute",
-        insetInline: 0,
-        top: 0,
-        transform: `translateY(${top}px)`,
-      };
-      if (rowStylesRef.current.size > 512) rowStylesRef.current.clear();
-      rowStylesRef.current.set(top, style);
-      return style;
+      return getCachedVirtualRowStyle(rowStylesRef.current, top, 0);
     },
     [isVirtualized],
   );
@@ -241,16 +211,13 @@ export function useVirtualMemoList(
       )
     : rows.length;
   const visibleRows = useMemo(() => {
-    const indices = new Set<number>();
-    for (let index = startIndex; index < endIndex; index += 1) indices.add(index);
-    const pinnedIndex = pinnedRowId ? indexById.get(pinnedRowId) : undefined;
-    if (pinnedIndex !== undefined) indices.add(pinnedIndex);
-    return [...indices]
-      .sort((left, right) => left - right)
-      .flatMap((index) => {
-        const row = rows[index];
-        return row ? [{ row, top: offsets[index]!, index }] : [];
-      });
+    return buildVisibleVirtualRows(
+      rows,
+      startIndex,
+      endIndex,
+      pinnedRowId ? indexById.get(pinnedRowId) : undefined,
+      offsets,
+    );
   }, [endIndex, indexById, offsets, pinnedRowId, rows, startIndex]);
 
   return {

@@ -1,9 +1,5 @@
-import {
-  indexAtVirtualOffset,
-  observeVirtualViewport,
-  readResizedElementHeight,
-} from "../core/virtual-list";
-import type { CSSProperties } from "react";
+import { indexAtVirtualOffset, virtualRowOffsets } from "../core/virtual-list";
+
 import type { NoteSummary } from "../../shared/types";
 import type { NoteGroup } from "./helpers";
 
@@ -43,17 +39,11 @@ export function estimatedNoteRowHeight(row: VirtualNoteListRow) {
 }
 
 export function offsetsForRows(rows: readonly VirtualNoteListRow[], heights: Map<string, number>) {
-  const baseOffsets = new Array<number>(rows.length + 1);
-  baseOffsets[0] = 0;
-  for (let index = 0; index < rows.length; index += 1) {
-    const row = rows[index]!;
-    baseOffsets[index + 1] =
-      baseOffsets[index]! +
-      (row.kind === "group" && row.firstGroup
-        ? 0
-        : (heights.get(row.id) ?? estimatedNoteRowHeight(row)));
-  }
-  return baseOffsets;
+  return virtualRowOffsets(rows, (row) =>
+    row.kind === "group" && row.firstGroup
+      ? 0
+      : (heights.get(row.id) ?? estimatedNoteRowHeight(row)),
+  );
 }
 
 export function resolveNoteTabFocusStep(options: {
@@ -104,134 +94,6 @@ export function resolveNoteTabFocusStep(options: {
     ? Math.max(0, nextTop - clientHeight + nextHeight + 80)
     : Math.max(0, nextTop - 80);
   return { nextIndex, focusId: rows[nextIndex]!.id, targetScrollTop };
-}
-
-export function observeNoteListContainer(options: {
-  container: HTMLDivElement;
-  contentInsetRef: { current: number };
-  onViewport: (next: { top: number; height: number }) => void;
-  onStickyHeaderHeight: (height: number) => void;
-}) {
-  const { container, contentInsetRef, onViewport, onStickyHeaderHeight } = options;
-  let viewportHeight = container.clientHeight || 800;
-  const updateViewport = () => {
-    onViewport({
-      top: Math.max(0, container.scrollTop - contentInsetRef.current),
-      height: viewportHeight,
-    });
-  };
-  const updateGeometry = () => {
-    contentInsetRef.current = Number.parseFloat(getComputedStyle(container).paddingTop) || 0;
-    const header = container.querySelector<HTMLElement>(
-      ".note-list-group-header.is-virtual-sticky",
-    );
-    onStickyHeaderHeight(header?.getBoundingClientRect().height ?? 0);
-    viewportHeight = container.clientHeight || viewportHeight;
-    updateViewport();
-  };
-  const header = container.querySelector<HTMLElement>(".note-list-group-header.is-virtual-sticky");
-  return observeVirtualViewport(container, updateViewport, updateGeometry, header);
-}
-
-export function createNoteRowsResizeObserver(options: {
-  container: HTMLDivElement;
-  contentInsetRef: { current: number };
-  offsetsRef: { current: readonly number[] };
-  indexByIdRef: { current: ReadonlyMap<string, number> };
-  rowsRef: { current: readonly VirtualNoteListRow[] };
-  heightsRef: { current: Map<string, number> };
-  onMeasured: () => void;
-}) {
-  const { container, contentInsetRef, offsetsRef, indexByIdRef, rowsRef, heightsRef, onMeasured } =
-    options;
-  return new ResizeObserver((entries) => {
-    const anchorIndex = indexAtVirtualOffset(
-      offsetsRef.current,
-      Math.max(0, container.scrollTop - contentInsetRef.current),
-    );
-    let anchorAdjustment = 0;
-    let changed = false;
-    for (const entry of entries) {
-      const element = entry.target as HTMLLIElement;
-      const noteId = element.dataset.noteId;
-      const index = noteId ? indexByIdRef.current.get(noteId) : undefined;
-      if (!noteId || index === undefined) continue;
-      const nextHeight = readResizedElementHeight(entry, element);
-      if (!Number.isFinite(nextHeight) || nextHeight <= 0) continue;
-      const previousHeight =
-        heightsRef.current.get(noteId) ?? estimatedNoteRowHeight(rowsRef.current[index]!);
-      if (Math.abs(previousHeight - nextHeight) < 0.75) continue;
-      heightsRef.current.set(noteId, nextHeight);
-      if (index < anchorIndex) anchorAdjustment += nextHeight - previousHeight;
-      changed = true;
-    }
-    if (!changed) return;
-    if (anchorAdjustment !== 0) container.scrollTop += anchorAdjustment;
-    onMeasured();
-  });
-}
-
-export function buildVisibleVirtualRows<T>(
-  rows: readonly T[],
-  startIndex: number,
-  endIndex: number,
-  pinnedIndex: number | undefined | null,
-  offsets: readonly number[],
-) {
-  const indices = new Set<number>();
-  for (let index = startIndex; index < endIndex; index += 1) indices.add(index);
-  if (
-    pinnedIndex !== null &&
-    pinnedIndex !== undefined &&
-    pinnedIndex >= 0 &&
-    pinnedIndex < rows.length
-  ) {
-    indices.add(pinnedIndex);
-  }
-  return [...indices]
-    .sort((left, right) => left - right)
-    .flatMap((index) => {
-      const row = rows[index];
-      return row ? [{ row, index, top: offsets[index]! }] : [];
-    });
-}
-
-export function getCachedVirtualRowStyle(
-  cache: Map<string, CSSProperties>,
-  top: number,
-  inset: number,
-) {
-  const key = `${inset}:${top}`;
-  const cached = cache.get(key);
-  if (cached) return cached;
-  const style: CSSProperties = {
-    position: "absolute",
-    insetInline: inset,
-    top: 0,
-    transform: `translateY(${top}px)`,
-  };
-  if (cache.size > 512) cache.clear();
-  cache.set(key, style);
-  return style;
-}
-
-export function pruneRetainedVirtualRows(
-  retainedRowIds: ReadonlySet<string>,
-  heights: Map<string, number>,
-  callbacks: Map<string, (element: HTMLLIElement | null) => void>,
-  elements: Map<string, HTMLLIElement>,
-  observer: ResizeObserver | null,
-) {
-  for (const rowId of heights.keys()) {
-    if (!retainedRowIds.has(rowId)) heights.delete(rowId);
-  }
-  for (const rowId of callbacks.keys()) {
-    if (retainedRowIds.has(rowId)) continue;
-    const element = elements.get(rowId);
-    if (element) observer?.unobserve(element);
-    elements.delete(rowId);
-    callbacks.delete(rowId);
-  }
 }
 
 export function computeNoteRowScrollTarget(options: {

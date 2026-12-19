@@ -1,4 +1,11 @@
-import { getOrCreateVirtualRefCallback } from "../core/virtual-list";
+import {
+  buildVisibleVirtualRows,
+  getCachedVirtualRowStyle,
+  pruneRetainedVirtualRows,
+  createVirtualRowsResizeObserver,
+  observeListViewport,
+  getOrCreateVirtualRefCallback,
+} from "../core/virtual-list";
 import {
   useCallback,
   useLayoutEffect,
@@ -13,14 +20,10 @@ import {
 import { stickyGroupOffset } from "./panels/group-layout";
 import {
   VIRTUALIZE_NOTES_AFTER,
-  buildVisibleVirtualRows,
   computeNoteRowScrollTarget,
   computeVirtualNoteWindowIndices,
-  createNoteRowsResizeObserver,
-  getCachedVirtualRowStyle,
-  observeNoteListContainer,
+  estimatedNoteRowHeight,
   offsetsForRows,
-  pruneRetainedVirtualRows,
   resolveNoteTabFocusStep,
   type VirtualNoteListRow,
 } from "./virtual-note-list-layout";
@@ -89,27 +92,41 @@ export function useVirtualNoteList(
 
   useLayoutEffect(() => {
     if (!scrollElement || !isVirtualized) return;
-    return observeNoteListContainer({
+    const header = scrollElement.querySelector<HTMLElement>(
+      ".note-list-group-header.is-virtual-sticky",
+    );
+    return observeListViewport({
       container: scrollElement,
-      contentInsetRef,
+      extraElement: header,
+      readTop: () => Math.max(0, scrollElement.scrollTop - contentInsetRef.current),
       onViewport: (next) =>
         setViewport((current) =>
           current.top === next.top && current.height === next.height ? current : next,
         ),
-      onStickyHeaderHeight: (height) =>
-        setStickyHeaderHeight((current) => (Math.abs(current - height) < 0.5 ? current : height)),
+      updateGeometry: () => {
+        const height =
+          scrollElement
+            .querySelector<HTMLElement>(".note-list-group-header.is-virtual-sticky")
+            ?.getBoundingClientRect().height ?? 0;
+        contentInsetRef.current =
+          Number.parseFloat(getComputedStyle(scrollElement).paddingTop) || 0;
+        setStickyHeaderHeight((current) => (Math.abs(current - height) < 0.5 ? current : height));
+      },
     });
   }, [hasGroupRows, isVirtualized, scrollElement, scrollRef]);
 
   useLayoutEffect(() => {
     if (!scrollElement || !isVirtualized || typeof ResizeObserver === "undefined") return;
-    const observer = createNoteRowsResizeObserver({
+    const observer = createVirtualRowsResizeObserver({
       container: scrollElement,
-      contentInsetRef,
       offsetsRef,
       indexByIdRef,
       rowsRef,
       heightsRef,
+      readTop: () => scrollElement.scrollTop - contentInsetRef.current,
+      rowAttribute: "data-note-id",
+      estimate: estimatedNoteRowHeight,
+
       onMeasured: () => setMeasurementRevision((revision) => revision + 1),
     });
     observerRef.current = observer;
