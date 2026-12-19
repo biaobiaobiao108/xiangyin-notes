@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
-import { mkdtemp, rm, stat } from "node:fs/promises";
+import { copyFile, mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -772,10 +772,16 @@ test("db:check reports an unfinished search-index rebuild", async () => {
 test("db:check opens a clean WAL database without creating sidecars or changing it", async () => {
   const directory = await mkdtemp(join(tmpdir(), "xiangying-schema-check-"));
   const path = join(directory, "笔记 #%.sqlite");
-  const database = await openDatabase(path);
-  database.close();
-
+  const source = join(directory, "source.sqlite");
   try {
+    const database = await openDatabase(source);
+    try {
+      expect(database.query("PRAGMA wal_checkpoint(TRUNCATE)").get()).toMatchObject({ busy: 0 });
+    } finally {
+      database.close();
+    }
+    // macOS 可能保留空 WAL。只复制已完成检查点的主文件，构造无辅助文件的输入。
+    await copyFile(source, path);
     expect(await Bun.file(`${path}-wal`).exists()).toBe(false);
     expect(await Bun.file(`${path}-shm`).exists()).toBe(false);
     const before = await stat(path);
