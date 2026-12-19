@@ -408,9 +408,12 @@ describe("GFM table markdown integration", () => {
       "data:text/html,<script>alert(1)</script>",
       "vbscript:msgbox(1)",
       "file:///etc/passwd",
+      "java\tscript:alert(1)",
+      "java\nscript:alert(1)",
+      "\u0001javascript:alert(1)",
+      " javascript:alert(1)",
     ])
       expect(isAllowedNoteUri(destination)).toBe(validNoteLinkDestination(destination));
-    expect(isAllowedNoteUri("java\tscript:alert(1)")).toBe(false);
 
     const editor = new Editor({
       extensions: [

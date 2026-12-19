@@ -227,6 +227,10 @@ describe("Markdown asset references", () => {
       "data:text/html,<script>alert(1)</script>",
       "vbscript:msgbox(1)",
       "file:///etc/passwd",
+      "java\tscript:alert(1)",
+      "java\nscript:alert(1)",
+      "\u0001javascript:alert(1)",
+      " javascript:alert(1)",
     ])
       expect(validNoteLinkDestination(destination)).toBe(false);
   });

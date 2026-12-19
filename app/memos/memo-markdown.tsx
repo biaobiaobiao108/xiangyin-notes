@@ -1,4 +1,5 @@
 import { COPY_BUTTON, updateCodeCopy } from "../ui/code-copy";
+import { isAllowedLinkDestination } from "../../shared/link-destination";
 import { wikiLinkDisplayText } from "../../shared/wiki-links";
 import { useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
@@ -43,18 +44,10 @@ function renderWrappedText(text: string, inlineCode = false) {
   return html + escapeHtml(text.slice(cursor));
 }
 
-const SAFE_LINK_PROTOCOL = /^(?:https?:|mailto:|tel:)/iu;
-const EXPLICIT_PROTOCOL = /^[a-z][a-z0-9+.-]*:/iu;
-
 function safeLinkHref(value: string | null | undefined) {
-  const raw = value ?? "";
-  // Browsers ignore C0/C1 controls inside URL schemes; reject them outright.
-  if (/[\u0000-\u001f\u007f-\u009f]/u.test(raw)) return null;
-  const href = raw.trim();
+  const href = (value ?? "").trim();
   if (!href) return null;
-  if (SAFE_LINK_PROTOCOL.test(href)) return href;
-  if (EXPLICIT_PROTOCOL.test(href)) return null;
-  return href;
+  return isAllowedLinkDestination(value ?? "") ? href : null;
 }
 
 function renderMemoText(text: string) {

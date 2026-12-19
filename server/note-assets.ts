@@ -2,6 +2,7 @@ import {
   extractMarkdownDestinationReferences,
   type MarkdownTokens,
 } from "../shared/markdown-lexer";
+import { isAllowedLinkDestination } from "../shared/link-destination";
 import type { ImageAssetSummary } from "../shared/types";
 import type { ImageAssetRow, NoteRow, SqliteDatabase } from "./core";
 
@@ -148,17 +149,8 @@ export function validNoteImageSource(source: string) {
   }
 }
 
-const SAFE_LINK_PROTOCOLS = new Set(["http:", "https:", "mailto:", "tel:"]);
-
 export function validNoteLinkDestination(destination: string) {
-  const value = destination.trim();
-  if (!value || value.startsWith("#") || value.startsWith("//")) return true;
-  if (!/^[a-z][a-z0-9+.-]*:/iu.test(value)) return true;
-  try {
-    return SAFE_LINK_PROTOCOLS.has(new URL(value).protocol);
-  } catch {
-    return false;
-  }
+  return isAllowedLinkDestination(destination);
 }
 
 export type NoteContentIssue = "unsupported-image" | "unsupported-link" | "missing-asset";
