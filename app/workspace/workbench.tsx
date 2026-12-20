@@ -1,3 +1,4 @@
+import { Explore, Metrics, WordTrend } from "./desk-stats";
 import { queryKeys } from "../core/query-keys";
 import { DeskTransition } from "./desk-transition";
 import { useVisits } from "./reading-history";
@@ -13,6 +14,10 @@ import type { TaskSummary, NoteView } from "../../shared/types";
 import "./workbench.css";
 
 type Props = Selection & {
+  isolated: boolean;
+  isolate: () => void;
+  memos: () => void;
+  lastRandom: RefObject<string>;
   recent: boolean;
   setRecent: (v: boolean) => void;
   user: string;
@@ -44,11 +49,12 @@ function Status({
 function Notes({ p, favorites = false }: { p: Props; favorites?: boolean }) {
   const view = favorites ? "favorites" : "all";
   const date = favorites ? null : p.date;
-  const recent = !favorites && !date && p.recent;
+  const isolated = !favorites && p.isolated;
+  const recent = !isolated && !favorites && !date && p.recent;
   const visits = useVisits(p.user, recent);
   const ids = recent ? visits.map((v) => v.id) : [];
   const list = useInfiniteQuery({
-    queryKey: [...queryKeys.workbench(p.user), view, date, recent, ids],
+    queryKey: [...queryKeys.workbench(p.user), view, date, isolated, recent, ids],
     initialPageParam: undefined as string | undefined,
     queryFn: ({ signal, pageParam }) =>
       recent
@@ -56,6 +62,7 @@ function Notes({ p, favorites = false }: { p: Props; favorites?: boolean }) {
         : api.listNotes(
             {
               view,
+              isolated,
               created: date ? dayBounds(date) : null,
               limit: favorites ? 5 : 8,
               cursor: pageParam,
@@ -70,9 +77,10 @@ function Notes({ p, favorites = false }: { p: Props; favorites?: boolean }) {
   return (
     <section className="desk-list">
       <h2>
-        {date ? (
+        {date || isolated ? (
           <>
-            {date} 新建<button onClick={() => p.setDate(null)}>清除筛选</button>
+            {isolated ? "孤岛笔记" : date + " 新建"}
+            <button onClick={() => p.setDate(null)}>清除筛选</button>
           </>
         ) : favorites ? (
           <button onClick={() => p.view(view)}>
@@ -94,19 +102,24 @@ function Notes({ p, favorites = false }: { p: Props; favorites?: boolean }) {
           </>
         )}
       </h2>
-      <DeskTransition identity={date ?? (recent ? "recent" : view)} pending={list.isPending}>
+      <DeskTransition
+        identity={isolated ? "isolated" : (date ?? (recent ? "recent" : view))}
+        pending={list.isPending}
+      >
         <Status
           query={list}
           empty={
             notes?.length
               ? undefined
-              : date
-                ? "当天没有新建笔记"
-                : favorites
-                  ? "还没有收藏笔记"
-                  : recent
-                    ? "还没有打开过笔记"
-                    : "还没有笔记"
+              : isolated
+                ? "没有孤岛笔记"
+                : date
+                  ? "当天没有新建笔记"
+                  : favorites
+                    ? "还没有收藏笔记"
+                    : recent
+                      ? "还没有打开过笔记"
+                      : "还没有笔记"
           }
         />
         {notes?.map((n) => (
@@ -192,7 +205,7 @@ function Review({ p, today }: { p: Props; today: string }) {
     </section>
   );
 }
-function Rail({ p, today }: { p: Props; today: string }) {
+function Rail({ p, today, explore }: { p: Props; today: string; explore: React.ReactNode }) {
   const tasks = useQuery({
     queryKey: [...queryKeys.workbench(p.user), "tasks"],
     queryFn: ({ signal }) => api.listTasks({ status: "open", limit: 5 }, { signal }),
@@ -203,6 +216,7 @@ function Rail({ p, today }: { p: Props; today: string }) {
   return (
     <aside>
       <Review key={today} today={today} p={p} />
+      {explore}
       <section>
         <h2>
           <button onClick={p.tasks}>
@@ -295,7 +309,37 @@ function CreateMenu({ p }: { p: Props }) {
 }
 export function Workbench(p: Props) {
   const [today, setToday] = useState(() => localDateKey(Date.now()));
+  const [expanded, setExpanded] = useState(false);
+  const zone = browserTimeZone();
+  const stats = useQuery({
+    queryKey: [...queryKeys.workbench(p.user), "overview", today, zone],
+    queryFn: ({ signal }) => api.overview(zone, { signal }),
+    refetchOnMount: "always",
+    refetchInterval: (q) => {
+      const d = q.state.data;
+      return d && d.counted < d.notes ? 2000 : false;
+    },
+  });
+  const data = stats.data;
   const ref = useRef<HTMLDivElement>(null);
+  function closeTrend() {
+    setExpanded(false);
+    ref.current?.querySelector<HTMLButtonElement>(".desk-metrics [aria-expanded]")?.focus();
+  }
+  const explore = data && (
+    <Explore
+      count={data.isolated}
+      empty={data.notes === 0}
+      filter={() => {
+        p.isolate();
+        ref.current
+          ?.querySelector<HTMLElement>(".desk-columns")
+          ?.scrollIntoView({ block: "nearest" });
+      }}
+      open={p.note}
+      last={p.lastRandom}
+    />
+  );
   useLayoutEffect(() => {
     if (ref.current) ref.current.scrollTop = p.scroll.current;
   }, [p.scroll]);
@@ -303,9 +347,15 @@ export function Workbench(p: Props) {
     <main
       className="desk"
       onKeyDown={(e) => {
-        if (e.key === "Escape" && !e.nativeEvent.isComposing && e.keyCode !== 229 && p.date) {
+        if (
+          e.key === "Escape" &&
+          !e.nativeEvent.isComposing &&
+          e.keyCode !== 229 &&
+          (p.date || expanded || p.isolated)
+        ) {
           e.stopPropagation();
-          p.setDate(null);
+          if (expanded) closeTrend();
+          else p.setDate(null);
         }
       }}
     >
@@ -327,11 +377,25 @@ export function Workbench(p: Props) {
                 <CreateMenu p={p} />
               </>
             )}
+            {data ? (
+              <Metrics
+                data={data}
+                expanded={expanded}
+                toggle={() => setExpanded(!expanded)}
+                notes={() => p.view("all")}
+                tasks={p.tasks}
+                memos={p.memos}
+              />
+            ) : (
+              <Status query={stats} />
+            )}
           </header>
+          {expanded && data && <WordTrend key={today} data={data} close={closeTrend} />}
           <Activity {...p} today={today} />
+          <div className="desk-narrow">{explore}</div>
           <div className="desk-columns">
             <Notes p={p} />
-            <Rail p={p} today={today} />
+            <Rail p={p} today={today} explore={<div className="desk-wide">{explore}</div>} />
           </div>
         </div>
       </div>

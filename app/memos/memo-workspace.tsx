@@ -1,3 +1,5 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { queryKeys } from "../core/query-keys";
 import {
   createContext,
   useCallback,
@@ -95,6 +97,7 @@ export function MemoWorkspaceProvider({
   const [moreError, setMoreError] = useState<string | null>(null);
   const [refreshToken, setRefreshToken] = useState(0);
   const [facetRefreshToken, setFacetRefreshToken] = useState(0);
+  const client = useQueryClient();
   const draftSession = useMemo(() => beginMemoCreationDraft(userKey), [userKey]);
   const [draft, setDraftState] = useState(draftSession.initial.markdown);
   const [creating, setCreating] = useState(false);
@@ -395,6 +398,7 @@ export function MemoWorkspaceProvider({
           contentMarkdown: submission.markdown,
           createdAt: submission.createdAt,
         });
+        void client.invalidateQueries({ queryKey: queryKeys.workbench(userKey) });
         if (submissionRef.current?.id === submission.id) submissionRef.current = undefined;
         const shouldReload = invalidateListRequest();
         if (draftRevisionRef.current === revisionAtStart) {
@@ -426,6 +430,8 @@ export function MemoWorkspaceProvider({
       }
     },
     [
+      client,
+      userKey,
       draftSession,
       invalidateListRequest,
       listBounds,

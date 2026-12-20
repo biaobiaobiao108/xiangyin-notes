@@ -279,7 +279,10 @@ export function WorkspaceLayout({
   );
   const isCardsLayout = !isMobileViewport && viewLayout === "cards";
   const scroll = useRef(0);
-  const [deskDate, setDeskDate] = useState<string | null>(null);
+  const lastRandom = useRef("");
+  const [filter, setFilter] = useState<
+    { type: "none" | "isolated" } | { type: "date"; date: string }
+  >({ type: "none" });
   const [deskYear, setDeskYear] = useState<number | null>(null);
   const home = panels.workbenchOpen && (!isMobileViewport || mobilePage === "home");
   const showCardsGrid =
@@ -388,9 +391,13 @@ export function WorkspaceLayout({
             quick={openQuickMemo}
             note={navigation.openWorkbenchNote}
             view={navigation.selectView}
-            date={deskDate}
+            lastRandom={lastRandom}
+            memos={navigation.openMemos}
+            isolated={filter.type === "isolated"}
+            isolate={() => setFilter({ type: "isolated" })}
+            date={filter.type === "date" ? filter.date : null}
             year={deskYear}
-            setDate={setDeskDate}
+            setDate={(date) => setFilter(date ? { type: "date", date } : { type: "none" })}
             setYear={setDeskYear}
             tasks={navigation.openTasks}
             select={(task) => {

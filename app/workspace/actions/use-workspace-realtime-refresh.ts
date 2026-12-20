@@ -61,7 +61,7 @@ export function useWorkspaceRealtimeRefresh({
         const next = pendingRealtimeRefreshRef.current;
         pendingRealtimeRefreshRef.current = emptyRealtimeRefreshPlan();
         if (next.memos && memosOpen) setMemoRefreshToken((value) => value + 1);
-        if (next.notes || next.noteIds.size || next.notebooks)
+        if (next.memos || next.tasks || next.notes || next.noteIds.size || next.notebooks)
           void client.invalidateQueries({ queryKey: queryKeys.workbench(currentUserKey) });
         if (next.tasks) setTaskRefreshToken((value) => value + 1);
         if (next.kanban) setKanbanRefreshToken((value) => value + 1);
