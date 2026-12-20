@@ -1,3 +1,4 @@
+import { weeklyMemos } from "./weekly-memos";
 import { useState } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { trendModel } from "./word-trend";
@@ -70,6 +71,7 @@ export function Metrics({
         随记
         <span>
           <b>{number(d.memos)}</b> 条
+          <span className="desk-weekly">本周 {number(weeklyMemos(d.days))} 条</span>
         </span>
         连续 {d.streak} 天 · 最长 {d.longest} 天
         <Bars values={d.days.map((x) => (x.memos ? 1 : 0))} />
