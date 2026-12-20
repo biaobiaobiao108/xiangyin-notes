@@ -710,7 +710,6 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
       db.exec(`
  ALTER TABLE notes ADD COLUMN word_count INTEGER CHECK(word_count>=0);
  CREATE INDEX idx_notes_user_word_count ON notes(user_id,word_count) WHERE deleted_at IS NULL;
- CREATE INDEX idx_links_user_source ON note_links(user_id,source_note_id);
  CREATE INDEX idx_pending_words ON notes(id) WHERE word_count IS NULL;
  CREATE TABLE word_changes(
    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
