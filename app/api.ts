@@ -74,8 +74,6 @@ export const api = {
   me: () => request<{ user: User }>("/api/me"),
   overview: (timeZone: string, options?: RequestOptions) =>
     request<Overview>("/api/notes/overview?" + new URLSearchParams({ timeZone }), options),
-  randomNote: (exclude: string) =>
-    request<{ id: string | null }>("/api/notes/random?" + new URLSearchParams({ exclude })),
   recentNotes: (ids: string[], options?: RequestOptions) =>
     request<{ notes: NoteSummary[] }>("/api/notes/summaries", {
       ...options,
@@ -99,7 +97,6 @@ export const api = {
       query?: string;
       notebookId?: string;
       cursor?: string;
-      isolated?: boolean;
       created?: { from: number; to: number } | null;
       limit?: number;
       includeTotal?: boolean;
@@ -110,7 +107,6 @@ export const api = {
     if (params.query) search.set("query", params.query);
     if (params.notebookId) search.set("notebookId", params.notebookId);
     if (params.cursor) search.set("cursor", params.cursor);
-    if (params.isolated) search.set("isolated", "true");
     if (params.created) {
       search.set("createdFrom", String(params.created.from));
       search.set("createdTo", String(params.created.to));

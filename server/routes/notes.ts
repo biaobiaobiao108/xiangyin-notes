@@ -98,16 +98,6 @@ export async function handleNotesRoute(
         ? json(overview(database, user.id, zone))
         : jsonError(400, "INVALID_ARGUMENT", "时区无效");
     }
-    if (id === "random") {
-      const exclude = url.searchParams.get("exclude") ?? "";
-      return json(
-        database
-          .query(
-            "SELECT id FROM notes WHERE user_id=? AND deleted_at IS NULL AND (trim(title) NOT IN ('','未命名笔记') OR length(trim(content_markdown,char(9,10,13,32)))>0) ORDER BY id=?,random() LIMIT 1",
-          )
-          .get(user.id, exclude) ?? { id: null },
-      );
-    }
   }
   if (segments.length === 2 && segments[1] === "review" && method === "GET")
     return reviewNote(ctx, user.id);

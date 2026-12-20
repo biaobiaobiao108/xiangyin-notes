@@ -1,7 +1,5 @@
 import { useState } from "react";
-import { ChevronRight, Shuffle } from "lucide-react";
 import type { Overview } from "../../shared/overview";
-import { api } from "../api";
 import "./desk-stats.css";
 
 const number = (value: number) => value.toLocaleString("zh-CN");
@@ -129,54 +127,6 @@ export function WordTrend({ data, close }: { data: Overview; close: () => void }
       </div>
       {description}
       {selected.date === started ? "（自启用起）" : ""}
-    </section>
-  );
-}
-
-export function Explore({
-  count,
-  empty,
-  filter,
-  open,
-  last,
-}: {
-  count: number;
-  empty: boolean;
-  filter: () => void;
-  open: (id: string) => void;
-  last: { current: string };
-}) {
-  const [state, set] = useState<"idle" | "loading" | "failed" | "empty">("idle");
-  async function random() {
-    set("loading");
-    try {
-      const { id } = await api.randomNote(last.current);
-      if (!id) {
-        set("empty");
-        return;
-      }
-      last.current = id;
-      set("idle");
-      open(id);
-    } catch {
-      set("failed");
-    }
-  }
-  return (
-    <section className="desk-explore">
-      <h2>探索</h2>
-      <button disabled={!count} onClick={filter}>
-        孤岛笔记 <span>{number(count)} 篇</span>
-        <ChevronRight size={16} />
-      </button>
-      <button disabled={empty || state === "loading"} onClick={random}>
-        {state === "failed"
-          ? "加载失败，点击重试"
-          : state === "empty"
-            ? "暂无可浏览笔记"
-            : "随机浏览"}
-        <Shuffle size={15} />
-      </button>
     </section>
   );
 }

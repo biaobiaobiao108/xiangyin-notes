@@ -2,13 +2,6 @@ import type { Database } from "bun:sqlite";
 import type { Overview } from "../shared/overview";
 import { calendarDayFormatter } from "./routes/memo-list";
 
-// Force link lookup first. SQLite otherwise joins every pair of active notes.
-export const isolatedCondition = ["source", "target"]
-  .map(
-    (side) =>
-      `NOT EXISTS(SELECT 1 FROM note_links l CROSS JOIN notes other ON other.id=l.${side === "source" ? "target" : "source"}_note_id AND other.user_id=n.user_id AND other.deleted_at IS NULL WHERE l.user_id=n.user_id AND l.${side}_note_id=n.id AND other.id!=n.id)`,
-  )
-  .join(" AND ");
 export function overview(db: Database, user: string, zone: string): Overview {
   const format = calendarDayFormatter(zone);
   const today = format(Date.now());
@@ -31,11 +24,6 @@ export function overview(db: Database, user: string, zone: string): Overview {
       "SELECT count(*) notes,count(word_count) counted,coalesce(sum(word_count),0) words FROM notes INDEXED BY idx_notes_user_word_count WHERE user_id=? AND deleted_at IS NULL",
     )
     .get(user)!;
-  const isolated = db
-    .query<{ n: number }, [string]>(
-      `SELECT count(*) n FROM notes n WHERE user_id=? AND deleted_at IS NULL AND ${isolatedCondition}`,
-    )
-    .get(user)!.n;
   const tasks = db
     .query<{ tasks: number; done: number }, [string]>(
       "SELECT coalesce(sum(task_count),0) tasks,coalesce(sum(done*task_count),0) done FROM note_task_counts WHERE user_id=?",
@@ -79,7 +67,6 @@ export function overview(db: Database, user: string, zone: string): Overview {
   return {
     ...totals,
     ...tasks,
-    isolated,
     memos,
     longest,
     streak: midnight - last <= 86400000 ? run : 0,

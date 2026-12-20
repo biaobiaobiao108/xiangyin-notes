@@ -2,7 +2,6 @@ export type Overview = {
   notes: number;
   counted: number;
   words: number;
-  isolated: number;
   tasks: number;
   done: number;
   memos: number;

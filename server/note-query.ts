@@ -1,4 +1,3 @@
-import { isolatedCondition } from "./overview";
 import { normalizeNoteId } from "../shared/note-id";
 import { normalizeTag, parseTagQuery } from "../shared/tags";
 import type { NoteSort, NoteView } from "../shared/types";
@@ -37,7 +36,6 @@ export function creationRange(start: string | null | undefined, end: string | nu
     : null;
 }
 export type NoteListInput = {
-  isolated?: boolean;
   createdFrom?: string | null;
   createdTo?: string | null;
   view?: string | null;
@@ -106,11 +104,6 @@ export function listNotes(database: SqliteDatabase, userId: string, input: NoteL
   const includeTotal = input.includeTotal ?? true;
   const includeMatch = input.includeMatch ?? false;
   const parsedSearch = query && !tagQuery ? parseSearchTerms(query) : null;
-  if (input.isolated) {
-    if (parsedSearch || view !== "all")
-      return operationError("INVALID_ARGUMENT", "孤岛筛选仅支持全部笔记");
-    conditions.push(isolatedCondition);
-  }
   const searchTokens = parsedSearch?.tokens ?? [];
   const filterNotebookIds: string[] = [];
 
