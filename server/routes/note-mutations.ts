@@ -1,3 +1,4 @@
+import { countBody, existingCount, recordDelta } from "../word-count";
 import {
   InvalidNoteAssetsError,
   type NoteRow,
@@ -128,10 +129,11 @@ export function createNote(
   const createdAt = now();
   const tokens = parsedTokens ?? lexXiangyingMarkdown(contentMarkdown);
   const searchText = searchableNoteTextFromMarkdown(contentMarkdown, tokens);
+  const words = countBody(contentMarkdown, tokens);
   const transaction = database.transaction(() => {
     database
       .query(
-        "INSERT INTO notes (id, user_id, notebook_id, title, title_normalized, content_markdown, search_text, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)",
+        "INSERT INTO notes (id, user_id, notebook_id, title, title_normalized, content_markdown, search_text, word_count, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)",
       )
       .run(
         id,
@@ -141,9 +143,11 @@ export function createNote(
         normalizeSearchTitle(title),
         contentMarkdown,
         searchText,
+        words,
         createdAt,
         createdAt,
       );
+    recordDelta(database, userId, words);
     if (
       !syncNoteAssetReferences(
         database,
@@ -195,6 +199,8 @@ export function updateNoteInTransaction(
         ).text
       : null;
 
+  const before = contentChanged || deletedChanged ? existingCount(database, current.id) : 0;
+  const after = contentChanged ? countBody(contentMarkdown, tokens) : before;
   const fields = [
     "notebook_id = ?",
     "is_favorite = ?",
@@ -208,6 +214,8 @@ export function updateNoteInTransaction(
     values.push(title, normalizeSearchTitle(title));
   }
   if (contentChanged) {
+    fields.push("word_count = ?");
+    values.push(after);
     fields.push("content_markdown = ?");
     values.push(contentMarkdown);
     fields.push("search_text = ?");
@@ -219,6 +227,11 @@ export function updateNoteInTransaction(
     )
     .get(...values, current.id, userId, current.version) as { id: string } | null;
   if (!updated) return false;
+  recordDelta(
+    database,
+    userId,
+    (deletedAt === null ? after : 0) - (current.deleted_at === null ? before : 0),
+  );
   if (titleChanged && deletedAt === null)
     syncNoteTitleShortSearchTerms(database, userId, current.id, title);
   if (contentChanged && deletedAt === null)

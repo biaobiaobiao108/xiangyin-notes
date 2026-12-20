@@ -1,3 +1,4 @@
+import { existingCount, recordDelta } from "../word-count";
 import { NOTE_BATCH_LIMIT } from "../../shared/types";
 import {
   all,
@@ -204,6 +205,7 @@ export async function handleNoteBatchRoute(
             );
             const rowsById = new Map(rows.map((row) => [row.id, row]));
             for (const entry of entries) {
+              recordDelta(database, user.id, existingCount(database, entry.id));
               const note = rowsById.get(entry.id)!;
               syncNoteTasks(
                 database,
@@ -242,6 +244,7 @@ export async function handleNoteBatchRoute(
           );
           const rowsById = new Map(rows.map((row) => [row.id, row]));
           for (const entry of entries) {
+            recordDelta(database, user.id, -existingCount(database, entry.id));
             const note = rowsById.get(entry.id)!;
             syncNoteTasks(database, user.id, note.id, note.notebook_id, note.created_at, "");
             if (!update.run(deletedAt, entry.id, user.id, entry.version).changes)

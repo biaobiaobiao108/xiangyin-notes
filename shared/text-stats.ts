@@ -42,7 +42,8 @@ export function countTextStats(text: string): TextStats {
     }
     flushWordRun();
   };
-  if (graphemeSegmenter) {
+  // Common prose has no combining sequences. CRLF is whitespace either way.
+  if (graphemeSegmenter && /[^\t\r\n -~一-鿿，。！？、；：“”‘’（）《》]/u.test(text)) {
     for (const { segment } of graphemeSegmenter.segment(text)) visit(segment);
   } else {
     for (const grapheme of text) visit(grapheme);

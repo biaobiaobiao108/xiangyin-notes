@@ -626,7 +626,10 @@ test("a migrated index remains searchable and queued edits survive reopening", a
   try {
     db.exec(`INSERT INTO users (id, username, password_hash, password_salt, created_at) VALUES ('u', 'u', 'h', 's', 1);
       INSERT INTO notebooks (id, user_id, name, created_at, updated_at) VALUES ('b', 'u', 'B', 1, 1);`);
-    const id = createNote(db, "u", "b", "标题", "旧正文");
+    const id = crypto.randomUUID();
+    db.query(
+      "INSERT INTO notes(id,user_id,notebook_id,title,content_markdown,created_at,updated_at) VALUES(?,'u','b',?,?,1,1)",
+    ).run(id, "标题", "旧正文");
     db.query("UPDATE notes SET version = 5 WHERE id = ?").run(id);
     db.query("INSERT INTO semantic_note_index VALUES (?, 5, ?)").run(id, config.hash);
     db.query("INSERT INTO semantic_note_chunks VALUES (?, 0, ?, ?)").run(

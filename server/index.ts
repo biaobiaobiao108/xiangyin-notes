@@ -1,3 +1,4 @@
+import { fillCounts } from "./word-count";
 import { resolve } from "node:path";
 import {
   jsonError,
@@ -284,6 +285,13 @@ if (import.meta.main) {
       "[config] PUBLIC_URL 使用 HTTPS，但 COOKIE_SECURE 未设为 true；请确认反向代理会覆盖 X-Forwarded-Proto。",
     );
   }
+  const pruneWords = () =>
+    database
+      .query("DELETE FROM word_changes WHERE minute<?")
+      .run(Math.floor(Date.now() / 60000) - 31 * 1440);
+  pruneWords();
+
+  void fillCounts(database).catch((error) => console.error("字数补齐失败", error));
   const stopSemanticIndexer = startSemanticIndexer(database, Bun.env);
   const realtime = new RealtimeHub(database);
   const port = Number.parseInt(Bun.env.PORT ?? "3000", 10) || 3000;
@@ -340,10 +348,14 @@ if (import.meta.main) {
     },
   });
   cleanupAssets();
-  const assetCleanupTimer = setInterval(
-    cleanupAssets,
-    ORPHAN_ASSET_CLEANUP_INTERVAL_SECONDS * 1_000,
-  );
+  const assetCleanupTimer = setInterval(() => {
+    cleanupAssets();
+    try {
+      pruneWords();
+    } catch (error) {
+      console.error("清理字数历史失败", error);
+    }
+  }, ORPHAN_ASSET_CLEANUP_INTERVAL_SECONDS * 1_000);
   realtime.startHeartbeat();
   console.log(`象映笔记服务已启动：${server.url}`);
 

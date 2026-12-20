@@ -28,7 +28,12 @@ test("upgrades structured search terms from stored UTF-16 spans and preserves ve
       INSERT INTO notebooks (id, user_id, name, created_at, updated_at)
       VALUES ('b', 'u', 'B', 1, 1);
     `);
-    const id = createNote(database, "u", "b", "标题独用词", "🧪 检查实际向量");
+    const id = crypto.randomUUID();
+    database
+      .query(
+        "INSERT INTO notes(id,user_id,notebook_id,title,content_markdown,created_at,updated_at) VALUES(?,'u','b',?,?,1,1)",
+      )
+      .run(id, "标题独用词", "🧪 检查实际向量");
     database
       .query(
         `
@@ -926,8 +931,17 @@ test("v25 normalizes legacy task text without modifying the note or completion s
       INSERT INTO notebooks(id,user_id,name,created_at,updated_at) VALUES('b','u','B',1,1);
     `);
     const markdown = "- [x] 这_重点_内容";
-    const id = createNote(database, "u", "b", "测试", markdown);
-    database.query("UPDATE note_tasks SET text = ? WHERE note_id = ?").run("这_重点_内容", id);
+    const id = crypto.randomUUID();
+    database
+      .query(
+        "INSERT INTO notes(id,user_id,notebook_id,title,content_markdown,created_at,updated_at) VALUES(?,'u','b',?,?,1,1)",
+      )
+      .run(id, "测试", markdown);
+    database
+      .query(
+        "INSERT INTO note_tasks(text,note_id,user_id,notebook_id,ordinal,depth,done,sort_created_at) VALUES(?,?,'u','b',0,0,1,1)",
+      )
+      .run("这_重点_内容", id);
     applyMigrations(database);
     expect(database.query("SELECT text,done FROM note_tasks").all()).toEqual([
       { text: "这重点内容", done: 1 },
@@ -1033,5 +1047,26 @@ test("v26 contentless semantic FTS tracks chunk deletion", async () => {
     expect(find.get(passageTerms("词项甲").join(" OR "))).toBeNull();
   } finally {
     database.close();
+  }
+});
+
+test("v27 backfills once without rewriting versions or adding historical deltas", async () => {
+  const db = await createExpectedSchemaDatabase(26);
+  try {
+    db.exec(`INSERT INTO users(id,username,password_hash,password_salt,created_at) VALUES('u','u','h','s',1);
+ INSERT INTO notebooks(id,user_id,name,created_at,updated_at) VALUES('b','u','B',1,1);
+ INSERT INTO notes(id,user_id,notebook_id,content_markdown,created_at,updated_at) VALUES('a','u','b','甲乙',1,2)`);
+    applyMigrations(db);
+    const { fillCounts } = await import("../server/word-count");
+    await fillCounts(db);
+    await fillCounts(db);
+    expect(db.query("SELECT word_count,version,updated_at FROM notes").get()).toEqual({
+      word_count: 2,
+      version: 1,
+      updated_at: 2,
+    });
+    expect(db.query("SELECT * FROM word_changes").all()).toEqual([]);
+  } finally {
+    db.close();
   }
 });

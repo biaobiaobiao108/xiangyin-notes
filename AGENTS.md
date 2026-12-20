@@ -59,7 +59,7 @@ bun run test                   # bun test --check --parallel；CI 在独立 job 
 
 ## 前端约束
 
-- 以 Safari 为首要适配目标。Markdown 是笔记内容的持久化来源；仅供展示的大纲、统计和标题 ID 不写入数据库。
+- 以 Safari 为首要适配目标。Markdown 是笔记内容的持久化来源；仅供展示的大纲、统计和标题 ID 不写入数据库。工作台例外保存每篇笔记当前正文字数及近 30 天净增所需的分钟差值，不保存历史正文。
 - Tiptap 内部维护编辑中的正文；不要每次输入都把整篇 Markdown 复制到多个 React state，长正文要限制中间数据并及时释放资源。
 - 图标按钮提供 `aria-label`；不要用 HTML `title` 或悬停提示；局部滚动区域使用 `FloatingScrollbar`。
 - Escape 从局部到全局退出：`defaultPrevented` 不得阻断应用级退出，输入法组合态（`isComposing` 或 `keyCode === 229`）不得触发全局退出；顺序与边界由 `tests/workspace-shortcuts.test.ts` 固化。

@@ -13,7 +13,7 @@ import { passageTerms, structuredPassageBody } from "./semantic-hybrid";
 
 export const BASELINE_SCHEMA_VERSION = 1;
 export const MIN_SUPPORTED_SCHEMA_VERSION = BASELINE_SCHEMA_VERSION;
-export const CURRENT_SCHEMA_VERSION = 26;
+export const CURRENT_SCHEMA_VERSION = 27;
 export const SEARCH_INDEX_REBUILD_KEY = "search-index-rebuild-required";
 export const NOTE_SEARCH_REVISION_KEY = "note-search-revision";
 
@@ -703,4 +703,22 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     },
   },
   MIGRATION_V26,
+  {
+    sourceVersion: 26,
+    targetVersion: 27,
+    migrate: (db) =>
+      db.exec(`
+ ALTER TABLE notes ADD COLUMN word_count INTEGER CHECK(word_count>=0);
+ CREATE INDEX idx_notes_user_word_count ON notes(user_id,word_count) WHERE deleted_at IS NULL;
+ CREATE INDEX idx_links_user_source ON note_links(user_id,source_note_id);
+ CREATE INDEX idx_pending_words ON notes(id) WHERE word_count IS NULL;
+ CREATE TABLE word_changes(
+   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+   minute INTEGER NOT NULL,
+   delta INTEGER NOT NULL,
+   PRIMARY KEY(user_id,minute)
+ ) WITHOUT ROWID;
+ INSERT INTO app_metadata(key,value) VALUES('words-start',CAST(unixepoch() AS TEXT));
+ `),
+  },
 ];

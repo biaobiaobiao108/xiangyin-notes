@@ -1,3 +1,4 @@
+import { countBody } from "../word-count";
 import {
   type AuthCredentials,
   constantTimeEqual,
@@ -30,9 +31,7 @@ import {
   recordFailedLogin,
   resetLoginAttempt,
 } from "../login-rate-limit";
-
 import { syncNoteSearchIndexes } from "../note-search";
-
 export {
   cleanupExpiredRateLimits,
   getLoginAttempt,
@@ -265,7 +264,7 @@ export async function ensureEnvironmentUser(
         .run(inboxId, userId, "收件箱", "#d96245", createdAt, createdAt);
       database
         .query(
-          "INSERT INTO notes (id, user_id, notebook_id, title, title_normalized, content_markdown, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)",
+          "INSERT INTO notes (id, user_id, notebook_id, title, title_normalized, content_markdown, word_count, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)",
         )
         .run(
           noteId,
@@ -274,6 +273,7 @@ export async function ensureEnvironmentUser(
           "开始记录你的想法",
           normalizeSearchTitle("开始记录你的想法"),
           welcomeMarkdown,
+          countBody(welcomeMarkdown),
           createdAt,
           createdAt,
         );

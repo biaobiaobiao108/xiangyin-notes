@@ -3,6 +3,7 @@ import { Editor } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import TaskList from "@tiptap/extension-task-list";
 import TaskItem from "@tiptap/extension-task-item";
+import { lexXiangyingMarkdown } from "../shared/markdown-lexer";
 import { countMarkdownStats } from "../shared/markdown-stats";
 import { countTextStats } from "../shared/text-stats";
 import { preserveEscapedHashtagsForEditor } from "../shared/tags";
@@ -137,4 +138,19 @@ describe("Markdown statistics", () => {
     expect(performance.now() - startedAt).toBeLessThan(100);
     expect(stats.wordCount).toBe(1);
   });
+});
+
+test("saved body counts match independent Markdown statistics", () => {
+  for (const source of [
+    "中文 English 123，。\n\n## 标题\n\n**内容**",
+    "> [!NOTE]\n> 测试",
+    "[[12345678-1234-1234-1234-123456789abc|标题|别名]]",
+    "\\#tag 👩‍💻 e\u0301",
+    "- [x] 完成\n- [ ] 进行中",
+    "|甲|乙|\n|-|-|\n|a|b|",
+  ]) {
+    expect(countMarkdownStats(source, lexXiangyingMarkdown(source))).toEqual(
+      countMarkdownStats(source),
+    );
+  }
 });

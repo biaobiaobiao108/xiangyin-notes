@@ -211,7 +211,7 @@ function inlineText(tokens: readonly Token[]): string {
  * Body size counts non-whitespace graphemes with editor word rules; images,
  * destinations and markers do not contribute. HTML uses Bun's parser, no DOM.
  */
-export function countMarkdownStats(markdown: string): MarkdownStats {
+export function countMarkdownStats(markdown: string, parsed?: readonly Token[]): MarkdownStats {
   let textCharacterCount = 0;
   let wordCount = 0;
   const addText = (text: string) => {
@@ -250,6 +250,9 @@ export function countMarkdownStats(markdown: string): MarkdownStats {
       }
     }
   };
-  visit(statsMarked.lexer(preserveEscapedHashtagsForEditor(markdown)));
+  // 保存流程的通用 lexer 不处理双链、提示块及转义标签。
+  const reuse =
+    parsed && !markdown.includes("[[") && !markdown.includes("[!") && !markdown.includes("\\#");
+  visit(reuse ? parsed : statsMarked.lexer(preserveEscapedHashtagsForEditor(markdown)));
   return { textCharacterCount, wordCount };
 }
