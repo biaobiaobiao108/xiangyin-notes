@@ -194,9 +194,7 @@
   padding: 12px;
 }
 .footprint {
-  padding-bottom: 20px;
-  margin-bottom: 24px;
-  border-bottom: 1px solid var(--border-soft);
+  margin-bottom: 16px;
   font-size: var(--text-body-sm);
   font-variant-numeric: tabular-nums;
   color: var(--muted);
@@ -410,11 +408,12 @@
   font-weight: 400;
 }
 .desk-review {
-  padding: 16px 20px;
+  padding: 12px 16px;
   background: color-mix(in srgb, var(--note-highlight-sand) 32%, var(--surface));
   border-radius: var(--radius-md);
 }
 .desk-review h2 {
+  margin-bottom: 8px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -430,26 +429,49 @@
 }
 .review-note strong {
   display: block;
-  margin: 12px 0 4px;
+  margin: 0 0 4px;
   font-size: var(--text-body);
   line-height: 1.42;
 }
 .review-note span {
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 2;
   overflow: hidden;
   font-size: var(--text-body-sm);
-  line-height: 1.6;
+  line-height: 1.5;
   color: var(--quiet-ink);
-  margin-bottom: 12px;
+  margin-bottom: 8px;
 }
 .review-note img {
   width: 100%;
-  height: 96px;
+  height: 72px;
   object-fit: cover;
   border-radius: var(--radius-sm);
-  margin-top: 12px;
+  display: block;
+  margin-bottom: 8px;
+}
+
+.desk .review-note:hover {
+  background: transparent;
+  color: inherit;
+}
+.desk .review-note:hover strong {
+  color: var(--accent-ink);
+}
+.desk .review-note:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.desk-review .review-note small {
+  display: flex;
+  gap: 4px;
+  margin-top: 8px;
+}
+.review-note em {
+  font-style: normal;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .heat-wrap[data-backward="true"] {
   --year-offset: -16px;

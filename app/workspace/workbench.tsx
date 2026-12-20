@@ -182,13 +182,13 @@ function Review({ p, today }: { p: Props; today: string }) {
         <Status query={review} />
         {n && (
           <button className="review-note" onClick={() => p.note(n.id)}>
-            <small>
-              {created} · {(Date.parse(today) - Date.parse(created)) / 86400000} 天前
-            </small>
             {n.thumbnail && <img alt="" src={n.thumbnail.url} />}
             <strong>{n.title || "未命名笔记"}</strong>
             {n.preview && <span>{n.preview}</span>}
-            <small>{n.notebookName}</small>
+            <small>
+              <em>{n.notebookName}</em> · {created} ·{" "}
+              {(Date.parse(today) - Date.parse(created)) / 86400000} 天前
+            </small>
           </button>
         )}
       </DeskTransition>
@@ -352,6 +352,9 @@ export function Workbench(p: Props) {
                 <CreateMenu p={p} />
               </>
             )}
+          </header>
+          <Activity {...p} today={today} />
+          <div className="desk-summary">
             {data ? (
               <Metrics
                 data={data}
@@ -364,9 +367,8 @@ export function Workbench(p: Props) {
             ) : (
               <Status query={stats} />
             )}
-          </header>
-          {expanded && data && <WordTrend key={today} data={data} close={closeTrend} />}
-          <Activity {...p} today={today} />
+            {expanded && data && <WordTrend key={today} data={data} close={closeTrend} />}
+          </div>
           <div className="desk-columns">
             <Notes p={p} />
             <Rail p={p} today={today} />
