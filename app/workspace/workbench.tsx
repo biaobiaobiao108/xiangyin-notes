@@ -367,7 +367,7 @@ export function Workbench(p: Props) {
             ) : (
               <Status query={stats} />
             )}
-            {expanded && data && <WordTrend key={today} data={data} close={closeTrend} />}
+            {data && <WordTrend expanded={expanded} key={today} data={data} close={closeTrend} />}
           </div>
           <div className="desk-columns">
             <Notes p={p} />

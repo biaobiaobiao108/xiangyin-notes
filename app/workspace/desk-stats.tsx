@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { ChevronDown, ChevronUp } from "lucide-react";
+import { trendModel } from "./word-trend";
 import type { Overview } from "../../shared/overview";
 import "./desk-stats.css";
 
@@ -73,7 +75,10 @@ export function Metrics({
         <Bars values={d.days.map((x) => (x.memos ? 1 : 0))} />
       </button>
       <button aria-expanded={expanded} onClick={toggle}>
-        字数
+        <span className="desk-word-label">
+          字数
+          <ChevronDown size={14} />
+        </span>
         <span>
           <b>{ready ? number(d.words) : "统计中"}</b>
           {ready ? " 字" : ""}
@@ -91,42 +96,134 @@ export function Metrics({
   );
 }
 
-export function WordTrend({ data, close }: { data: Overview; close: () => void }) {
-  const [index, select] = useState(29);
-  const { days, started } = data;
-  const selected = days[index]!;
-  const first = days.findIndex((d) => d.delta !== null);
-  const sum = days.reduce((n, d) => n + (d.delta ?? 0), 0);
-  const description = selected.date + " · 净增 " + signed(selected.delta ?? 0) + " 字";
+export function WordTrend({
+  data,
+  close,
+  expanded,
+}: {
+  data: Overview;
+  close: () => void;
+  expanded: boolean;
+}) {
+  const { days, ticks, y, summary } = trendModel(data.days);
+  const [index, setIndex] = useState<number | null>(null);
+  const count = days.length;
+  const active = expanded && index !== null ? Math.min(index, count - 1) : count - 1;
+  const current = days[active];
+  if (!current) return null;
+  const date = new Date(current.date + "T00:00:00").toLocaleDateString("zh-CN", {
+    month: "long",
+    day: "numeric",
+    weekday: "long",
+  });
+  const x = (i: number) => ((i + 0.5) / count) * 100 + "%";
+  const axis = y(0);
+  const labels = (slots: number) =>
+    Array.from({ length: Math.min(count, slots) }, (_, i) =>
+      Math.round((i * (count - 1)) / Math.max(1, Math.min(count, slots) - 1)),
+    );
+  function select(e: React.PointerEvent<HTMLDivElement>) {
+    const rect = e.currentTarget.getBoundingClientRect();
+    setIndex(
+      Math.max(0, Math.min(count - 1, Math.floor(((e.clientX - rect.left) * count) / rect.width))),
+    );
+  }
   return (
-    <section className="desk-trend">
-      <h2>
-        {started >= days[0]!.date ? "自启用起" : "近 30 天"}净增 {signed(sum)} 字
-        <button onClick={close}>收起</button>
-      </h2>
+    <div className="trend-fold" data-open={expanded} inert={!expanded} aria-hidden={!expanded}>
       <div>
-        <Bars values={days.map((x) => x.delta)} />
-        <input
-          type="range"
-          min={0}
-          max={29}
-          value={index}
-          aria-label="查看每日净增"
-          aria-valuetext={description}
-          onChange={(e) => select(Math.max(first, e.target.valueAsNumber))}
-          onPointerMove={(e) => {
-            if (e.pointerType === "mouse") {
-              const r = e.currentTarget.getBoundingClientRect();
-              select(
-                Math.max(first, Math.min(29, Math.floor(((e.clientX - r.left) * 30) / r.width))),
-              );
-            }
-          }}
-        />
-        <i style={{ left: (index / 30) * 100 + "%" }} />
+        <section className="desk-trend" aria-label="字数变化">
+          <h2>
+            字数变化<span>{summary}</span>
+            <button onClick={close} aria-label="收起字数变化">
+              <ChevronUp size={16} />
+            </button>
+          </h2>
+          <div
+            className="trend-plot"
+            role="slider"
+            tabIndex={0}
+            aria-label="查看每日净增"
+            aria-valuemin={1}
+            aria-valuemax={count}
+            aria-valuenow={active + 1}
+            aria-valuetext={date + " " + signed(current.delta) + " 字"}
+            onPointerDown={select}
+            onPointerMove={(e) => {
+              if (e.pointerType === "mouse" || e.buttons) select(e);
+            }}
+            onKeyDown={(e) => {
+              const next: Record<string, number> = {
+                ArrowLeft: active - 1,
+                ArrowDown: active - 1,
+                ArrowRight: active + 1,
+                ArrowUp: active + 1,
+                Home: 0,
+                End: count - 1,
+              };
+              if (Object.hasOwn(next, e.key)) {
+                e.preventDefault();
+                setIndex(Math.min(count - 1, Math.max(0, next[e.key]!)));
+              }
+            }}
+          >
+            {ticks.map((t) => (
+              <span className="trend-tick" key={t} style={{ top: y(t) + "%" }}>
+                {t.toLocaleString("zh-CN", { notation: "compact" })}
+              </span>
+            ))}
+            <svg width="100%" height="100%" aria-hidden="true">
+              {ticks.map((t) => (
+                <line
+                  key={t}
+                  x2="100%"
+                  y1={y(t) + "%"}
+                  y2={y(t) + "%"}
+                  stroke={t ? "var(--border)" : "var(--muted)"}
+                  strokeDasharray={t ? "3 5" : undefined}
+                />
+              ))}
+              <line
+                x1={x(active)}
+                x2={x(active)}
+                y2="100%"
+                stroke="var(--accent-ink)"
+                opacity=".45"
+              />
+              {days.map(
+                ({ date, delta }, i) =>
+                  delta !== 0 && (
+                    <rect
+                      key={date}
+                      x={x(i)}
+                      rx="2"
+                      y={Math.min(axis, y(delta)) + "%"}
+                      height={Math.abs(y(delta) - axis) + "%"}
+                      style={{
+                        width: "min(24px, " + 62 / count + "%)",
+                        transformOrigin: "center " + (delta < 0 ? "top" : "bottom"),
+                      }}
+                      fill={delta < 0 ? "var(--muted)" : "var(--accent)"}
+                      opacity={active === i ? 1 : 0.55}
+                    />
+                  ),
+              )}
+            </svg>
+            {[3, 6].map((slots) => (
+              <div key={slots} className={"trend-labels labels-" + slots}>
+                {labels(slots).map((i) => (
+                  <span key={i} style={{ left: x(i) }}>
+                    {days[i]!.date.slice(5).replace("-", "/")}
+                  </span>
+                ))}
+              </div>
+            ))}
+          </div>
+          <footer>
+            {date}
+            <strong>{signed(current.delta)} 字</strong>
+          </footer>
+        </section>
       </div>
-      {description}
-      {selected.date === started ? "（自启用起）" : ""}
-    </section>
+    </div>
   );
 }

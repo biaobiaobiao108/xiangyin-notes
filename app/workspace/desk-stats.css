@@ -20,9 +20,6 @@
   padding: 4px 8px;
   overflow-wrap: anywhere;
 }
-.desk-metrics button + button {
-  box-shadow: -1px 0 var(--border);
-}
 .desk-metrics b {
   font-weight: 600;
   color: var(--ink);
@@ -53,46 +50,6 @@
 .desk-rate i {
   background: var(--accent);
 }
-.desk-trend {
-  margin-bottom: 24px;
-  font-size: var(--text-meta);
-  color: var(--quiet-ink);
-}
-.desk-trend h2 {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-.desk-trend h2 button {
-  font-size: var(--text-body);
-}
-.desk-trend > div {
-  position: relative;
-  margin-bottom: 12px;
-}
-.desk-trend .desk-bars {
-  height: 100px;
-  gap: 4px;
-}
-.desk-trend input,
-.desk-trend > div > i {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  opacity: 0;
-  cursor: pointer;
-}
-.desk-trend > div > i {
-  width: calc(100% / 30);
-  background: var(--accent);
-  opacity: 0.16;
-  pointer-events: none;
-}
-.desk-trend > div:focus-within {
-  outline: 2px solid var(--focus-ring);
-}
 .desk-summary .desk-loading {
   width: 100%;
   height: 88px;
@@ -114,20 +71,126 @@
 .desk-metrics button:nth-child(3) .desk-bars i {
   min-height: 6px;
 }
-.desk-trend .desk-bars i {
-  min-height: 1px;
+.desk-word-label,
+.desk-trend h2,
+.desk-trend footer {
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
-.desk-trend h2 {
+.desk-metrics [aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.trend-fold {
+  display: grid;
+  grid-template-rows: 0fr;
+}
+.trend-fold > div {
+  overflow: hidden;
+  min-height: 0;
+}
+.trend-fold[data-open="true"] {
+  grid-template-rows: 1fr;
+}
+.desk-trend {
+  padding: 24px 8px 4px;
+  font-size: var(--text-meta);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.desk .desk-trend h2 {
+  gap: 12px;
+  color: var(--ink);
   font-size: var(--text-body-lg);
 }
-@media (prefers-reduced-motion: no-preference) {
-  .desk-trend {
-    animation: desk-trend-enter var(--motion-content) var(--motion-ease-out);
+.desk-trend h2 span {
+  margin-left: auto;
+  font-size: var(--text-body-sm);
+  font-weight: 500;
+  color: var(--quiet-ink);
+}
+.desk .desk-trend h2 button {
+  padding: 4px;
+}
+.trend-plot {
+  margin: 24px 16px 44px 48px;
+  position: relative;
+  height: 160px;
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+.trend-plot:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 4px;
+}
+.trend-plot > svg {
+  display: block;
+  overflow: visible;
+}
+.trend-plot rect {
+  transform-box: fill-box;
+  transform: translateX(-50%) scaleY(0);
+}
+[data-open="true"] .trend-plot rect {
+  transform: translateX(-50%) scaleY(1);
+}
+.trend-tick,
+.trend-labels span {
+  position: absolute;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.trend-tick {
+  right: calc(100% + 8px);
+  transform: translateY(-50%);
+}
+.trend-labels span {
+  top: calc(100% + 8px);
+  transform: translateX(-50%);
+}
+.labels-3 {
+  display: none;
+}
+.desk-trend footer {
+  justify-content: space-between;
+  font-size: var(--text-body-sm);
+}
+.desk-trend footer strong {
+  color: var(--ink);
+  font-size: var(--text-body);
+}
+@container (max-width:520px) {
+  .trend-plot {
+    height: 120px;
+  }
+  .labels-6 {
+    display: none;
+  }
+  .labels-3 {
+    display: block;
   }
 }
-@keyframes desk-trend-enter {
-  from {
+@media (prefers-reduced-motion: no-preference) {
+  .trend-fold {
+    transition: grid-template-rows var(--motion-layout) var(--motion-ease-out);
+  }
+  .desk-trend {
     opacity: 0;
-    transform: translateY(4px);
+    transform: translateY(6px);
+    transition:
+      opacity var(--motion-content),
+      transform var(--motion-content) var(--motion-ease-out);
+  }
+  [data-open="true"] .desk-trend {
+    opacity: 1;
+    transform: none;
+  }
+  .trend-plot rect {
+    transition:
+      transform var(--motion-panel) var(--motion-ease-out),
+      opacity var(--motion-fast);
+  }
+  .desk-word-label svg {
+    transition: transform var(--motion-panel) var(--motion-ease-out);
   }
 }
