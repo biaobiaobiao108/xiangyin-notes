@@ -1,6 +1,6 @@
 import type { Dispatch, SetStateAction } from "react";
 import type { NoteView } from "../../../shared/types";
-import type { NoteSaveQueuePort } from "../../services/note-save-engine";
+import type { NoteSaveQueuePort } from "../../services/note-save-model";
 import type { useMobileNavigation } from "../use-mobile-navigation";
 import type { ViewLayout } from "../use-workspace-preferences";
 

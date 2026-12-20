@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import React from "react";
 import { renderToString } from "react-dom/server";
+import { AutoReadingHUD } from "../app/editor/auto-reading-hud";
 import {
-  AutoReadingHUD,
   advanceAutoReadingFrame,
   clampPresetIndex,
   handleReadingKeyDown,
@@ -11,7 +11,7 @@ import {
   READING_SPEED_PRESETS,
   stepPresetIndex,
   updateFocalElement,
-} from "../app/editor/auto-reading-hud";
+} from "../app/editor/auto-reading";
 
 function readingActions() {
   const calls: string[] = [];

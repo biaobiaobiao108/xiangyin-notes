@@ -5,7 +5,7 @@ import { errorMessage, sortNotes, toNoteDraft } from "../helpers";
 import { ApiError, api } from "../../api";
 import type { ConfirmRequest } from "../dialogs";
 import type { NoteSelectionState } from "../note-list-selection";
-import type { NoteSaveQueuePort } from "../../services/note-save-engine";
+import type { NoteSaveQueuePort } from "../../services/note-save-model";
 
 export type UseTrashActionsOptions = {
   state: {

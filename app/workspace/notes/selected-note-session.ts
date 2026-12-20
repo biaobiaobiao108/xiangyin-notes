@@ -8,11 +8,8 @@ import {
   readCachedServerNote,
 } from "../../core/query-cache";
 import { queryKeys } from "../../core/query-keys";
-import {
-  isMissingNoteError,
-  noteSaveFailureState,
-  type SaveState,
-} from "../../services/note-save-engine";
+import { isMissingNoteError, noteSaveFailureState } from "../../services/note-save-engine";
+import type { SaveState } from "../../services/note-save-model";
 import { clearMissingDraft } from "../drafts/draft-recovery";
 import { noteMetadataSnapshot, type NoteDraft } from "../helpers";
 import { loadNoteSession, needsEditorReloadAfterLoad } from "./note-session";

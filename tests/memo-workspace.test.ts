@@ -4,7 +4,7 @@ import {
   mergeMemoPagePreservingLoadedItems,
   memoConflictCurrent,
   reconcileMemoListRefresh,
-} from "../app/memos/memo-workspace";
+} from "../app/memos/memo-list-cache";
 import type { Memo } from "../shared/types";
 import { ApiError } from "../app/api";
 

@@ -7,13 +7,13 @@ import {
   patchCachedServerNote,
 } from "../../core/query-cache";
 import { queryKeys } from "../../core/query-keys";
-import {
-  NoteSaveEngine,
-  type NoteSaveDraftStorage,
-  type NoteSaveHost,
-  type NoteSaveQueuePort,
-  type SaveState,
-} from "../../services/note-save-engine";
+import { NoteSaveEngine } from "../../services/note-save-engine";
+import type {
+  NoteSaveDraftStorage,
+  NoteSaveHost,
+  NoteSaveQueuePort,
+  SaveState,
+} from "../../services/note-save-model";
 import type { Note, NoteSummary } from "../../../shared/types";
 import {
   clearDraftRecovery,

@@ -1,6 +1,6 @@
 import { useCallback, useRef, type MutableRefObject } from "react";
 import type { Note } from "../../../shared/types";
-import type { NoteSaveQueuePort } from "../../services/note-save-engine";
+import type { NoteSaveQueuePort } from "../../services/note-save-model";
 
 type PersistFn = NoteSaveQueuePort["persist"];
 

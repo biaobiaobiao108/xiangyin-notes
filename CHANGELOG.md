@@ -2,6 +2,12 @@
 
 ## 未发布
 
+- 拆分五个大模块：`server/core.ts` 拆出 `sql.ts`、`http-body.ts`、`note-row.ts`；`server/routes/auth.ts` 拆出登录限流 `server/login-rate-limit.ts`；自动阅读纯逻辑拆到 `app/editor/auto-reading.ts`；随记列表缓存逻辑拆到 `app/memos/memo-list-cache.ts`；保存引擎的类型拆到 `app/services/note-save-model.ts`。
+- 模块行数预算改为拆分候选与豁免双表，`.tsx` 预算提高到 700 行；13 个降至预算内的文件从登记中删除。
+
+
+## 2.3.19 — 2026-12-20
+
 - 回填 2.3.14 至 2.3.18 的发布记录；新增版本号与 CHANGELOG 一致性校验，防止发版只改 package.json。
 - 编辑器改为登录进入工作区后才预加载，登录页不再下载编辑器代码。
 - 清空存储失败的静默 catch 全部改为带说明的显式处理，lint 新增 `no-empty` 防回潮。

@@ -3,7 +3,8 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { Note, NoteSummary, NoteView } from "../../../shared/types";
 import { ApiError, api } from "../../api";
 import { cacheServerNote } from "../../core/query-cache";
-import { isMissingNoteError, type SaveState } from "../../services/note-save-engine";
+import { isMissingNoteError } from "../../services/note-save-engine";
+import type { SaveState } from "../../services/note-save-model";
 import type { ConfirmRequest } from "../dialogs";
 import { readMissingNoteDraft } from "../drafts/draft-recovery";
 import {

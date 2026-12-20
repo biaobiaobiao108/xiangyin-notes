@@ -4,11 +4,8 @@ import { ApiError, api } from "../../api";
 import { noteMetadataSnapshot } from "../helpers";
 import { loadNoteSession, needsEditorReloadAfterLoad } from "../notes/note-session";
 import type { ConfirmRequest } from "../dialogs";
-import {
-  noteSaveFailureState,
-  type NoteSaveQueuePort,
-  type SaveState,
-} from "../../services/note-save-engine";
+import { noteSaveFailureState } from "../../services/note-save-engine";
+import type { NoteSaveQueuePort, SaveState } from "../../services/note-save-model";
 import type { ViewLayout } from "../use-workspace-preferences";
 
 type Ref<T> = { current: T };

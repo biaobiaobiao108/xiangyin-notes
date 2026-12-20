@@ -4,7 +4,7 @@ import { resolveTaskOrdinal } from "../../../shared/tasks";
 import { ApiError } from "../../api";
 import { errorMessage } from "../helpers";
 import type { useWorkspaceTaskData } from "../panels/use-workspace-task-data";
-import type { NoteSaveQueuePort } from "../../services/note-save-engine";
+import type { NoteSaveQueuePort } from "../../services/note-save-model";
 import type { useMobileNavigation } from "../use-mobile-navigation";
 import type { ViewLayout } from "../use-workspace-preferences";
 

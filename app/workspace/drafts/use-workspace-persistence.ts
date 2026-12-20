@@ -1,9 +1,6 @@
 import { useCallback, useEffect, useRef, type MutableRefObject } from "react";
-import {
-  isMissingNoteError,
-  type NoteSaveQueuePort,
-  type NoteSaveHost,
-} from "../../services/note-save-engine";
+import { isMissingNoteError } from "../../services/note-save-engine";
+import type { NoteSaveHost, NoteSaveQueuePort } from "../../services/note-save-model";
 import type { RegisterTaskToggle } from "../../../shared/types";
 import { useNoteSaveQueue } from "./use-note-save-queue";
 import type { useWorkspaceCollectionState } from "../notes/use-workspace-collection-state";

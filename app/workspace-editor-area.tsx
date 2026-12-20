@@ -15,7 +15,7 @@ import type { WorkspaceResultSearch } from "./workspace/commands/use-workspace-s
 import { toNoteSummary } from "./workspace/helpers";
 import { EmptyEditor, NoteLoadingState } from "./workspace/note-empty-states";
 import { SplitResizer } from "./workspace/split/split-resizer";
-import type { SaveState } from "./services/note-save-engine";
+import type { SaveState } from "./services/note-save-model";
 
 const LazyNoteEditor = lazy(() =>
   import("./editor").then(({ NoteEditor }) => ({ default: memo(NoteEditor) })),

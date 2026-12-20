@@ -22,7 +22,7 @@ import {
 import { type EditorTextBlockStatsCache, type EditorTextStatsSnapshot } from "./editor-text-stats";
 import { EditorHeader } from "./editor/editor-header";
 import { EditorSwitchOverlay, EditorUploadNotice } from "./editor/editor-overlays";
-import type { SaveState } from "./services/note-save-engine";
+import type { SaveState } from "./services/note-save-model";
 import {
   bottomScrollTop,
   computeElementScrollTop,

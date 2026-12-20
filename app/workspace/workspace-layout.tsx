@@ -16,7 +16,7 @@ import type { NoteSummary } from "../../shared/types";
 import { dispatchKeyboardContextMenu } from "../context-menu";
 import { MemoWorkspaceProvider } from "../memos/memo-workspace";
 import type { ThemePreference } from "../theme";
-import type { NoteSaveQueuePort } from "../services/note-save-engine";
+import type { NoteSaveQueuePort } from "../services/note-save-model";
 import { viewLabel } from "./helpers";
 import { MobileBottomBar } from "./panels/mobile-panels";
 import { NoteCardGridPanel } from "./note-card-grid";

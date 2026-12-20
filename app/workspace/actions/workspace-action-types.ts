@@ -2,7 +2,7 @@ import type { MutableRefObject } from "react";
 import type { NavigateFunction } from "react-router";
 import type { Note, NoteView } from "../../../shared/types";
 import type { useContextMenu } from "../../context-menu";
-import type { NoteSaveQueuePort } from "../../services/note-save-engine";
+import type { NoteSaveQueuePort } from "../../services/note-save-model";
 import type { ThemePreference } from "../../theme";
 import type { useWorkspaceCollectionState } from "../notes/use-workspace-collection-state";
 import type { useWorkspaceListChanges } from "../notes/use-workspace-list-changes";

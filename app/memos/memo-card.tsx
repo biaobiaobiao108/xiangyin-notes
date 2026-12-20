@@ -15,7 +15,8 @@ import { MemoComposer, type MemoComposerHandle } from "./memo-composer";
 import { dayHeading, localDateKey, timeLabel } from "./memo-date";
 import { beginMemoDraftSession } from "./memo-edit-draft";
 import { MemoMarkdown } from "./memo-markdown";
-import { memoConflictCurrent, useMemoWorkspace } from "./memo-workspace";
+import { memoConflictCurrent } from "./memo-list-cache";
+import { useMemoWorkspace } from "./memo-workspace";
 
 export type MemoNotice = { message: string; error?: boolean };
 
