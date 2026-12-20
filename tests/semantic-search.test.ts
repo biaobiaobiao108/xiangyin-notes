@@ -63,7 +63,9 @@ test("semantic index respects versions, user scope, trash and model changes", as
     });
     let result = await semanticSearch(db, env, "u", { query: "苹果" });
     expect(result.pending).toBe(2);
-    while (await indexOneSemanticNote(db, config)) {}
+    for (;;) {
+      if (!(await indexOneSemanticNote(db, config))) break;
+    }
     expect(semanticIndexProgress(db, config.hash)).toEqual({
       total: 3,
       ready: 3,
@@ -275,7 +277,9 @@ test("requeues incompatible vectors when the provider changes its default dimens
     const unchanged = "A".repeat(59);
     const edited = createNote(db, "u", "b", "标题", unchanged + "\n\n" + "B".repeat(59));
     const untouched = createNote(db, "u", "b", "其他", "旧索引");
-    while (await indexOneSemanticNote(db, config)) {}
+    for (;;) {
+      if (!(await indexOneSemanticNote(db, config))) break;
+    }
 
     embedding = [1, 0, 0];
     const newChunk = "C".repeat(59);
@@ -286,7 +290,9 @@ test("requeues incompatible vectors when the provider changes its default dimens
     requests.length = 0;
     expect(await indexOneSemanticNote(db, config)).toBe(true);
     expect(semanticIndexProgress(db, config.hash).pending).toBe(1);
-    while (await indexOneSemanticNote(db, config)) {}
+    for (;;) {
+      if (!(await indexOneSemanticNote(db, config))) break;
+    }
     expect(requests.filter((text) => text.includes(newChunk)).length).toBeGreaterThan(0);
     expect(requests.some((text) => text.includes(unchanged))).toBe(true);
     const ready = await semanticSearch(db, env, "u", { query: "查询" });
@@ -308,7 +314,9 @@ test("requeues incompatible vectors when the provider changes its default dimens
     expect(firstAnomalousQuery).toMatchObject({ notes: [], pending: 0, incomplete: true });
     const accepted = await semanticSearch(db, env, "u", { query: "查询" });
     expect(accepted.pending).toBe(2);
-    while (await indexOneSemanticNote(db, config)) {}
+    for (;;) {
+      if (!(await indexOneSemanticNote(db, config))) break;
+    }
     const rebuilt = await semanticSearch(db, env, "u", { query: "查询" });
     expect(rebuilt).toMatchObject({ total: 2, pending: 0, incomplete: false });
   } finally {
@@ -343,7 +351,9 @@ test("cached query vectors do not revert a completed dimension migration", async
       INSERT INTO notebooks (id, user_id, name, created_at, updated_at) VALUES ('b', 'u', 'B', 1, 1);`);
     const first = createNote(db, "u", "b", "第一篇", "甲".repeat(59));
     const second = createNote(db, "u", "b", "第二篇", "乙".repeat(59));
-    while (await indexOneSemanticNote(db, config)) {}
+    for (;;) {
+      if (!(await indexOneSemanticNote(db, config))) break;
+    }
     const warm = await semanticSearch(db, env, "u", { query: "查询" });
     expect(warm).toMatchObject({ total: 2, pending: 0, incomplete: false });
     expect(queryRequests).toBe(1);
@@ -353,7 +363,9 @@ test("cached query vectors do not revert a completed dimension migration", async
       "丙".repeat(59),
       first,
     );
-    while (await indexOneSemanticNote(db, config)) {}
+    for (;;) {
+      if (!(await indexOneSemanticNote(db, config))) break;
+    }
     expect(semanticIndexProgress(db, config.hash).pending).toBe(0);
 
     // 迁移后的热查询必须重新取向量并命中新索引，不能把旧缓存计作新维度证据。
@@ -395,7 +407,9 @@ test("cancelling one waiter does not cancel a shared query embedding", async () 
     db.exec(`INSERT INTO users (id, username, password_hash, password_salt, created_at) VALUES ('u', 'u', 'h', 's', 1);
       INSERT INTO notebooks (id, user_id, name, created_at, updated_at) VALUES ('b', 'u', 'B', 1, 1);`);
     const note = createNote(db, "u", "b", "目标笔记", "正文内容");
-    while (await indexOneSemanticNote(db, semanticConfig(env)!)) {}
+    for (;;) {
+      if (!(await indexOneSemanticNote(db, semanticConfig(env)!))) break;
+    }
 
     const controller = new AbortController();
     const cancelled = semanticSearch(db, env, "u", {
@@ -440,7 +454,9 @@ test("semantic minimum score of one accepts identical embeddings", async () => {
       INSERT INTO notebooks (id, user_id, name, created_at, updated_at) VALUES ('b', 'u', 'B', 1, 1);`);
     const exact = createNote(db, "u", "b", "完全匹配", "正文");
     createNote(db, "u", "b", "接近", "正文");
-    while (await indexOneSemanticNote(db, semanticConfig(env)!)) {}
+    for (;;) {
+      if (!(await indexOneSemanticNote(db, semanticConfig(env)!))) break;
+    }
     const result = await semanticSearch(db, env, "u", { query: "查询" });
     expect(result.notes?.map(({ id, semanticScore }) => [id, semanticScore])).toEqual([[exact, 1]]);
   } finally {
@@ -785,7 +801,9 @@ test("semantic chunks include live wiki titles, image alt text and visible HTML"
       "来源",
       `参考 ${formatWikiLink(target, "项目计划")} 和后续步骤\n\n![架构图](x.png)\n\n<div>可见文本</div>`,
     );
-    while (await indexOneSemanticNote(db, config, new Set(), embed)) {}
+    for (;;) {
+      if (!(await indexOneSemanticNote(db, config, new Set(), embed))) break;
+    }
     const initial = inputs.find((input) => input.includes("和后续步骤"));
     expect(initial).toContain("项目计划");
     expect(initial).toContain("架构图");
@@ -797,7 +815,9 @@ test("semantic chunks include live wiki titles, image alt text and visible HTML"
       target,
     );
     inputs.length = 0;
-    while (await indexOneSemanticNote(db, config, new Set(), embed)) {}
+    for (;;) {
+      if (!(await indexOneSemanticNote(db, config, new Set(), embed))) break;
+    }
     const renamed = inputs.find((input) => input.includes("和后续步骤"));
     expect(renamed).toContain("新计划");
     expect(renamed).not.toContain("项目计划");
@@ -820,7 +840,9 @@ test("renaming a linked target invalidates an in-flight source embedding", async
       INSERT INTO notebooks (id, user_id, name, created_at, updated_at) VALUES ('b', 'u', 'B', 1, 1);`);
     const target = createNote(db, "u", "b", "旧目标", "目标正文");
     const source = createNote(db, "u", "b", "来源", `参考 ${formatWikiLink(target)} 旧内容`);
-    while (await indexOneSemanticNote(db, config, new Set(), embed)) {}
+    for (;;) {
+      if (!(await indexOneSemanticNote(db, config, new Set(), embed))) break;
+    }
 
     db.query("UPDATE notes SET content_markdown = ?, version = version + 1 WHERE id = ?").run(
       `参考 ${formatWikiLink(target)} 新内容`,
@@ -862,7 +884,9 @@ test("renaming a linked target invalidates an in-flight source embedding", async
       db.query("SELECT 1 FROM semantic_index_jobs WHERE note_id = ?").get(source),
     ).toBeTruthy();
 
-    while (await indexOneSemanticNote(db, config, new Set(), embed)) {}
+    for (;;) {
+      if (!(await indexOneSemanticNote(db, config, new Set(), embed))) break;
+    }
     const chunks = db
       .query<{ text: string }, [string]>(
         "SELECT text FROM semantic_note_chunks WHERE note_id = ? ORDER BY ordinal",
@@ -917,9 +941,10 @@ test("one anomalous embedding size does not rebuild the index", async () => {
     db.exec(`INSERT INTO users (id, username, password_hash, password_salt, created_at) VALUES ('u', 'u', 'h', 's', 1);
       INSERT INTO notebooks (id, user_id, name, created_at, updated_at) VALUES ('b', 'u', 'B', 1, 1);`);
     createNote(db, "u", "b", "标题", "正文");
-    while (
-      await indexOneSemanticNote(db, config, new Set(), async () => [Float32Array.of(1, 0)])
-    ) {}
+    for (;;) {
+      if (!(await indexOneSemanticNote(db, config, new Set(), async () => [Float32Array.of(1, 0)])))
+        break;
+    }
     embedding = [1, 0, 0];
     const anomalous = await semanticSearch(db, env, "u", { query: "查询" });
     expect(anomalous).toMatchObject({ notes: [], pending: 0, incomplete: true, truncated: false });
@@ -1065,7 +1090,9 @@ test("semantic search returns at most the ten best matching notes", async () => 
     db.exec(`INSERT INTO users (id, username, password_hash, password_salt, created_at) VALUES ('u', 'u', 'h', 's', 1);
       INSERT INTO notebooks (id, user_id, name, created_at, updated_at) VALUES ('b', 'u', 'B', 1, 1);`);
     for (let index = 0; index < 12; index++) createNote(db, "u", "b", `笔记${index}`, "内容");
-    while (await indexOneSemanticNote(db, semanticConfig(env)!)) {}
+    for (;;) {
+      if (!(await indexOneSemanticNote(db, semanticConfig(env)!))) break;
+    }
     const result = await semanticSearch(db, env, "u", { query: "查询" });
     expect(result.notes).toHaveLength(10);
     expect(result.total).toBe(12);
@@ -1240,7 +1267,9 @@ test("semantic evidence shortlists use the final best score instead of scan orde
       INSERT INTO notebooks (id, user_id, name, created_at, updated_at) VALUES ('b', 'u', 'B', 1, 1);`);
     const lowFirst = createNote(database, "u", "b", "低分在前", `${low}\n\n${high}`);
     const highFirst = createNote(database, "u", "b", "高分在前", `${high}\n\n${low}`);
-    while (await indexOneSemanticNote(database, config, new Set(), embed)) {}
+    for (;;) {
+      if (!(await indexOneSemanticNote(database, config, new Set(), embed))) break;
+    }
 
     const result = await semanticSearch(database, env, "u", { query: "苹果" });
     const snippets = new Map(
@@ -1342,13 +1371,17 @@ test("structured search builds beside the live index and reranks actual source p
       [input]
         .flat()
         .map((text) => Float32Array.from(text.startsWith("用户手册\n") ? [0, 1] : [1, 0]));
-    while (await indexOneSemanticNote(database, legacy, new Set(), embed)) {}
+    for (;;) {
+      if (!(await indexOneSemanticNote(database, legacy, new Set(), embed))) break;
+    }
     const query = "压缩包大小上限是多少";
     const before = await semanticSearch(database, env, "u", { query });
     expect(before.notes?.map(({ id }) => id)).toEqual([review]);
     expect(await indexOneSemanticNote(database, structured, new Set(), embed)).toBe(true);
     expect(activateStructuredIndex(database, structured)).toBe(false);
-    while (await indexOneSemanticNote(database, structured, new Set(), embed)) {}
+    for (;;) {
+      if (!(await indexOneSemanticNote(database, structured, new Set(), embed))) break;
+    }
     expect(activateStructuredIndex(database, structured)).toBe(true);
     const result = await semanticSearch(database, env, "u", { query });
     expect(result.notes?.[0]).toMatchObject({
@@ -1412,7 +1445,9 @@ test("structured search builds beside the live index and reranks actual source p
     expect(
       database.query("SELECT 1 FROM semantic_index_jobs WHERE note_id = ?").get(privateLink),
     ).not.toBeNull();
-    while (await indexOneSemanticNote(database, structured, new Set(), embed)) {}
+    for (;;) {
+      if (!(await indexOneSemanticNote(database, structured, new Set(), embed))) break;
+    }
     expect(
       database
         .query("SELECT text FROM semantic_structured_chunks WHERE note_id = ?")
@@ -1573,7 +1608,9 @@ test("structured window intent picks the matching action instead of the top-rank
           : Float32Array.of(1, 0),
       );
     const structured = structuredSemanticConfig(semanticConfig(env)!);
-    while (await indexOneSemanticNote(database, structured, new Set(), embed)) {}
+    for (;;) {
+      if (!(await indexOneSemanticNote(database, structured, new Set(), embed))) break;
+    }
     expect(activateStructuredIndex(database, structured)).toBe(true);
 
     const cases = [
@@ -1772,7 +1809,9 @@ test("structured window intent reads macOS shortcuts instead of assuming Helix k
     const embed = async (input: string | string[]) =>
       (Array.isArray(input) ? input : [input]).map(() => Float32Array.of(1, 0));
     const structured = structuredSemanticConfig(semanticConfig(env)!);
-    while (await indexOneSemanticNote(database, structured, new Set(), embed)) {}
+    for (;;) {
+      if (!(await indexOneSemanticNote(database, structured, new Set(), embed))) break;
+    }
     expect(activateStructuredIndex(database, structured)).toBe(true);
 
     const cases = [
@@ -1903,7 +1942,9 @@ test("structured evidence policy resolves a contradictory table pair", async () 
     const embed = async (input: string | string[]) =>
       [input].flat().map(() => Float32Array.of(1, 0));
     const structured = structuredSemanticConfig(semanticConfig(env)!);
-    while (await indexOneSemanticNote(database, structured, new Set(), embed)) {}
+    for (;;) {
+      if (!(await indexOneSemanticNote(database, structured, new Set(), embed))) break;
+    }
     expect(activateStructuredIndex(database, structured)).toBe(true);
 
     const positive = await semanticSearch(database, env, "u", {
@@ -2117,7 +2158,9 @@ test("field queries only cite a passage that contains the requested field", asyn
     const embed = async (input: string | string[]) =>
       (Array.isArray(input) ? input : [input]).map(() => Float32Array.of(1, 0));
     const structured = structuredSemanticConfig(semanticConfig(env)!);
-    while (await indexOneSemanticNote(database, structured, new Set(), embed)) {}
+    for (;;) {
+      if (!(await indexOneSemanticNote(database, structured, new Set(), embed))) break;
+    }
     expect(activateStructuredIndex(database, structured)).toBe(true);
 
     const result = await semanticSearch(database, env, "u", {
@@ -2270,7 +2313,9 @@ test("structured operation evidence accepts code and prose answers", async () =>
     const structured = structuredSemanticConfig(semanticConfig(env)!);
     const embed = async (input: string | string[]) =>
       (Array.isArray(input) ? input : [input]).map(() => Float32Array.of(1, 0));
-    while (await indexOneSemanticNote(database, structured, new Set(), embed)) {}
+    for (;;) {
+      if (!(await indexOneSemanticNote(database, structured, new Set(), embed))) break;
+    }
     expect(activateStructuredIndex(database, structured)).toBe(true);
 
     const exported = await semanticSearch(database, env, "u", {
@@ -2361,7 +2406,9 @@ test("generic chapter headings keep single-title subject fallback", async () => 
     const structured = structuredSemanticConfig(semanticConfig(env)!);
     const embed = async (input: string | string[]) =>
       (Array.isArray(input) ? input : [input]).map(() => Float32Array.of(1, 0));
-    while (await indexOneSemanticNote(database, structured, new Set(), embed)) {}
+    for (;;) {
+      if (!(await indexOneSemanticNote(database, structured, new Set(), embed))) break;
+    }
     expect(activateStructuredIndex(database, structured)).toBe(true);
 
     const rexResult = await semanticSearch(database, env, "u", {
@@ -2447,7 +2494,9 @@ test("generic section phrases keep single-title subject fallback", async () => {
     const structured = structuredSemanticConfig(semanticConfig(env)!);
     const embed = async (input: string | string[]) =>
       (Array.isArray(input) ? input : [input]).map(() => Float32Array.of(1, 0));
-    while (await indexOneSemanticNote(database, structured, new Set(), embed)) {}
+    for (;;) {
+      if (!(await indexOneSemanticNote(database, structured, new Set(), embed))) break;
+    }
     expect(activateStructuredIndex(database, structured)).toBe(true);
 
     const result = await semanticSearch(database, env, "u", {
@@ -2523,7 +2572,9 @@ test("generic section suffixes keep single-title subject fallback", async () => 
     const structured = structuredSemanticConfig(semanticConfig(env)!);
     const embed = async (input: string | string[]) =>
       (Array.isArray(input) ? input : [input]).map(() => Float32Array.of(1, 0));
-    while (await indexOneSemanticNote(database, structured, new Set(), embed)) {}
+    for (;;) {
+      if (!(await indexOneSemanticNote(database, structured, new Set(), embed))) break;
+    }
     expect(activateStructuredIndex(database, structured)).toBe(true);
 
     const result = await semanticSearch(database, env, "u", {
@@ -2587,7 +2638,9 @@ test("hybrid title navigation coexists with lexical section evidence and survive
     for (let i = 0; i < 27; i++) createNote(db, "u", "b", "资料" + i, "无关数据");
     const embed = async (input: string | string[]) =>
       [input].flat().map((text) => Float32Array.from(text.includes("实际章节") ? [0, 1] : [1, 0]));
-    while (await indexOneSemanticNote(db, config, new Set(), embed)) {}
+    for (;;) {
+      if (!(await indexOneSemanticNote(db, config, new Set(), embed))) break;
+    }
     expect(activateStructuredIndex(db, config)).toBe(true);
     const exact = createNote(db, "u", "b", "松柏养护", "待索引");
     const result = await semanticSearch(db, env, "u", { query: "松柏养护" });
@@ -2607,7 +2660,9 @@ test("hybrid title navigation coexists with lexical section evidence and survive
         "完全不同的正文",
         guide,
       );
-      while (await indexOneSemanticNote(db, config, new Set(), embed)) {}
+      for (;;) {
+        if (!(await indexOneSemanticNote(db, config, new Set(), embed))) break;
+      }
     };
     const changed = await semanticSearch(db, env, "u", { query: "松柏养护指南" });
     expect(changed.degraded).toBe(true);

@@ -114,7 +114,9 @@ function readMissingDraftIndex(userId: string): Record<string, MissingDraftRecor
 function writeMissingDraftIndex(userId: string, records: Record<string, MissingDraftRecord>) {
   try {
     window.localStorage.setItem(missingDraftIndexKey(userId), JSON.stringify(records));
-  } catch {}
+  } catch {
+    // 索引写失败时草稿本身仍在 localStorage，缺失提示退化为不显示。
+  }
 }
 
 export function rememberMissingDraft(userId: string | null, draft: NoteDraft) {

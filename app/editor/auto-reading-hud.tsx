@@ -49,6 +49,15 @@ export function presetIndexForTap(
   return clampPresetIndex(currentIndex + Math.round(offsetFromCenter / tickWidth));
 }
 
+// 存储不可用（隐私模式/配额满）时只影响偏好持久化，当前会话状态仍生效。
+function persistReadingPreference(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // 见 persistReadingPreference 定义处的说明。
+  }
+}
+
 function loadInitialPresetIndex(): number {
   try {
     const saved = localStorage.getItem(STORAGE_SPEED_KEY);
@@ -284,9 +293,7 @@ export function AutoReadingHUD({ scrollTargetRef, onExit }: AutoReadingHUDProps)
   const handleSpeedDown = useCallback(() => {
     setPresetIndex((prev) => {
       const next = stepPresetIndex(prev, -1);
-      try {
-        localStorage.setItem(STORAGE_SPEED_KEY, String(next));
-      } catch {}
+      persistReadingPreference(STORAGE_SPEED_KEY, String(next));
       return next;
     });
   }, []);
@@ -294,9 +301,7 @@ export function AutoReadingHUD({ scrollTargetRef, onExit }: AutoReadingHUDProps)
   const handleSpeedUp = useCallback(() => {
     setPresetIndex((prev) => {
       const next = stepPresetIndex(prev, 1);
-      try {
-        localStorage.setItem(STORAGE_SPEED_KEY, String(next));
-      } catch {}
+      persistReadingPreference(STORAGE_SPEED_KEY, String(next));
       return next;
     });
   }, []);
@@ -304,9 +309,7 @@ export function AutoReadingHUD({ scrollTargetRef, onExit }: AutoReadingHUDProps)
   const toggleFocusReading = useCallback(() => {
     setFocusReading((prev) => {
       const next = !prev;
-      try {
-        localStorage.setItem(STORAGE_FOCUS_KEY, String(next));
-      } catch {}
+      persistReadingPreference(STORAGE_FOCUS_KEY, String(next));
       updateFocalElement(scrollTargetRef.current, next);
       return next;
     });
@@ -373,17 +376,13 @@ export function AutoReadingHUD({ scrollTargetRef, onExit }: AutoReadingHUDProps)
       const target = presetIndexForTap(index, offsetFromCenter);
       if (target !== index) {
         setPresetIndex(target);
-        try {
-          localStorage.setItem(STORAGE_SPEED_KEY, String(target));
-        } catch {}
+        persistReadingPreference(STORAGE_SPEED_KEY, String(target));
       }
     } else {
       const deltaX = e.clientX - x;
       const finalIndex = presetIndexForDrag(index, deltaX);
       setPresetIndex(finalIndex);
-      try {
-        localStorage.setItem(STORAGE_SPEED_KEY, String(finalIndex));
-      } catch {}
+      persistReadingPreference(STORAGE_SPEED_KEY, String(finalIndex));
     }
   }, []);
 
@@ -641,17 +640,13 @@ export function AutoReadingHUD({ scrollTargetRef, onExit }: AutoReadingHUDProps)
               event.preventDefault();
               event.stopPropagation();
               setPresetIndex(0);
-              try {
-                localStorage.setItem(STORAGE_SPEED_KEY, "0");
-              } catch {}
+              persistReadingPreference(STORAGE_SPEED_KEY, "0");
             } else if (event.key === "End") {
               event.preventDefault();
               event.stopPropagation();
               const maxIndex = READING_SPEED_PRESETS.length - 1;
               setPresetIndex(maxIndex);
-              try {
-                localStorage.setItem(STORAGE_SPEED_KEY, String(maxIndex));
-              } catch {}
+              persistReadingPreference(STORAGE_SPEED_KEY, String(maxIndex));
             }
           }}
         >

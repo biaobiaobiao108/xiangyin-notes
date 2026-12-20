@@ -118,7 +118,9 @@ function WorkspaceContentBody({ ready, user, handleUnauthorized }: WorkspaceCont
       if (next !== "cards") splitState.closeSplitRef.current();
       try {
         localStorage.setItem("xiangying_view_layout", next);
-      } catch {}
+      } catch {
+        // 布局偏好写失败不影响当前会话，刷新后回退到已保存的值。
+      }
       return next;
     });
     collection.playListTransition();

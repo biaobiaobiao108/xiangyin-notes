@@ -50,14 +50,17 @@ test("an isolated topic match supplies a section without lowering answer or ambi
       XIANGYING_RERANK_URL: new URL("/rerank", provider.url).href,
     };
     const config = structuredSemanticConfig(semanticConfig(env)!);
-    while (
-      await indexOneSemanticNote(database, config, new Set(), async (parts) =>
-        (Array.isArray(parts) ? parts : [parts]).map((part) => {
-          const similarity = part.includes("每天早起") ? 0.99 : part.includes("归档") ? 0.97 : 1;
-          return Float32Array.of(similarity, Math.sqrt(1 - similarity ** 2));
-        }),
+    for (;;) {
+      if (
+        !(await indexOneSemanticNote(database, config, new Set(), async (parts) =>
+          (Array.isArray(parts) ? parts : [parts]).map((part) => {
+            const similarity = part.includes("每天早起") ? 0.99 : part.includes("归档") ? 0.97 : 1;
+            return Float32Array.of(similarity, Math.sqrt(1 - similarity ** 2));
+          }),
+        ))
       )
-    ) {}
+        break;
+    }
     expect(activateStructuredIndex(database, config)).toBe(true);
 
     const topic = await semanticSearch(database, env, "u", { query: "规律作息与晨间活动" });
@@ -135,14 +138,17 @@ test("cross-language topics compare the main text within the existing model budg
       XIANGYING_RERANK_PROTOCOL: "jina",
     };
     const config = structuredSemanticConfig(semanticConfig(env)!);
-    while (
-      await indexOneSemanticNote(database, config, new Set(), async (parts) =>
-        (Array.isArray(parts) ? parts : [parts]).map((part) => {
-          const similarity = part.includes("归档") ? 0.97 : part.includes("积压") ? 0.99 : 1;
-          return Float32Array.of(similarity, Math.sqrt(1 - similarity ** 2));
-        }),
+    for (;;) {
+      if (
+        !(await indexOneSemanticNote(database, config, new Set(), async (parts) =>
+          (Array.isArray(parts) ? parts : [parts]).map((part) => {
+            const similarity = part.includes("归档") ? 0.97 : part.includes("积压") ? 0.99 : 1;
+            return Float32Array.of(similarity, Math.sqrt(1 - similarity ** 2));
+          }),
+        ))
       )
-    ) {}
+        break;
+    }
     expect(activateStructuredIndex(database, config)).toBe(true);
 
     const topic = await semanticSearch(database, env, "u", {
@@ -211,7 +217,9 @@ test("weak vector candidates can win across languages and repeated queries share
     const config = structuredSemanticConfig(semanticConfig(env)!);
     const embed = async (input: string | string[]) =>
       [input].flat().map((text) => Float32Array.from(text.includes("批次") ? [0.5, 0.87] : [1, 0]));
-    while (await indexOneSemanticNote(database, config, new Set(), embed)) {}
+    for (;;) {
+      if (!(await indexOneSemanticNote(database, config, new Set(), embed))) break;
+    }
     expect(activateStructuredIndex(database, config)).toBe(true);
     const input = { query: "Breaking down work" };
     const results = await Promise.all([
@@ -347,7 +355,9 @@ test("structured search answers cross-domain questions through the production pa
     const config = structuredSemanticConfig(semanticConfig(env)!);
     const embed = async (input: string | string[]) =>
       (Array.isArray(input) ? input : [input]).map(() => Float32Array.of(1, 0));
-    while (await indexOneSemanticNote(database, config, new Set(), embed)) {}
+    for (;;) {
+      if (!(await indexOneSemanticNote(database, config, new Set(), embed))) break;
+    }
     expect(activateStructuredIndex(database, config)).toBe(true);
 
     for (const [index, current] of cases.entries()) {
@@ -422,7 +432,9 @@ test("equal rerank scores still require matching values and operations", async (
     const config = structuredSemanticConfig(semanticConfig(env)!);
     const embed = async (input: string | string[]) =>
       (Array.isArray(input) ? input : [input]).map(() => Float32Array.of(1, 0));
-    while (await indexOneSemanticNote(database, config, new Set(), embed)) {}
+    for (;;) {
+      if (!(await indexOneSemanticNote(database, config, new Set(), embed))) break;
+    }
     expect(activateStructuredIndex(database, config)).toBe(true);
 
     const normal = await semanticSearch(database, env, "u", {

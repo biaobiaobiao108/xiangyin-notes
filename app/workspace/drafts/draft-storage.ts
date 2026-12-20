@@ -98,7 +98,9 @@ export function removeLocalDraft(key: string) {
   try {
     window.localStorage.removeItem(key);
     rememberRecovery(key, "local", null);
-  } catch {}
+  } catch {
+    // 删除本地草稿失败时保留恢复记录，下次打开仍可恢复。
+  }
 }
 
 export function readLocalRecoveries(
@@ -113,7 +115,9 @@ export function readLocalRecoveries(
         if (serialized !== null) records.set(key, { local: serialized });
       }
     }
-  } catch {}
+  } catch {
+    // 存储不可读时跳过本地恢复扫描，索引库草稿仍可恢复。
+  }
 }
 
 export function removeLocalDraftIfUnchanged(
@@ -125,7 +129,9 @@ export function removeLocalDraftIfUnchanged(
     if (window.localStorage.getItem(key) !== previous.serialized) return;
     window.localStorage.removeItem(key);
     rememberRecovery(key, "local", null);
-  } catch {}
+  } catch {
+    // 删除失败时保留恢复记录，避免未提交草稿被误报为已清理。
+  }
 }
 
 function canUseIndexedDb() {

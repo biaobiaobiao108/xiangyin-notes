@@ -1877,7 +1877,9 @@ describe("remote MCP endpoint", () => {
       );
       expect(result.incomplete).toBe(true);
       expect(result.pending).toBeGreaterThan(0);
-      while (await indexOneSemanticNote(database, config)) {}
+      for (;;) {
+        if (!(await indexOneSemanticNote(database, config))) break;
+      }
       result = toolData(
         (
           await callTool(

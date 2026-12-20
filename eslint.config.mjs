@@ -17,6 +17,7 @@ export default [
     },
     rules: {
       "no-var": "error",
+      "no-empty": "error",
       "prefer-const": "error",
       "no-debugger": "error",
       eqeqeq: ["error", "always", { null: "ignore" }],

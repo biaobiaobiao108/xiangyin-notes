@@ -80,7 +80,9 @@ export function beginMemoDraftSession(memoId: string) {
         localStorage.removeItem(key);
         if (includeInitial && initial && localStorage.getItem(initial.key) === initial.serialized)
           localStorage.removeItem(initial.key);
-      } catch {}
+      } catch {
+        // 清除失败时草稿仍留在本地，下次打开会再次提示恢复，不静默丢弃。
+      }
     },
   };
 }

@@ -73,7 +73,9 @@ function tokenizeInlineHtmlTag(
       const runs = /`+/g;
       runs.lastIndex = index + run.length;
       let end: RegExpExecArray | null;
-      while ((end = runs.exec(source)) && end[0].length !== run.length) {}
+      do {
+        end = runs.exec(source);
+      } while (end && end[0].length !== run.length);
       if (end) {
         index = end.index + run.length - 1;
         continue;

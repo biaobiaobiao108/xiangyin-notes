@@ -38,8 +38,12 @@ test("int8 search reads quantized structured vectors and caches the query", asyn
     };
     const legacy = semanticConfig(env)!;
     const structured = structuredSemanticConfig(legacy);
-    while (await indexOneSemanticNote(database, legacy)) {}
-    while (await indexOneSemanticNote(database, structured)) {}
+    for (;;) {
+      if (!(await indexOneSemanticNote(database, legacy))) break;
+    }
+    for (;;) {
+      if (!(await indexOneSemanticNote(database, structured))) break;
+    }
     expect(activateStructuredIndex(database, structured)).toBe(true);
     const stored = database
       .query<{ f32: number; q8: number; inv: number | null }, []>(
@@ -151,7 +155,10 @@ test("structured semantic search batches uncached vector reads", async () => {
       XIANGYING_SEMANTIC_MODE: "hybrid",
     };
     const structured = structuredSemanticConfig(semanticConfig(env)!);
-    while (await indexOneSemanticNote(database, structured, new Set(), async () => [vector])) {}
+    for (;;) {
+      if (!(await indexOneSemanticNote(database, structured, new Set(), async () => [vector])))
+        break;
+    }
     expect(activateStructuredIndex(database, structured)).toBe(true);
     clearSemanticCaches();
 
@@ -197,7 +204,9 @@ test("quantize command backfills existing structured vectors", async () => {
       XIANGYING_EMBEDDING_MODEL: "m",
     };
     const structured = structuredSemanticConfig(semanticConfig(env)!);
-    while (await indexOneSemanticNote(database, structured)) {}
+    for (;;) {
+      if (!(await indexOneSemanticNote(database, structured))) break;
+    }
     database
       .query("UPDATE semantic_structured_chunks SET embedding_q8 = NULL, embedding_inv_norm = NULL")
       .run();
@@ -250,8 +259,12 @@ test("hybrid indexing deletes the unused legacy index", async () => {
     };
     const legacy = semanticConfig(env)!;
     const structured = structuredSemanticConfig(legacy);
-    while (await indexOneSemanticNote(database, legacy)) {}
-    while (await indexOneSemanticNote(database, structured)) {}
+    for (;;) {
+      if (!(await indexOneSemanticNote(database, legacy))) break;
+    }
+    for (;;) {
+      if (!(await indexOneSemanticNote(database, structured))) break;
+    }
     expect(activateStructuredIndex(database, structured)).toBe(true);
     expect(
       database

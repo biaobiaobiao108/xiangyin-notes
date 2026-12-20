@@ -63,7 +63,9 @@ test("real single-product titles keep their shortcut citations", async () => {
     const config = structuredSemanticConfig(semanticConfig(env)!);
     const embed = async (input: string | string[]) =>
       (Array.isArray(input) ? input : [input]).map(() => Float32Array.of(1, 0));
-    while (await indexOneSemanticNote(database, config, new Set(), embed)) {}
+    for (;;) {
+      if (!(await indexOneSemanticNote(database, config, new Set(), embed))) break;
+    }
     expect(activateStructuredIndex(database, config)).toBe(true);
 
     const tab = await semanticSearch(database, env, "u", {

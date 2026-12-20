@@ -63,7 +63,9 @@ function readStoredFlag(key: string) {
 function writeStoredFlag(key: string, value: boolean) {
   try {
     localStorage.setItem(key, String(value));
-  } catch {}
+  } catch {
+    // 偏好写失败不影响当前会话，刷新后回退到已保存的值。
+  }
 }
 
 function readStoredViewLayout(): ViewLayout {

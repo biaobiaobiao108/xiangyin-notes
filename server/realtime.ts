@@ -40,6 +40,19 @@ export function realtimeClientIdFromUrl(request: Request) {
   return normalizeClientId(new URL(request.url).searchParams.get("clientId"));
 }
 
+// socket 已关闭或发送通道已断开时 close 会抛错；连接已被移除，失败无后续动作。
+function closeSocket(
+  socket: Bun.ServerWebSocket<RealtimeSocketData>,
+  code: number,
+  reason: string,
+) {
+  try {
+    socket.close(code, reason);
+  } catch {
+    // 见 closeSocket 定义处的说明。
+  }
+}
+
 export class RealtimeHub {
   private readonly connections = new Map<string, Set<Bun.ServerWebSocket<RealtimeSocketData>>>();
   private readonly revisions = new Map<string, number>();
@@ -80,9 +93,7 @@ export class RealtimeHub {
       for (const socket of userConnections) {
         if (!predicate(socket)) continue;
         this.remove(socket);
-        try {
-          socket.close(1008, reason);
-        } catch {}
+        closeSocket(socket, 1008, reason);
       }
     }
   }
@@ -104,9 +115,7 @@ export class RealtimeHub {
       const oldest = userConnections.values().next().value;
       if (oldest) {
         userConnections.delete(oldest);
-        try {
-          oldest.close(1008, "connection limit exceeded");
-        } catch {}
+        closeSocket(oldest, 1008, "connection limit exceeded");
       }
     }
     userConnections.add(socket);
@@ -120,9 +129,7 @@ export class RealtimeHub {
       socket.sendText(JSON.stringify(syncMessage));
     } catch {
       this.remove(socket);
-      try {
-        socket.close(1011, "sync failed");
-      } catch {}
+      closeSocket(socket, 1011, "sync failed");
     }
   }
 
@@ -168,15 +175,11 @@ export class RealtimeHub {
     }
     for (const socket of revokedSockets) {
       this.remove(socket);
-      try {
-        socket.close(1008, "session revoked");
-      } catch {}
+      closeSocket(socket, 1008, "session revoked");
     }
     for (const socket of deadSockets) {
       this.remove(socket);
-      try {
-        socket.close(1011, "send failed");
-      } catch {}
+      closeSocket(socket, 1011, "send failed");
     }
   }
 
@@ -200,15 +203,11 @@ export class RealtimeHub {
       }
       for (const socket of revokedSockets) {
         this.remove(socket);
-        try {
-          socket.close(1008, "session revoked");
-        } catch {}
+        closeSocket(socket, 1008, "session revoked");
       }
       for (const socket of deadSockets) {
         this.remove(socket);
-        try {
-          socket.close(1011, "heartbeat failed");
-        } catch {}
+        closeSocket(socket, 1011, "heartbeat failed");
       }
     }, REALTIME_HEARTBEAT_MS);
   }
@@ -220,9 +219,7 @@ export class RealtimeHub {
     }
     for (const userConnections of this.connections.values()) {
       for (const socket of userConnections) {
-        try {
-          socket.close(1001, "server shutting down");
-        } catch {}
+        closeSocket(socket, 1001, "server shutting down");
       }
     }
     this.connections.clear();
@@ -268,7 +265,9 @@ export async function upgradeRealtimeRequest(
       allowedOrigins.add(
         getPublicOrigin(requestUrl, options.environment, request, options.clientAddress),
       );
-    } catch {}
+    } catch {
+      // 公开来源无法解析时只用请求自身 origin 继续校验。
+    }
     if (!allowedOrigins.has(origin)) {
       return jsonError(403, "FORBIDDEN_ORIGIN", "非法的实时连接来源");
     }
