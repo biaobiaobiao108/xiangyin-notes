@@ -14,7 +14,7 @@ export type Selection = {
   setYear: (v: number | null) => void;
 };
 
-export function Clock({ sync }: { sync: (day: string) => void }) {
+export function Clock({ sync }: { sync: (day: string, zone: string) => void }) {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
@@ -22,7 +22,7 @@ export function Clock({ sync }: { sync: (day: string) => void }) {
       clearTimeout(timer);
       const next = new Date();
       setNow(next);
-      sync(localDateKey(next));
+      sync(localDateKey(next), browserTimeZone());
       timer = setTimeout(tick, 60000 - (Date.now() % 60000));
     };
     tick();

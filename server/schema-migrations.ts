@@ -1,3 +1,4 @@
+import { reviewEligible } from "./workbench-cache";
 import type { Database } from "bun:sqlite";
 import { extractMarkdownTasks } from "../shared/tasks";
 import { rebuildMemoShortSearchIndex } from "./memo-search";
@@ -717,6 +718,29 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
    delta INTEGER NOT NULL,
    PRIMARY KEY(user_id,minute)
  ) WITHOUT ROWID;
+ CREATE INDEX idx_review_candidates ON notes(user_id,created_at DESC,id DESC)
+   WHERE ${reviewEligible()};
+ INSERT INTO app_metadata(key,value) VALUES('review','0'),('memo-days','0');
+ CREATE TRIGGER review_insert AFTER INSERT ON notes BEGIN
+   UPDATE app_metadata SET value=value+1 WHERE key='review';
+ END;
+ CREATE TRIGGER review_delete AFTER DELETE ON notes BEGIN
+   UPDATE app_metadata SET value=value+1 WHERE key='review';
+ END;
+ CREATE TRIGGER review_update AFTER UPDATE OF title,content_markdown,created_at,deleted_at ON notes
+ WHEN old.created_at IS NOT new.created_at
+   OR (${reviewEligible("old.")}) IS NOT (${reviewEligible("new.")}) BEGIN
+   UPDATE app_metadata SET value=value+1 WHERE key='review';
+ END;
+ CREATE TRIGGER memo_days_insert AFTER INSERT ON memos BEGIN
+   UPDATE app_metadata SET value=value+1 WHERE key='memo-days';
+ END;
+ CREATE TRIGGER memo_days_delete AFTER DELETE ON memos BEGIN
+   UPDATE app_metadata SET value=value+1 WHERE key='memo-days';
+ END;
+ CREATE TRIGGER memo_days_update AFTER UPDATE OF created_at ON memos BEGIN
+   UPDATE app_metadata SET value=value+1 WHERE key='memo-days';
+ END;
  INSERT INTO app_metadata(key,value) VALUES('words-start',CAST(unixepoch() AS TEXT));
  `),
   },

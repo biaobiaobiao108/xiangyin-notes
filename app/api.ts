@@ -1,4 +1,4 @@
-import type { Overview } from "../shared/overview";
+import type { Overview, WordProgress } from "../shared/overview";
 import type {
   ApiErrorPayload,
   ImageAssetSummary,
@@ -74,6 +74,9 @@ export const api = {
   me: () => request<{ user: User }>("/api/me"),
   overview: (timeZone: string, options?: RequestOptions) =>
     request<Overview>("/api/notes/overview?" + new URLSearchParams({ timeZone }), options),
+  wordProgress: (options: RequestOptions) =>
+    request<WordProgress>("/api/notes/word-progress", options),
+  retryWordCount: () => request<WordProgress>("/api/notes/word-progress", { method: "POST" }),
   recentNotes: (ids: string[], options?: RequestOptions) =>
     request<{ notes: NoteSummary[] }>("/api/notes/summaries", {
       ...options,

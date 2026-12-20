@@ -1,10 +1,12 @@
+import { workbenchRevision } from "./workbench-cache";
+import { wordProgress } from "./word-count";
 import type { Database } from "bun:sqlite";
 import type { Overview } from "../shared/overview";
 import { calendarDayFormatter } from "./routes/memo-list";
 
-export function overview(db: Database, user: string, zone: string): Overview {
+export function overview(db: Database, user: string, zone: string, now = Date.now()): Overview {
   const format = calendarDayFormatter(zone);
-  const today = format(Date.now());
+  const today = format(now);
   const midnight = Date.parse(today);
   const start = midnight - 30 * 86400000;
   const started = format(
@@ -19,11 +21,7 @@ export function overview(db: Database, user: string, zone: string): Overview {
     return { date, notes: 0, memos: 0, delta: date < started ? null : 0 };
   });
   const byDate = new Map(days.map((d) => [d.date, d]));
-  const totals = db
-    .query<{ notes: number; counted: number; words: number }, [string]>(
-      "SELECT count(*) notes,count(word_count) counted,coalesce(sum(word_count),0) words FROM notes INDEXED BY idx_notes_user_word_count WHERE user_id=? AND deleted_at IS NULL",
-    )
-    .get(user)!;
+  const totals = wordProgress(db, user);
   const tasks = db
     .query<{ tasks: number; done: number }, [string]>(
       "SELECT coalesce(sum(task_count),0) tasks,coalesce(sum(done*task_count),0) done FROM note_task_counts WHERE user_id=?",
@@ -45,6 +43,45 @@ export function overview(db: Database, user: string, zone: string): Overview {
     const d = byDate.get(format(row.minute * 60000));
     if (d) d.delta = (d.delta ?? 0) + row.delta;
   }
+  const { counts, memos, longest, streak } = memoDays(db, user, zone, today, format);
+  for (const day of days) day.memos = counts.get(day.date) ?? 0;
+  return {
+    ...totals,
+    ...tasks,
+    memos,
+    longest,
+    streak,
+    days,
+    started,
+  };
+}
+
+type MemoDays = Pick<Overview, "memos" | "longest" | "streak"> & { counts: Map<string, number> };
+const memoCache = new WeakMap<
+  Database,
+  { user: string; zone: string; today: string; revision: string; result: MemoDays }
+>();
+
+function memoDays(
+  db: Database,
+  user: string,
+  zone: string,
+  today: string,
+  format: (time: number) => string,
+): MemoDays {
+  const revision = workbenchRevision(db, "memo-days");
+  const cached = memoCache.get(db);
+  if (
+    cached &&
+    cached.user === user &&
+    cached.zone === zone &&
+    cached.today === today &&
+    cached.revision === revision
+  )
+    return cached.result;
+  const midnight = Date.parse(today);
+  const cutoff = new Date(midnight - 30 * 86400000).toISOString().slice(0, 10);
+  const counts = new Map<string, number>();
   let memos = 0,
     longest = 0,
     run = 0,
@@ -56,21 +93,15 @@ export function overview(db: Database, user: string, zone: string): Overview {
     .iterate(user)) {
     memos++;
     const date = format(row.created_at);
-    const d = byDate.get(date);
-    if (d) d.memos++;
+    if (date > cutoff && date <= today) counts.set(date, (counts.get(date) ?? 0) + 1);
     const time = Date.parse(date);
     if (time === last || time > midnight) continue;
     run = time - last === 86400000 ? run + 1 : 1;
     longest = Math.max(longest, run);
     last = time;
   }
-  return {
-    ...totals,
-    ...tasks,
-    memos,
-    longest,
-    streak: midnight - last <= 86400000 ? run : 0,
-    days,
-    started,
-  };
+
+  const result = { counts, memos, longest, streak: midnight - last <= 86400000 ? run : 0 };
+  memoCache.set(db, { user, zone, today, revision, result });
+  return result;
 }

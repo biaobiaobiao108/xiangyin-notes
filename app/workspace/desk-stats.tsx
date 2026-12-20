@@ -31,6 +31,9 @@ function Bars({ values }: { values: (number | null)[] }) {
 
 export function Metrics({
   data: d,
+  failed,
+  retrying,
+  retry,
   expanded,
   toggle,
   notes,
@@ -38,6 +41,9 @@ export function Metrics({
   memos,
 }: {
   data: Overview;
+  failed: boolean;
+  retrying: boolean;
+  retry: () => void;
   expanded: boolean;
   toggle: () => void;
   notes: () => void;
@@ -76,24 +82,33 @@ export function Metrics({
         连续 {d.streak} 天 · 最长 {d.longest} 天
         <Bars values={d.days.map((x) => (x.memos ? 1 : 0))} />
       </button>
-      <button aria-expanded={expanded} onClick={toggle}>
-        <span className="desk-word-label">
-          字数
-          <ChevronDown size={14} />
-        </span>
-        <span>
-          <b>{ready ? number(d.words) : "统计中"}</b>
-          {ready ? " 字" : ""}
-        </span>
-        {ready ? "今日 " + signed(d.days.at(-1)?.delta ?? 0) : d.counted + " / " + d.notes + " 篇"}
-        {ready ? (
-          <Bars values={d.days.map((x) => x.delta)} />
-        ) : (
-          <span className="desk-rate">
-            <i style={{ width: (d.counted / d.notes) * 100 + "%" }} />
+      {failed ? (
+        <button disabled={retrying} onClick={retry}>
+          字数<span>统计失败</span>
+          {retrying ? "正在重试" : "点击重试"}
+        </button>
+      ) : (
+        <button aria-expanded={expanded} onClick={toggle}>
+          <span className="desk-word-label">
+            字数
+            <ChevronDown size={14} />
           </span>
-        )}
-      </button>
+          <span>
+            <b>{ready ? number(d.words) : "统计中"}</b>
+            {ready ? " 字" : ""}
+          </span>
+          {ready
+            ? "今日 " + signed(d.days.at(-1)?.delta ?? 0)
+            : d.counted + " / " + d.notes + " 篇"}
+          {ready ? (
+            <Bars values={d.days.map((x) => x.delta)} />
+          ) : (
+            <span className="desk-rate">
+              <i style={{ width: (d.counted / d.notes) * 100 + "%" }} />
+            </span>
+          )}
+        </button>
+      )}
     </div>
   );
 }

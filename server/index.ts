@@ -1,4 +1,4 @@
-import { fillCounts } from "./word-count";
+import { fillCounts, stopBackfill } from "./word-count";
 import { resolve } from "node:path";
 import {
   jsonError,
@@ -291,7 +291,7 @@ if (import.meta.main) {
       .run(Math.floor(Date.now() / 60000) - 31 * 1440);
   pruneWords();
 
-  void fillCounts(database).catch((error) => console.error("字数补齐失败", error));
+  void fillCounts(database);
   const stopSemanticIndexer = startSemanticIndexer(database, Bun.env);
   const realtime = new RealtimeHub(database);
   const port = Number.parseInt(Bun.env.PORT ?? "3000", 10) || 3000;
@@ -390,6 +390,7 @@ if (import.meta.main) {
       } finally {
         if (forceShutdownTimer) clearTimeout(forceShutdownTimer);
         await indexingStopped;
+        await stopBackfill(database);
         try {
           await waitForOrphanAssetCleanup(database);
         } catch (error) {

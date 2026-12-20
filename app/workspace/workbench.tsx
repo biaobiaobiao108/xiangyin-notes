@@ -2,8 +2,8 @@ import { Metrics, WordTrend } from "./desk-stats";
 import { queryKeys } from "../core/query-keys";
 import { DeskTransition } from "./desk-transition";
 import { useVisits } from "./reading-history";
-import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useLayoutEffect, useState, type RefObject } from "react";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useRef, useLayoutEffect, useState, type RefObject } from "react";
 import { Plus, RefreshCw, Star, ChevronRight, NotebookTabs } from "lucide-react";
 import { api } from "../api";
 import { relativeDate } from "../format";
@@ -49,8 +49,9 @@ function Notes({ p, favorites = false }: { p: Props; favorites?: boolean }) {
   const recent = !favorites && !date && p.recent;
   const visits = useVisits(p.user, recent);
   const ids = recent ? visits.map((v) => v.id) : [];
+  const created = date ? dayBounds(date) : null;
   const list = useInfiniteQuery({
-    queryKey: [...queryKeys.workbench(p.user), view, date, recent, ids],
+    queryKey: [...queryKeys.workbench(p.user), view, date, created, recent, ids],
     initialPageParam: undefined as string | undefined,
     queryFn: ({ signal, pageParam }) =>
       recent
@@ -58,7 +59,7 @@ function Notes({ p, favorites = false }: { p: Props; favorites?: boolean }) {
         : api.listNotes(
             {
               view,
-              created: date ? dayBounds(date) : null,
+              created,
               limit: favorites ? 5 : 8,
               cursor: pageParam,
               includeTotal: false,
@@ -299,17 +300,35 @@ function CreateMenu({ p }: { p: Props }) {
 export function Workbench(p: Props) {
   const [today, setToday] = useState(() => localDateKey(Date.now()));
   const [expanded, setExpanded] = useState(false);
-  const zone = browserTimeZone();
+  const [zone, setZone] = useState(browserTimeZone);
+  const sync = useCallback((day: string, timeZone: string) => {
+    setToday(day);
+    setZone(timeZone);
+  }, []);
   const stats = useQuery({
     queryKey: [...queryKeys.workbench(p.user), "overview", today, zone],
     queryFn: ({ signal }) => api.overview(zone, { signal }),
     refetchOnMount: "always",
-    refetchInterval: (q) => {
-      const d = q.state.data;
-      return d && d.counted < d.notes ? 2000 : false;
-    },
   });
-  const data = stats.data;
+  const client = useQueryClient();
+  const pending = stats.data && stats.data.counted < stats.data.notes;
+  const progressKey = [...queryKeys.workbench(p.user), "word-progress", stats.dataUpdatedAt];
+  const progress = useQuery({
+    queryKey: progressKey,
+    queryFn: ({ signal }) => api.wordProgress({ signal }),
+    enabled: !!pending,
+    gcTime: 0,
+    refetchInterval: ({ state }) =>
+      state.data && !state.data.failed && state.data.counted < state.data.notes && !state.error
+        ? 2000
+        : false,
+  });
+  const retry = useMutation({
+    mutationFn: api.retryWordCount,
+    onSuccess: (value) => client.setQueryData(progressKey, value),
+  });
+  const data =
+    stats.data && pending && progress.data ? { ...stats.data, ...progress.data } : stats.data;
   const ref = useRef<HTMLDivElement>(null);
   function closeTrend() {
     setExpanded(false);
@@ -342,7 +361,7 @@ export function Workbench(p: Props) {
       >
         <div className="desk-page">
           <header>
-            <Clock sync={setToday} />
+            <Clock sync={sync} />
             {p.mobile && (
               <>
                 <button onClick={p.library}>
@@ -358,6 +377,9 @@ export function Workbench(p: Props) {
             {data ? (
               <Metrics
                 data={data}
+                failed={!!pending && (data.failed || progress.isError)}
+                retrying={retry.isPending}
+                retry={() => retry.mutate()}
                 expanded={expanded}
                 toggle={() => setExpanded(!expanded)}
                 notes={() => p.view("all")}
@@ -371,7 +393,7 @@ export function Workbench(p: Props) {
           </div>
           <div className="desk-columns">
             <Notes p={p} />
-            <Rail p={p} today={today} />
+            <Rail key={zone} p={p} today={today} />
           </div>
         </div>
       </div>

@@ -1,4 +1,5 @@
-import { NOTE_SEARCH_REVISION_KEY, type SqliteDatabase } from "../db";
+import { reviewEligible, workbenchRevision } from "../workbench-cache";
+import type { SqliteDatabase } from "../db";
 import {
   NOTE_FROM,
   NOTE_LIST_SELECT,
@@ -57,6 +58,9 @@ const reviews = new WeakMap<
   }
 >();
 
+export const REVIEW_QUERY = `SELECT id,created_at FROM notes INDEXED BY idx_review_candidates
+      WHERE user_id=? AND created_at<? AND ${reviewEligible()} ORDER BY created_at DESC,id DESC`;
+
 function reviewCandidates(
   database: SqliteDatabase,
   user: string,
@@ -64,9 +68,7 @@ function reviewCandidates(
   zone: string,
   format: (time: number) => string,
 ) {
-  const revision = database
-    .query<{ value: string }, [string]>("SELECT value FROM app_metadata WHERE key=?")
-    .get(NOTE_SEARCH_REVISION_KEY)?.value;
+  const revision = workbenchRevision(database, "review");
   const cached = reviews.get(database);
   if (
     cached &&
@@ -79,9 +81,7 @@ function reviewCandidates(
   const cutoff = new Date(Date.parse(today) - 30 * 86400000).toISOString().slice(0, 10);
   const anniversary: string[] = [],
     older: string[] = [];
-  const rows = database.query<{ id: string; created_at: number }, [string, number]>(
-    "SELECT id,created_at FROM notes WHERE user_id=? AND deleted_at IS NULL AND created_at<? AND (trim(title) NOT IN ('','未命名笔记') OR length(trim(content_markdown, char(9,10,13,32)))>0) ORDER BY created_at DESC,id DESC",
-  );
+  const rows = database.query<{ id: string; created_at: number }, [string, number]>(REVIEW_QUERY);
   for (const row of rows.iterate(user, Date.parse(cutoff) / 1000 + 86400)) {
     const date = format(row.created_at * 1000);
     if (date >= cutoff) continue;
@@ -90,7 +90,7 @@ function reviewCandidates(
   }
 
   const candidates = { anniversary, older };
-  if (revision !== undefined) reviews.set(database, { user, today, zone, revision, ...candidates });
+  reviews.set(database, { user, today, zone, revision, ...candidates });
   return candidates;
 }
 export function reviewNote(ctx: RouteContext, user: string) {

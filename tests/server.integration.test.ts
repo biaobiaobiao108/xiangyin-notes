@@ -1,3 +1,4 @@
+import { fillCounts } from "../server/word-count";
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdir, readdir, rm, truncate, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -191,6 +192,25 @@ describe("Bun Server API", () => {
     expect((await get()).days[29].delta).toBe(0);
     await save("/batch", "PATCH", { deleted: false, notes: [{ id, version: 3 }] });
     expect((await get()).days[29].delta).toBe(3);
+  });
+
+  test("workbench progress is private and retry resumes an interrupted backfill", async () => {
+    const path = "/api/notes/word-progress";
+    expect((await request(path, { method: "POST" })).response.status).toBe(401);
+    const { cookie } = await request("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({
+        username: environment.XIANGYING_USERNAME,
+        password: environment.XIANGYING_PASSWORD,
+      }),
+    });
+    const get = async () => (await request(path, {}, cookie)).body;
+    const initial = await get();
+    database.exec("UPDATE notes SET word_count=NULL");
+    expect(await get()).toEqual({ notes: 1, words: 0, counted: 0, failed: true });
+    expect((await request(path, { method: "POST" }, cookie)).body).toMatchObject({ failed: false });
+    await fillCounts(database);
+    expect(await get()).toEqual(initial);
   });
 
   test("workbench summaries preserve order and review rotates anniversary first", async () => {

@@ -201,14 +201,12 @@ export function updateNoteInTransaction(
 
   const before = contentChanged || deletedChanged ? existingCount(database, current.id) : 0;
   const after = contentChanged ? countBody(contentMarkdown, tokens) : before;
-  const fields = [
-    "notebook_id = ?",
-    "is_favorite = ?",
-    "deleted_at = ?",
-    "version = version + 1",
-    "updated_at = ?",
-  ];
-  const values: SqlValue[] = [notebookId, isFavorite, deletedAt, updatedAt];
+  const fields = ["notebook_id = ?", "is_favorite = ?", "version = version + 1", "updated_at = ?"];
+  const values: SqlValue[] = [notebookId, isFavorite, updatedAt];
+  if (deletedChanged) {
+    fields.push("deleted_at = ?");
+    values.push(deletedAt);
+  }
   if (titleChanged) {
     fields.push("title = ?", "title_normalized = ?");
     values.push(title, normalizeSearchTitle(title));

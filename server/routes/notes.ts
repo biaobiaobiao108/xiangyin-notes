@@ -1,3 +1,4 @@
+import { fillCounts, wordProgress } from "../word-count";
 import { overview } from "../overview";
 import { recentNotes, reviewNote } from "./workbench";
 import { semanticSearch } from "../semantic-search";
@@ -89,6 +90,10 @@ export async function handleNotesRoute(
   if (batchResponse) return batchResponse;
 
   if (resource !== "notes") return null;
+  if (segments.length === 2 && id === "word-progress" && (method === "GET" || method === "POST")) {
+    if (method === "POST" && wordProgress(database, user.id).failed) void fillCounts(database);
+    return json(wordProgress(database, user.id));
+  }
   if (segments.length === 2 && segments[1] === "summaries" && method === "POST")
     return recentNotes(ctx, user.id);
   if (segments.length === 2 && method === "GET") {
