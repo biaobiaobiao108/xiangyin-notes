@@ -165,6 +165,49 @@ for (const { endpoint, collection, field } of [
 }
 
 describe("Bun Server API", () => {
+  test("workbench tracks committed body changes and excludes deleted links", async () => {
+    const { cookie } = await request("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({
+        username: environment.XIANGYING_USERNAME,
+        password: environment.XIANGYING_PASSWORD,
+      }),
+    });
+    const get = async () => (await request("/api/notes/overview?timeZone=UTC", {}, cookie)).body!;
+    const base = await get();
+    expect(base.days).toHaveLength(30);
+    expect(base.days[28].delta).toBeNull();
+    expect(base.days[29].delta).toBe(0);
+    const save = async (path: string, method: string, payload: unknown) =>
+      request("/api/notes" + path, { method, body: JSON.stringify(payload) }, cookie);
+    const id = (await save("", "POST", { title: "测试", contentMarkdown: "甲乙" })).body!.note.id;
+    expect(await get()).toMatchObject({ words: base.words + 2, isolated: base.isolated + 1 });
+    await save("/" + id, "PATCH", { version: 1, contentMarkdown: "甲乙丙" });
+    expect(
+      (await save("/" + id, "PATCH", { version: 1, contentMarkdown: "旧" })).response.status,
+    ).toBe(409);
+    expect((await get()).days[29].delta).toBe(3);
+    await save("/batch", "PATCH", { notes: [{ id, version: 2 }] });
+    expect((await get()).days[29].delta).toBe(0);
+    await save("/batch", "PATCH", { deleted: false, notes: [{ id, version: 3 }] });
+    expect((await get()).days[29].delta).toBe(3);
+    expect((await request("/api/notes/random?exclude=" + id, {}, cookie)).body!.id).not.toBe(id);
+    const other = (await save("", "POST", { title: "链接" })).body!.note.id;
+    database
+      .query(
+        "INSERT INTO note_links(id,user_id,source_note_id,target_note_id,snippet) SELECT ?,user_id,id,?,'link' FROM notes WHERE id=?",
+      )
+      .run(crypto.randomUUID(), id, other);
+    expect((await get()).isolated).toBe(base.isolated);
+    const islands = async () =>
+      (await request("/api/notes?isolated=true", {}, cookie)).body!.notes.map(
+        (n: { id: string }) => n.id,
+      );
+    expect(await islands()).not.toContain(id);
+    await save("/" + other, "PATCH", { version: 1, deleted: true });
+    expect(await islands()).toContain(id);
+  });
+
   test("workbench summaries preserve order and review rotates anniversary first", async () => {
     const { cookie } = await request("/api/auth/login", {
       method: "POST",

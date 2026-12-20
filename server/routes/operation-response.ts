@@ -25,6 +25,7 @@ export function operationErrorResponse<T extends { error: { code: string } }>(re
 
 export function noteListInput(params: URLSearchParams): NoteListInput {
   return {
+    isolated: params.get("isolated") === "true",
     createdFrom: params.get("createdFrom"),
     createdTo: params.get("createdTo"),
     view: params.get("view"),
