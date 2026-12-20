@@ -25,10 +25,12 @@ function WorkspaceRoute() {
   useEffect(() => {
     // Fetch the route in parallel with authentication, including cold starts on deep links.
     void loadWorkspace().catch((error: unknown) => console.warn("预加载工作区失败", error));
-    if (!new URLSearchParams(window.location.search).has("note")) return;
-    // Start the editor download while the session and linked note load.
-    void import("./editor").catch((error: unknown) => console.warn("预加载编辑器失败", error));
   }, []);
+  // 编辑器只在已登录进入工作区后预加载，避免登录页和未授权访问下载编辑器代码。
+  useEffect(() => {
+    if (!ready || !user) return;
+    void import("./editor").catch((error: unknown) => console.warn("预加载编辑器失败", error));
+  }, [ready, user]);
   if (connectionError)
     return (
       <main className="app-loading" role="alert">
