@@ -31,7 +31,6 @@ function Bars({ values }: { values: (number | null)[] }) {
 
 export function Metrics({
   data: d,
-  period,
   failed,
   retrying,
   retry,
@@ -42,7 +41,6 @@ export function Metrics({
   memos,
 }: {
   data: Overview;
-  period: number;
   failed: boolean;
   retrying: boolean;
   retry: () => void;
@@ -54,7 +52,7 @@ export function Metrics({
 }) {
   const rate = d.tasks ? Math.round((d.done * 100) / d.tasks) : 0;
   const ready = d.counted === d.notes;
-  const changes = d.days.slice(-period).map((day) => day.delta);
+  const changes = d.days.slice(-7).map((day) => day.delta);
   const counts = d.days.map((x) => x.notes);
   return (
     <div className="desk-metrics">
@@ -92,7 +90,7 @@ export function Metrics({
       ) : (
         <button aria-expanded={expanded} onClick={toggle}>
           <span className="desk-word-label">
-            字数 · {period === 1 ? "今日" : "近 " + period + " 天"}
+            字数 · 近 7 天
             <ChevronDown size={14} />
           </span>
           <span>
@@ -103,7 +101,7 @@ export function Metrics({
           </span>
           {ready ? "共 " + number(d.words) + " 字" : d.counted + " / " + d.notes + " 篇"}
           {ready ? (
-            <Bars values={d.days.map((x) => x.delta)} />
+            <Bars values={changes} />
           ) : (
             <span className="desk-rate">
               <i style={{ width: (d.counted / d.notes) * 100 + "%" }} />
@@ -117,18 +115,14 @@ export function Metrics({
 
 export function WordTrend({
   data,
-  period,
-  setPeriod,
   close,
   expanded,
 }: {
   data: Overview;
-  period: number;
-  setPeriod: (period: number) => void;
   close: () => void;
   expanded: boolean;
 }) {
-  const { days, ticks, y, summary } = trendModel(data.days);
+  const { days, ticks, y, summary } = trendModel(data.days.slice(-7));
   const [index, setIndex] = useState<number | null>(null);
   const count = days.length;
   const active = expanded && index !== null ? Math.min(index, count - 1) : count - 1;
@@ -245,17 +239,6 @@ export function WordTrend({
             {date}
             <strong>{signed(current.delta)} 字</strong>
           </footer>
-          <label>
-            上方字数显示{" "}
-            <select value={period} onChange={(event) => setPeriod(Number(event.target.value))}>
-              <option value={1}>今日净增</option>
-              {[7, 30].map((n) => (
-                <option key={n} value={n} disabled={data.days.at(-n)?.delta == null}>
-                  近 {n} 天净增
-                </option>
-              ))}
-            </select>
-          </label>
         </section>
       </div>
     </div>

@@ -194,18 +194,3 @@
     transition: transform var(--motion-panel) var(--motion-ease-out);
   }
 }
-.desk-trend label {
-  display: block;
-  margin-top: 12px;
-}
-.desk-trend select {
-  color: var(--ink);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  font-size: var(--text-body-sm);
-  padding: 4px;
-}
-.desk-trend select:focus-visible {
-  outline: 2px solid var(--focus-ring);
-}

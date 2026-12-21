@@ -299,7 +299,6 @@ function CreateMenu({ p }: { p: Props }) {
 }
 export function Workbench(p: Props) {
   const [today, setToday] = useState(() => localDateKey(Date.now()));
-  const [wordPeriod, setWordPeriod] = useState(1);
   const [expanded, setExpanded] = useState(false);
   const [zone, setZone] = useState(browserTimeZone);
   const sync = useCallback((day: string, timeZone: string) => {
@@ -377,7 +376,6 @@ export function Workbench(p: Props) {
           <div className="desk-summary">
             {data ? (
               <Metrics
-                period={wordPeriod}
                 data={data}
                 failed={!!pending && (data.failed || progress.isError)}
                 retrying={retry.isPending}
@@ -391,16 +389,7 @@ export function Workbench(p: Props) {
             ) : (
               <Status query={stats} />
             )}
-            {data && (
-              <WordTrend
-                period={wordPeriod}
-                setPeriod={setWordPeriod}
-                expanded={expanded}
-                key={today}
-                data={data}
-                close={closeTrend}
-              />
-            )}
+            {data && <WordTrend expanded={expanded} key={today} data={data} close={closeTrend} />}
           </div>
           <div className="desk-columns">
             <Notes p={p} />
