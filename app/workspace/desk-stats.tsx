@@ -31,6 +31,7 @@ function Bars({ values }: { values: (number | null)[] }) {
 
 export function Metrics({
   data: d,
+  period,
   failed,
   retrying,
   retry,
@@ -41,6 +42,7 @@ export function Metrics({
   memos,
 }: {
   data: Overview;
+  period: number;
   failed: boolean;
   retrying: boolean;
   retry: () => void;
@@ -52,34 +54,34 @@ export function Metrics({
 }) {
   const rate = d.tasks ? Math.round((d.done * 100) / d.tasks) : 0;
   const ready = d.counted === d.notes;
+  const changes = d.days.slice(-period).map((day) => day.delta);
   const counts = d.days.map((x) => x.notes);
   return (
     <div className="desk-metrics">
       <button onClick={notes}>
-        笔记
+        笔记 · 近 30 天
         <span>
-          <b>{number(d.notes)}</b> 篇
+          <b>{number(counts.reduce((a, b) => a + b, 0))}</b> 篇
         </span>
-        近 30 天 +{number(counts.reduce((a, b) => a + b, 0))}
+        共 {number(d.notes)} 篇
         <Bars values={counts} />
       </button>
       <button onClick={tasks}>
-        任务
+        任务 · 待办
         <span>
-          <b>{number(d.tasks)}</b> 个
+          <b>{number(d.tasks - d.done)}</b> 个
         </span>
-        {d.tasks ? "完成 " + rate + "% · 待办 " + number(d.tasks - d.done) : "暂无任务"}
+        共 {number(d.tasks)} 个{d.tasks ? " · 完成 " + rate + "%" : ""}
         <span className="desk-rate">
           <i style={{ width: rate + "%" }} />
         </span>
       </button>
       <button onClick={memos}>
-        随记
+        随记 · 本周
         <span>
-          <b>{number(d.memos)}</b> 条
-          <span className="desk-weekly">本周 {number(weeklyMemos(d.days))} 条</span>
+          <b>{number(weeklyMemos(d.days))}</b> 条
         </span>
-        连续 {d.streak} 天 · 最长 {d.longest} 天
+        共 {number(d.memos)} 条 · 连续 {d.streak} 天
         <Bars values={d.days.map((x) => (x.memos ? 1 : 0))} />
       </button>
       {failed ? (
@@ -90,16 +92,16 @@ export function Metrics({
       ) : (
         <button aria-expanded={expanded} onClick={toggle}>
           <span className="desk-word-label">
-            字数
+            字数 · {period === 1 ? "今日" : "近 " + period + " 天"}
             <ChevronDown size={14} />
           </span>
           <span>
-            <b>{ready ? number(d.words) : "统计中"}</b>
+            <b>
+              {ready ? signed(changes.reduce<number>((sum, n) => sum + (n ?? 0), 0)) : "统计中"}
+            </b>
             {ready ? " 字" : ""}
           </span>
-          {ready
-            ? "今日 " + signed(d.days.at(-1)?.delta ?? 0)
-            : d.counted + " / " + d.notes + " 篇"}
+          {ready ? "共 " + number(d.words) + " 字" : d.counted + " / " + d.notes + " 篇"}
           {ready ? (
             <Bars values={d.days.map((x) => x.delta)} />
           ) : (
@@ -115,10 +117,14 @@ export function Metrics({
 
 export function WordTrend({
   data,
+  period,
+  setPeriod,
   close,
   expanded,
 }: {
   data: Overview;
+  period: number;
+  setPeriod: (period: number) => void;
   close: () => void;
   expanded: boolean;
 }) {
@@ -150,7 +156,7 @@ export function WordTrend({
       <div>
         <section className="desk-trend" aria-label="字数变化">
           <h2>
-            字数变化<span>{summary}</span>
+            字数变化 <span>{summary}</span>
             <button onClick={close} aria-label="收起字数变化">
               <ChevronUp size={16} />
             </button>
@@ -239,6 +245,17 @@ export function WordTrend({
             {date}
             <strong>{signed(current.delta)} 字</strong>
           </footer>
+          <label>
+            上方字数显示{" "}
+            <select value={period} onChange={(event) => setPeriod(Number(event.target.value))}>
+              <option value={1}>今日净增</option>
+              {[7, 30].map((n) => (
+                <option key={n} value={n} disabled={data.days.at(-n)?.delta == null}>
+                  近 {n} 天净增
+                </option>
+              ))}
+            </select>
+          </label>
         </section>
       </div>
     </div>
