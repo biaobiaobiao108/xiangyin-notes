@@ -106,6 +106,8 @@ export function createNoteEntry(database: SqliteDatabase, userId: string, payloa
       })
       .immediate();
   } catch (error) {
+    if (requestedId && error instanceof SQLiteError && error.message === "retired-note-id")
+      return operationError("NOTE_EXISTS", "指定 ID 的笔记已永久删除，请使用新 ID");
     if (requestedId && isPrimaryKeyConflict(error))
       return operationError("NOTE_EXISTS", "指定 ID 的笔记已存在");
     if (isForeignKeyConflict(error)) return operationError("NOTEBOOK_NOT_FOUND", "笔记本不存在");

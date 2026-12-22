@@ -120,6 +120,16 @@ export function syncNoteSearchIndexes(
   syncNoteTitleShortSearchTerms(database, userId, noteId, title);
 }
 
+export function rebuildActiveNoteFts(database: SqliteDatabase) {
+  // FTS5 rebuild 会读取整个外部内容表，包括回收站。
+  database.exec(`
+    INSERT INTO notes_fts(notes_fts) VALUES('delete-all');
+    INSERT INTO notes_fts(rowid, title, search_text)
+      SELECT rowid, title, COALESCE(search_text, content_markdown)
+      FROM notes WHERE deleted_at IS NULL ORDER BY rowid;
+  `);
+}
+
 export function rebuildNoteShortSearchIndex(database: SqliteDatabase) {
   database.exec(
     "DELETE FROM notes_short_fts; DELETE FROM notes_short_overflow; DELETE FROM notes_title_short_fts;",

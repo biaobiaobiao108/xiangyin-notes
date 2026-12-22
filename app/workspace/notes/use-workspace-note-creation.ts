@@ -125,14 +125,12 @@ export function useWorkspaceNoteCreation({
         }
       };
       try {
-        // Reuse the deleted note's ID so retries after a lost response or reload stay idempotent.
+        // 未到达服务端的新建请求可按原 ID 重试，永久删除的 ID 会返回 NOTE_EXISTS。
         return await create(draft.id);
       } catch (error) {
         if (error instanceof ApiError && error.code === "NOTE_EXISTS") {
           const existing = await matchingExistingNote();
           if (existing) return existing;
-          // The ID belongs to a different or deleted note. Keep the recovery
-          // idempotent for the common path, but let this draft save under a new ID.
           try {
             return await create(createUuid());
           } catch (fallbackError) {

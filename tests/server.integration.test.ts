@@ -153,6 +153,15 @@ for (const { endpoint, collection, field } of [
       version = trashed.body?.note.version;
     }
     expect((await change("DELETE", { version })).response.status).toBe(200);
+    if (field === "note") {
+      const reuse = await request(
+        collection,
+        { method: "POST", body: JSON.stringify({ id: saved.id }) },
+        cookie,
+      );
+      expect(reuse.response.status).toBe(409);
+      expect(reuse.body?.error.code).toBe("NOTE_EXISTS");
+    }
     const gone = await importContent(original);
     expect(gone.response.status).toBe(410);
     expect(gone.response.headers.get("Idempotent-Replayed")).toBe("true");
@@ -635,6 +644,21 @@ describe("Bun Server API", () => {
 
     const emptied = await emptyTrash(login.cookie);
     expect(emptied.response.status).toBe(200);
+    for (const note of [first, second, third, fourth]) {
+      const reused = await request(
+        "/api/notes",
+        { method: "POST", body: JSON.stringify({ id: note.id.toUpperCase() }) },
+        login.cookie,
+      );
+      expect(reused.response.status).toBe(409);
+      expect(reused.body?.error.code).toBe("NOTE_EXISTS");
+      const stale = await request(
+        "/api/notes/" + note.id,
+        { method: "PATCH", body: JSON.stringify({ version: 1, contentMarkdown: "旧正文" }) },
+        login.cookie,
+      );
+      expect(stale.response.status).toBe(404);
+    }
     expect(
       database
         .query("SELECT task_count FROM note_task_counts WHERE user_id = ? AND notebook_id = ?")

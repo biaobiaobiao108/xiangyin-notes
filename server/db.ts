@@ -2,7 +2,11 @@ import { mkdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { Database } from "bun:sqlite";
 import { snapshotSchema } from "./schema-snapshot";
-import { rebuildNoteShortSearchIndex, searchableNoteTextFromMarkdown } from "./note-search";
+import {
+  rebuildActiveNoteFts,
+  rebuildNoteShortSearchIndex,
+  searchableNoteTextFromMarkdown,
+} from "./note-search";
 import { rebuildMemoShortSearchIndex } from "./memo-search";
 import { searchContains, searchableTextFromMarkdown, searchSnippet } from "./search-text";
 import {
@@ -212,7 +216,7 @@ function rebuildSearchIndexes(database: SqliteDatabase) {
           updateMemoSearchText.run(searchableTextFromMarkdown(memo.content_markdown), memo.id);
         lastMemoId = memos[memos.length - 1]!.id;
       }
-      database.exec("INSERT INTO notes_fts(notes_fts) VALUES('rebuild');");
+      rebuildActiveNoteFts(database);
       database.exec("INSERT INTO memos_fts(memos_fts) VALUES('rebuild');");
       rebuildNoteShortSearchIndex(database);
       rebuildMemoShortSearchIndex(database);

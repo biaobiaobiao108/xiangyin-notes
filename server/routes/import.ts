@@ -231,6 +231,8 @@ export async function handleImportRoute(ctx: RouteContext): Promise<Response | n
       })
       .immediate();
   } catch (error) {
+    if (requestedId && error instanceof Error && error.message === "retired-note-id")
+      return deletedImport("note");
     if (error instanceof Error && error.message === "invalid-note-assets")
       return jsonError(400, "INVALID_ASSET", "图片引用无效、不受支持或附件当前不可用");
     throw error;

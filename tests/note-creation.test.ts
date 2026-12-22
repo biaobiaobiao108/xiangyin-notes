@@ -69,7 +69,7 @@ describe("recovered note creation", () => {
     expect(createSpy).toHaveBeenCalledTimes(1);
   });
 
-  test("creates a new ID when the original ID belongs to a deleted or changed note", async () => {
+  test.each(["trashed", "permanently deleted"])("creates a new ID for a %s note", async (state) => {
     const deletedNote = { ...existingNote, deletedAt: 123 };
     createSpy = spyOn(api, "createNote").mockImplementation(async (payload) => {
       if (payload.id === draft.id) throw new ApiError(409, "NOTE_EXISTS", "指定 ID 的笔记已存在");
@@ -83,7 +83,9 @@ describe("recovered note creation", () => {
         },
       };
     });
-    getSpy = spyOn(api, "getNote").mockResolvedValueOnce({ note: deletedNote });
+    getSpy = spyOn(api, "getNote");
+    if (state === "trashed") getSpy.mockResolvedValueOnce({ note: deletedNote });
+    else getSpy.mockRejectedValueOnce(new ApiError(404, "NOTE_NOT_FOUND", "笔记不存在"));
 
     const saved = await captureCreation().createRecoveredNote(draft);
 

@@ -4,6 +4,7 @@ import { extractMarkdownTasks } from "../shared/tasks";
 import { rebuildMemoShortSearchIndex } from "./memo-search";
 import { indexNoteLinks } from "./note-links";
 import {
+  rebuildActiveNoteFts,
   rebuildNoteShortSearchIndex,
   syncNoteSearchIndexes,
   syncNoteTitleShortSearchTerms,
@@ -14,7 +15,7 @@ import { passageTerms, structuredPassageBody } from "./semantic-hybrid";
 
 export const BASELINE_SCHEMA_VERSION = 1;
 export const MIN_SUPPORTED_SCHEMA_VERSION = BASELINE_SCHEMA_VERSION;
-export const CURRENT_SCHEMA_VERSION = 27;
+export const CURRENT_SCHEMA_VERSION = 29;
 export const SEARCH_INDEX_REBUILD_KEY = "search-index-rebuild-required";
 export const NOTE_SEARCH_REVISION_KEY = "note-search-revision";
 
@@ -743,5 +744,34 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
  END;
  INSERT INTO app_metadata(key,value) VALUES('words-start',CAST(unixepoch() AS TEXT));
  `),
+  },
+  {
+    sourceVersion: 27,
+    targetVersion: 28,
+    migrate: (db) =>
+      db.exec(`
+      CREATE TABLE retired_note_ids (id TEXT PRIMARY KEY) WITHOUT ROWID;
+      INSERT INTO retired_note_ids(id)
+        SELECT DISTINCT lower(resource_id) FROM import_requests
+        WHERE resource = 'note' AND NOT EXISTS (SELECT 1 FROM notes WHERE id = resource_id);
+      CREATE TRIGGER retire_note_id AFTER DELETE ON notes BEGIN
+        INSERT INTO retired_note_ids(id) VALUES(lower(old.id));
+      END;
+      CREATE TRIGGER prevent_note_id_reuse BEFORE INSERT ON notes
+      WHEN EXISTS (SELECT 1 FROM retired_note_ids WHERE id = lower(new.id)) BEGIN
+        SELECT RAISE(ABORT, 'retired-note-id');
+      END;
+    `),
+  },
+  {
+    sourceVersion: 28,
+    targetVersion: 29,
+    migrate: (db) => {
+      if (!db.query("SELECT 1 FROM app_metadata WHERE key = ?").get(SEARCH_INDEX_REBUILD_KEY))
+        rebuildActiveNoteFts(db);
+      db.query("UPDATE app_metadata SET value = value + 1 WHERE key = ?").run(
+        NOTE_SEARCH_REVISION_KEY,
+      );
+    },
   },
 ];
