@@ -34,7 +34,7 @@ bun run lint
 bun run typecheck
 bun run build
 bun run css:budget
-bun run test                   # bun test --check --parallel；CI 在独立 job 中用 UTC、Asia/Shanghai、America/Los_Angeles 三种时区各跑一次
+bun run test                   # bun test --check --parallel
 ```
 
 - 单文件测试用 `bun test tests/<文件>.test.ts`，按用例名筛选用 `bun test -t <pattern>`。

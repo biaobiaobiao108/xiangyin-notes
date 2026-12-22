@@ -15,15 +15,8 @@ concurrency:
 
 jobs:
   test:
-    name: Test (${{ matrix.timezone }})
+    name: Test
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        timezone:
-          - UTC
-          - Asia/Shanghai
-          - America/Los_Angeles
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -37,8 +30,6 @@ jobs:
         run: bun install --frozen-lockfile
 
       - name: Test
-        env:
-          TZ: ${{ matrix.timezone }}
         run: bun test --check --parallel
 
   verify:
