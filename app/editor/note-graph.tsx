@@ -24,21 +24,23 @@ function References({ node }: { node: GraphNode }) {
   const [error, setError] = useState(false);
   const [offset, setOffset] = useState(0);
   const [retry, setRetry] = useState(0);
-  const [version, setVersion] = useState<string | null>(null);
+  const version = useRef<string | null>(null);
   const [loading, setLoading] = useState(true);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     const controller = new AbortController();
     api
-      .getGraphReferences(node.id, offset, controller.signal, version)
+      .getGraphReferences(node.id, offset, controller.signal, version.current)
       .then((page) => {
         if (controller.signal.aborted) return;
         if (offset === 0) setRefs(page.references);
         else setRefs((old) => [...old, ...page.references]);
         setMore(page.more);
-        setVersion(page.version);
+        version.current = page.version;
+        setLoading(false);
       })
       .catch((reason: unknown) => {
+        if (controller.signal.aborted) return;
         // 跨页期间引用集合变化：丢弃已加载页，重新取首页而不是继续拼接。
         if (
           reason instanceof ApiError &&
@@ -47,18 +49,17 @@ function References({ node }: { node: GraphNode }) {
         ) {
           setRefs([]);
           setMore(false);
-          setVersion(null);
+          version.current = null;
           setOffset(0);
+          setLoading(true);
           setRetry((value) => value + 1);
           return;
         }
-        if (!controller.signal.aborted) setError(true);
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
+        setError(true);
+        setLoading(false);
       });
     return () => controller.abort();
-  }, [node.id, offset, retry, version]);
+  }, [node.id, offset, retry]);
   useEffect(() => {
     const sentinel = sentinelRef.current;
     if (!sentinel || !more || loading || error) return;

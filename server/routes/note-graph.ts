@@ -1,3 +1,4 @@
+import { NOTE_SEARCH_REVISION_KEY } from "../db";
 import { NOTE_ID_PATTERN } from "../../shared/note-id";
 import {
   GRAPH_NODE_LIMIT,
@@ -46,36 +47,20 @@ export async function noteGraph(
   );
   if (!center) return jsonError(404, "NOTE_NOT_FOUND", "笔记不存在");
   if (url.searchParams.has("references")) {
-    // OFFSET 分页依赖 s.updated_at 排序；跨页期间集合变化时用版本让客户端重取首页。
-    const versionRow = first<{
-      total: number;
-      refs: number;
-      newest: number;
-      snippetBytes: number;
-    }>(
-      database,
-      `
-        SELECT count(*) AS total, coalesce(sum(l.reference_count), 0) AS refs,
-          coalesce(max(s.updated_at), 0) AS newest, coalesce(sum(length(l.snippet)), 0) AS snippetBytes
-        FROM note_links l
-        JOIN notes s ON s.id = l.source_note_id AND s.user_id = l.user_id AND s.deleted_at IS NULL
-        JOIN notes t ON t.id = l.target_note_id AND t.user_id = l.user_id AND t.deleted_at IS NULL
-        WHERE ((l.user_id = ? AND l.source_note_id = ?) OR (l.user_id = ? AND l.target_note_id = ?))
-        AND s.id != t.id
-      `,
-      userId,
-      id,
-      userId,
-      id,
-    );
-    const version = `${versionRow?.total ?? 0}:${versionRow?.refs ?? 0}:${versionRow?.newest ?? 0}:${versionRow?.snippetBytes ?? 0}`;
-    const expectedVersion = url.searchParams.get("version");
-    if (offset > 0 && expectedVersion !== null && expectedVersion !== version) {
-      return jsonError(409, "GRAPH_REFERENCES_CHANGED", "引用列表已变化，请重新加载");
-    }
-    const references = all<GraphReference>(
-      database,
-      `
+    return database.transaction(() => {
+      // 笔记及其链接在同一事务中写入，分页版本和引用也必须取自同一快照。
+      const version = first<{ value: string }>(
+        database,
+        "SELECT value FROM app_metadata WHERE key = ?",
+        NOTE_SEARCH_REVISION_KEY,
+      )!.value;
+      const expectedVersion = url.searchParams.get("version");
+      if (offset > 0 && expectedVersion !== null && expectedVersion !== version) {
+        return jsonError(409, "GRAPH_REFERENCES_CHANGED", "引用列表已变化，请重新加载");
+      }
+      const references = all<GraphReference>(
+        database,
+        `
         SELECT l.source_note_id AS source, l.target_note_id AS target, l.snippet, l.reference_count AS count,
           s.title AS sourceTitle, t.title AS targetTitle FROM note_links l
         JOIN notes s ON s.id = l.source_note_id AND s.user_id = l.user_id AND s.deleted_at IS NULL
@@ -83,17 +68,18 @@ export async function noteGraph(
         WHERE ((l.user_id = ? AND l.source_note_id = ?) OR (l.user_id = ? AND l.target_note_id = ?))
         AND s.id != t.id ORDER BY s.updated_at DESC, l.id LIMIT 21 OFFSET ?
       `,
-      userId,
-      id,
-      userId,
-      id,
-      offset,
-    );
-    return json({
-      references: references.slice(0, 20),
-      more: references.length > 20,
-      version,
-    });
+        userId,
+        id,
+        userId,
+        id,
+        offset,
+      );
+      return json({
+        references: references.slice(0, 20),
+        more: references.length > 20,
+        version,
+      });
+    })();
   }
   const neighbors = all<GraphNode>(
     database,

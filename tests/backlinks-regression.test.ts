@@ -595,6 +595,26 @@ test("graph references reject later pages after the collection changes", async (
   expect(fresh.body.version).not.toBe(first.body.version);
 });
 
+test("graph references detect swapped sources with identical counts, timestamps and snippets", async () => {
+  const root = await createNote("中心");
+  const sources = [];
+  for (let i = 0; i < 22; i++) sources.push(await createNote("来源" + i, `[[${root.id}|中心]]`));
+  database.exec("UPDATE notes SET updated_at=1");
+  const setTrash = async (id: string, version: number, deleted: boolean) => {
+    const { response } = await request("/api/notes/" + id, "PATCH", { version, deleted });
+    expect(response.status).toBe(200);
+  };
+  const hidden = sources[0].id;
+  await setTrash(hidden, 1, true);
+  const path = "/api/notes/" + root.id + "/graph?references";
+  const first = (await request(path)).body;
+  await setTrash(first.references[0].source, 1, true);
+  await setTrash(hidden, 2, false);
+  const stale = await request(path + "&offset=20&version=" + encodeURIComponent(first.version));
+  expect(stale.response.status).toBe(409);
+  expect(stale.body.error.code).toBe("GRAPH_REFERENCES_CHANGED");
+});
+
 test("graph mention pages match the backlink list without returning linked rows", async () => {
   const target = await createNote("知识管理");
   const text = Array.from({ length: BACKLINK_MENTION_LIMIT + 1 }, () => "知识管理").join("\n\n");
