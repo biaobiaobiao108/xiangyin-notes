@@ -22,7 +22,7 @@
     height: 46px;
     flex-shrink: 0;
     padding: 0;
-    border: 0;
+    border: 1px solid var(--border);
     border-radius: var(--radius-pill);
     color: var(--accent);
     background: var(--surface-float);
@@ -260,8 +260,23 @@
     padding: 12px max(16px, env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom))
       max(18px, env(safe-area-inset-left));
     z-index: 5;
+    /* 渐变罩让滚动内容在接近底部按钮前先淡出；容器本身不拦截触摸，两侧空隙仍可滚动。 */
+    pointer-events: none;
     background: transparent;
     border: 0;
+  }
+  .mobile-bottom-bar::before {
+    content: "";
+    position: absolute;
+    inset: auto 0 0;
+    height: calc(100% + 32px);
+    background: linear-gradient(
+      to top,
+      var(--canvas) calc(env(safe-area-inset-bottom) + 62px),
+      transparent calc(env(safe-area-inset-bottom) + 94px)
+    );
+    pointer-events: none;
+    z-index: -1;
   }
   .mobile-bottom-search {
     flex: 1;
@@ -271,8 +286,9 @@
     gap: 12px;
     min-height: 50px;
     padding: 0 0 0 16px;
+    pointer-events: auto;
     background: var(--surface-float);
-    border: 0;
+    border: 1px solid var(--border);
     border-radius: var(--radius-pill);
     color: var(--muted);
     box-shadow: var(--shadow-sm);
@@ -317,5 +333,6 @@
   .mobile-compose-button {
     width: 50px;
     height: 50px;
+    pointer-events: auto;
   }
 }
