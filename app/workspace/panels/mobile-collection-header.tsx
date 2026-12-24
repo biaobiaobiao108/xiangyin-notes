@@ -1,5 +1,5 @@
 import { ChevronLeft } from "lucide-react";
-import { EmptyTrashButton } from "./empty-trash-button";
+import { EmptyTrashButton } from "./empty-state-buttons";
 import { searchResultLabel, type SemanticSearchNotice } from "../helpers";
 
 type MobileCollectionHeaderProps = {

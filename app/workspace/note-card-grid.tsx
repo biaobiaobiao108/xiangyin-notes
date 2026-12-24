@@ -16,7 +16,7 @@ import type { NoteSummary, NoteView, Notebook } from "../../shared/types";
 import { playEntranceAnimation } from "../animation";
 import { FloatingScrollbar } from "../floating-scrollbar";
 import { resolveNoteClickAction, type NoteSelectionClick } from "./note-list-selection";
-import { EmptyTrashButton } from "./panels/empty-trash-button";
+import { EmptyTrashButton, SemanticConfigEmpty } from "./panels/empty-state-buttons";
 import { getNoteTags, relativeDate, type SemanticSearchNotice, sortNotes } from "./helpers";
 import { NOTE_DRAG_MIME_TYPE, setNoteDragImage } from "../ui/note-drag-drop";
 import { NoteTags } from "./note-tags";
@@ -42,6 +42,8 @@ export type NoteCardGridPanelProps = {
   query: string;
   semanticSearch?: boolean;
   semanticNotice?: SemanticSearchNotice | null;
+  semanticConfigError?: boolean;
+  onSwitchToKeywordSearch?: () => void;
   onClearQuery: () => void;
   notebooks: Notebook[];
   onToggleFavoriteNote: (note: NoteSummary) => void;
@@ -73,6 +75,8 @@ export const NoteCardGridPanel = memo(function NoteCardGridPanel({
   query,
   semanticSearch = false,
   semanticNotice = null,
+  semanticConfigError = false,
+  onSwitchToKeywordSearch,
   onClearQuery,
   notebooks,
   onToggleFavoriteNote,
@@ -299,6 +303,8 @@ export const NoteCardGridPanel = memo(function NoteCardGridPanel({
             <div className="card-grid-empty">
               {listStatus === "loading" ? (
                 <span role="status">{query ? "正在搜索…" : "正在加载笔记…"}</span>
+              ) : semanticSearch && semanticConfigError ? (
+                <SemanticConfigEmpty onSwitchToKeywordSearch={onSwitchToKeywordSearch} />
               ) : (
                 <>
                   <span role="alert">加载笔记失败</span>

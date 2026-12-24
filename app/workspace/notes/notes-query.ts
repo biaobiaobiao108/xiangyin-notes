@@ -1,6 +1,6 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import type { NoteSummary, NoteView, SemanticSearchResponse } from "../../../shared/types";
-import { api } from "../../api";
+import { api, ApiError } from "../../api";
 import { queryKeys } from "../../core/query-keys";
 
 const SEMANTIC_SEARCH_REFRESH_MS = 4_000;
@@ -18,6 +18,10 @@ export function semanticSearchPage(page: unknown): SemanticSearchResponse | null
   return page && typeof page === "object" && "pending" in page
     ? (page as SemanticSearchResponse)
     : null;
+}
+
+export function isSemanticNotConfigured(reason: unknown) {
+  return reason instanceof ApiError && reason.code === "SEMANTIC_NOT_CONFIGURED";
 }
 
 export function semanticSearchPollInterval(page: SemanticSearchResponse | null) {

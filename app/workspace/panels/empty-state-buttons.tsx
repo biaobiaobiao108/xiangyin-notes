@@ -31,3 +31,19 @@ export function EmptyTrashButton({
     </button>
   );
 }
+
+export function SemanticConfigEmpty({
+  onSwitchToKeywordSearch,
+}: {
+  onSwitchToKeywordSearch?: () => void;
+}) {
+  return (
+    <>
+      <span role="alert">语义搜索未配置</span>
+      <span>部署时配置嵌入服务后可用，当前可用普通搜索查找笔记。</span>
+      <button className="secondary-button" type="button" onClick={onSwitchToKeywordSearch}>
+        切回普通搜索
+      </button>
+    </>
+  );
+}

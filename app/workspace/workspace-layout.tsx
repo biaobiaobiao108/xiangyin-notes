@@ -57,6 +57,7 @@ import { WorkspaceEditorArea } from "../workspace-editor-area";
 type NoteListState = {
   visibleNotes: NoteSummary[];
   semanticNotice: SemanticSearchNotice | null;
+  semanticConfigError: boolean;
   status: "loading" | "ready" | "error";
   total: number;
   hasMore: boolean;
@@ -472,6 +473,8 @@ export function WorkspaceLayout({
             query={query}
             semanticSearch={collection.searchMode === "semantic" && view !== "trash"}
             semanticNotice={noteList.semanticNotice}
+            semanticConfigError={noteList.semanticConfigError}
+            onSwitchToKeywordSearch={() => collection.setSearchMode("keyword")}
             currentNotebookName={currentNotebook?.name}
             onEmptyTrash={view === "trash" ? trashActions.emptyTrash : undefined}
             trashBusy={collection.pendingTrashCount > 0 || collection.emptyingTrash}
@@ -518,6 +521,8 @@ export function WorkspaceLayout({
             query={query}
             semanticSearch={collection.searchMode === "semantic" && view !== "trash"}
             semanticNotice={noteList.semanticNotice}
+            semanticConfigError={noteList.semanticConfigError}
+            onSwitchToKeywordSearch={() => collection.setSearchMode("keyword")}
             onClearQuery={uiActions.handleClearQuery}
             notebooks={notebooks}
             onToggleFavoriteNote={collectionActions.handleToggleFavoriteNote}

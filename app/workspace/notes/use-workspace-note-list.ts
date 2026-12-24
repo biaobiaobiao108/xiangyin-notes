@@ -20,7 +20,7 @@ import {
 import { queryKeys } from "../../core/query-keys";
 import { errorMessage, type NoteUpdatedPosition, semanticSearchNotice } from "../helpers";
 import { buildNoteListSnapshot } from "./note-list-snapshot";
-import { semanticSearchPage, useNotesListQuery } from "./notes-query";
+import { isSemanticNotConfigured, semanticSearchPage, useNotesListQuery } from "./notes-query";
 
 type Ref<T> = { current: T };
 
@@ -180,14 +180,17 @@ export function useWorkspaceNoteList({
     void refetch();
   }, [listKey, notesReloadToken, queryClient, refetch, userId]);
 
+  const semanticConfigError = searchMode === "semantic" && isSemanticNotConfigured(error);
+
   useEffect(() => {
     if (!isError) return;
     if (error instanceof ApiError && error.status === 401) {
       navigate(`/login${window.location.search}`, { replace: true });
       return;
     }
+    if (semanticConfigError) return;
     notifyError(errorMessage(error, "加载笔记列表失败，请重试"));
-  }, [error, isError, navigate, notifyError]);
+  }, [error, isError, navigate, notifyError, semanticConfigError]);
 
   const loadMoreNotes = useCallback(async () => {
     if (!hasNextPage || isFetchingNextPage) return;
@@ -229,6 +232,7 @@ export function useWorkspaceNoteList({
 
   return {
     semanticNotice,
+    semanticConfigError,
     loadMoreNotes,
     loadMoreError,
     isLoadingMore: isFetchingNextPage,

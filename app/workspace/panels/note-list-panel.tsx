@@ -15,7 +15,7 @@ import {
 import { Archive, LoaderCircle, Menu, Plus, Search } from "lucide-react";
 import type { NoteSummary, NoteView } from "../../../shared/types";
 import { playEntranceAnimation } from "../../animation";
-import { EmptyTrashButton } from "./empty-trash-button";
+import { EmptyTrashButton, SemanticConfigEmpty } from "./empty-state-buttons";
 import type { OutlineItem } from "../../editor-metrics";
 import { FloatingScrollbar } from "../../floating-scrollbar";
 import {
@@ -56,6 +56,8 @@ type NoteListPanelProps = {
   query: string;
   semanticSearch?: boolean;
   semanticNotice?: SemanticSearchNotice | null;
+  semanticConfigError?: boolean;
+  onSwitchToKeywordSearch?: () => void;
   currentNotebookName?: string;
   onNewNote?: () => void;
   creatingNote?: boolean;
@@ -100,6 +102,8 @@ export const NoteListPanel = memo(function NoteListPanel({
   query,
   semanticSearch = false,
   semanticNotice = null,
+  semanticConfigError,
+  onSwitchToKeywordSearch,
   currentNotebookName,
   onNewNote,
   creatingNote = false,
@@ -639,6 +643,8 @@ export const NoteListPanel = memo(function NoteListPanel({
                 <div className="list-empty">
                   {listStatus === "loading" ? (
                     <span role="status">{query ? "正在搜索…" : "正在加载笔记…"}</span>
+                  ) : semanticSearch && semanticConfigError ? (
+                    <SemanticConfigEmpty onSwitchToKeywordSearch={onSwitchToKeywordSearch} />
                   ) : (
                     <>
                       <span role="alert">加载笔记失败</span>
