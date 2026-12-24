@@ -122,3 +122,10 @@
 .note-prose ul[data-type="taskList"] li[data-checked="true"] > div a {
   color: inherit;
 }
+@media (pointer: coarse) {
+  /* label 包裹复选框，扩 label 命中区到 24px 以上，视觉勾选框不变。 */
+  .note-prose ul[data-type="taskList"] li > label {
+    min-width: 28px;
+    justify-content: center;
+  }
+}

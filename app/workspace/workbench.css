@@ -347,8 +347,16 @@
   font-size: var(--text-body-sm);
 }
 @media (pointer: coarse) {
+  /* 粗指针下格子视觉尺寸与命中区同步放大：53 列时格宽约 25px > 24px。 */
   .heat {
-    min-width: 1484px;
+    min-width: 1560px;
+  }
+  .desk .heat button::before {
+    inset: -6px;
+  }
+  .desk-task input {
+    width: 24px;
+    height: 24px;
   }
 }
 @container (max-width:520px) {
