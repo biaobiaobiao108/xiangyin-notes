@@ -333,7 +333,6 @@ kbd {
 }
 
 .nav-item.is-active {
-  border-radius: var(--radius-sm);
   background: var(--surface-sidebar-selected);
   color: var(--ink);
   font-weight: 600;
@@ -443,7 +442,6 @@ kbd {
   color: var(--ink);
 }
 .notebook-row-wrap.is-active {
-  border-radius: var(--radius-sm);
   background: var(--surface-sidebar-selected);
   color: var(--ink);
   font-weight: 600;
