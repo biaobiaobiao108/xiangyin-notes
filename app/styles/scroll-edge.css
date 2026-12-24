@@ -44,3 +44,19 @@
 .scroll-edge.has-scroll-after::after {
   opacity: 1;
 }
+
+@media (max-width: 900px) {
+  .mobile-bar-fade::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    pointer-events: none;
+    inset: -20px calc(-1 * var(--bar-right, 0px)) calc(-1 * var(--bar-bottom, 0px))
+      calc(-1 * var(--bar-left, 0px));
+    background: linear-gradient(
+      transparent,
+      color-mix(in srgb, var(--canvas) 72%, transparent) 48%,
+      var(--canvas)
+    );
+  }
+}

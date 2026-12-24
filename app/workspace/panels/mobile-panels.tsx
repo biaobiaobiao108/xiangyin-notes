@@ -366,7 +366,7 @@ export function MobileBottomBar({
   searchRef,
 }: MobileBottomBarProps) {
   return (
-    <footer className="mobile-bottom-bar" aria-label="全局搜索与新建笔记">
+    <footer className="mobile-bottom-bar mobile-bar-fade" aria-label="全局搜索与新建笔记">
       <div className="mobile-bottom-search">
         <button
           type="button"

@@ -109,13 +109,12 @@
     color: var(--danger);
   }
   .is-mobile-editor .mobile-editor-footer {
+    --bar-bottom: calc(12px + var(--mobile-bottom-safe-area, env(safe-area-inset-bottom)));
+    --bar-left: max(20px, env(safe-area-inset-left));
+    --bar-right: max(20px, env(safe-area-inset-right));
     position: absolute;
-    inset: auto max(20px, env(safe-area-inset-right))
-      calc(
-        12px + var(--mobile-keyboard-inset, 0px) +
-          var(--mobile-bottom-safe-area, env(safe-area-inset-bottom))
-      )
-      max(20px, env(safe-area-inset-left));
+    inset: auto var(--bar-right) calc(var(--bar-bottom) + var(--mobile-keyboard-inset, 0px))
+      var(--bar-left);
     z-index: 32;
     display: flex;
     justify-content: space-between;

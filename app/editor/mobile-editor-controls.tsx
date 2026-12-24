@@ -264,7 +264,7 @@ export function MobileEditorFooter({
   onToggleOutline: () => void;
 }) {
   return (
-    <footer className="mobile-editor-footer" aria-label="笔记工具">
+    <footer className="mobile-editor-footer mobile-bar-fade" aria-label="笔记工具">
       <EditorStatsPill stats={stats} />
       <button
         ref={outlineTriggerRef}
