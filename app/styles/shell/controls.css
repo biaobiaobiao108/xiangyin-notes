@@ -289,6 +289,15 @@ kbd {
 .main-nav ul {
   gap: 8px;
 }
+/* 矮窗口时主导航内部滚动：侧栏整体不滚，下方笔记本区保底显示标题行。 */
+.main-nav {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.main-nav::-webkit-scrollbar {
+  display: none;
+}
 .notebook-section ul {
   gap: 4px;
 }
@@ -343,7 +352,8 @@ kbd {
   flex: 1 1 0;
   flex-direction: column;
   gap: 8px;
-  min-height: 0;
+  /* 保底标题行高度：矮窗口时主导航内滚让位，笔记本标题与新建按钮始终完整可见。 */
+  min-height: 48px;
   padding-top: 12px;
   border-top: 1px solid var(--line);
   overflow: visible;
@@ -500,7 +510,7 @@ kbd {
   gap: 4px;
   width: 100%;
   overflow-y: auto;
-  max-height: calc(100dvh - 340px);
+  max-height: max(0px, calc(100dvh - 340px));
   scrollbar-width: none;
 }
 .sidebar-collapsed .collapsed-notebook-list::-webkit-scrollbar {

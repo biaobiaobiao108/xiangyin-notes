@@ -286,6 +286,8 @@ button:disabled {
 .app-shell {
   display: grid;
   grid-template-columns: 252px minmax(300px, 360px) minmax(0, 1fr);
+  /* 行高必须约束在视口内，否则矮窗口时隐式行按内容撑高，侧栏底部被裁剪且内部滚动不触发。 */
+  grid-template-rows: minmax(0, 1fr);
   min-height: 100vh;
   max-height: 100vh;
   min-height: 100dvh;
