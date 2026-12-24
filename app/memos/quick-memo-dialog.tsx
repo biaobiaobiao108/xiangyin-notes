@@ -3,6 +3,7 @@ import { X } from "lucide-react";
 import { MemoComposer, type MemoComposerHandle } from "./memo-composer";
 import { memoSaveFailure } from "./memo-card";
 import { useMemoWorkspace } from "./memo-workspace";
+import { trapDialogTab } from "../ui/dialog-focus";
 
 const CLOSE_FALLBACK_MS = 320;
 
@@ -94,6 +95,7 @@ export default function QuickMemoDialog({
       ref={dialogRef}
       className={closing ? "quick-memo-dialog is-closing" : "quick-memo-dialog"}
       aria-labelledby={titleId}
+      onKeyDown={(event) => trapDialogTab(event)}
       onCancel={(event) => {
         event.preventDefault();
         requestClose();

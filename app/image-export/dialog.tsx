@@ -16,6 +16,7 @@ import {
 import { renderPageImage } from "./capture";
 import { imageExportFilename } from "./filename";
 import { collectExportArchive } from "./stream";
+import { trapDialogTab } from "../ui/dialog-focus";
 import "./image-export.css";
 
 const MAX_ARCHIVE_BYTES = 128 * 1024 * 1024;
@@ -195,6 +196,7 @@ export function ImageExportDialog({
         onClose();
       }}
       onKeyDown={(event) => {
+        trapDialogTab(event);
         if (event.key === "Escape") {
           event.stopPropagation();
           if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)

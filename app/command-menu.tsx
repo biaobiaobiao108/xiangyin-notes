@@ -17,6 +17,7 @@ import {
   type CreateNoteCommand,
 } from "./command-parser";
 import { FloatingScrollbar } from "./floating-scrollbar";
+import { trapDialogTab } from "./ui/dialog-focus";
 import type { ThemePreference } from "./theme";
 
 export type { CommandId } from "./command-options";
@@ -392,6 +393,8 @@ export function CommandMenu({
         event.preventDefault();
         event.stopPropagation();
         onClose();
+      } else if (event.key === "Tab") {
+        trapDialogTab(event);
       } else if (event.key === "ArrowDown") {
         event.preventDefault();
         mobileTouchScrollingRef.current = false;

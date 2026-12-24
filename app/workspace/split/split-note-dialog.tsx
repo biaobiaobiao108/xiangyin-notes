@@ -12,6 +12,7 @@ import { FileText, Search } from "lucide-react";
 import type { NoteSummary } from "../../../shared/types";
 import { relativeDate } from "../../format";
 import { FloatingScrollbar } from "../../floating-scrollbar";
+import { trapDialogTab } from "../../ui/dialog-focus";
 
 export const MAX_RECENT_SPLIT_NOTES = 5;
 export const MAX_SEARCH_SPLIT_NOTES = 20;
@@ -108,6 +109,7 @@ export const SplitNoteDialog = memo(function SplitNoteDialog({
     const dialog = dialogRef.current;
     if (!dialog || !open) return;
     const onDialogKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Tab") trapDialogTab(event);
       if (event.key === "Escape" && (event.isComposing || event.keyCode === 229)) {
         ignoreNextCancelRef.current = true;
         if (ignoreNextCancelTimerRef.current !== null) {

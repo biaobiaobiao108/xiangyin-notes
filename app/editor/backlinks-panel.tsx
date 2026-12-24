@@ -8,6 +8,7 @@ import {
 } from "react";
 import { Maximize, Minimize, X } from "lucide-react";
 
+import { trapDialogTab } from "../ui/dialog-focus";
 import { useGraphExit } from "./use-graph-exit";
 
 export interface BacklinksDialogProps {
@@ -103,6 +104,7 @@ export function BacklinksDialog({
       aria-labelledby="backlinks-dialog-title"
       onClick={handleBackdropClick}
       onKeyDown={(event) => {
+        trapDialogTab(event);
         if (event.key === "Escape") {
           event.stopPropagation();
           if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {

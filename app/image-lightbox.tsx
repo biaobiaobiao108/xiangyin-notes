@@ -9,6 +9,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { Minus, Plus, Scan, X } from "lucide-react";
+import { trapDialogTab } from "./ui/dialog-focus";
 
 const MIN_ZOOM = 25;
 const MAX_ZOOM = 400;
@@ -279,6 +280,7 @@ export function ImageLightbox({
       ref={dialogRef}
       className="image-lightbox"
       aria-labelledby={headingId}
+      onKeyDown={(event) => trapDialogTab(event)}
       onCancel={(event) => {
         event.preventDefault();
         onClose();

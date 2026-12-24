@@ -7,6 +7,7 @@ import {
 } from "react";
 import { X } from "lucide-react";
 import type { Notebook } from "../../shared/types";
+import { trapDialogTab } from "../ui/dialog-focus";
 import { errorMessage, notebookColorOptions, notebookIconOptions } from "./helpers";
 
 export type ConfirmRequest = {
@@ -70,6 +71,7 @@ export function ConfirmDialog({
       aria-describedby="confirm-dialog-description"
       aria-busy={busy}
       onKeyDown={(event) => {
+        trapDialogTab(event);
         if (event.key === "Escape") {
           event.stopPropagation();
           if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
@@ -212,6 +214,7 @@ export function NotebookDialog({
       className="notebook-dialog"
       aria-labelledby="notebook-dialog-title"
       onKeyDown={(event) => {
+        trapDialogTab(event);
         if (event.key === "Escape") {
           event.stopPropagation();
           if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
