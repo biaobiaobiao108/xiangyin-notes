@@ -189,23 +189,18 @@
     font-size: var(--text-display);
     font-weight: 650;
     letter-spacing: -0.025em;
+    line-height: 1.25;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .app-shell[data-mobile-page] .list-header p {
+  .app-shell[data-mobile-page] .mobile-collection-header .list-header-count {
     font-size: var(--text-body-sm);
-    margin-top: 2px;
+    margin: 0;
+    max-width: min(40vw, 220px);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .app-shell[data-mobile-page] .mobile-collection-header:has(.semantic-search-status) {
-    height: auto;
-    padding-bottom: 4px;
-  }
-  .app-shell[data-mobile-page] .mobile-collection-header .semantic-search-status {
-    white-space: normal;
   }
   .app-shell[data-mobile-page] .list-header-controls {
     grid-column: 3;

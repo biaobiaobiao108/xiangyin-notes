@@ -19,6 +19,9 @@ test("shows the search result total in the collection header", () => {
 
   expect(html).toContain("包含“良子”的笔记 · 共 6 篇");
   expect(html).not.toContain("已显示");
+  // 计数在标题之后、右侧按钮区第一位，不再占用标题副行。
+  expect(html.indexOf("包含")).toBeGreaterThan(html.indexOf("搜索结果"));
+  expect(html).toContain("list-header-count");
 });
 
 test("shows loaded progress when search results are truncated", () => {
@@ -77,4 +80,22 @@ test("offers manual retry for degraded results while healthy indexing keeps poll
   expect(html).toContain("1 篇待索引，语义服务超时，结果不完整");
   expect(html).toContain("重试搜索");
   expect(html).not.toContain("索引状态更新中");
+  expect(html.indexOf("重试搜索")).toBeGreaterThan(html.indexOf("1 篇待索引"));
+  expect(html).toContain('role="status"');
+});
+
+test("omits the count when showCount is false", () => {
+  const html = renderToStaticMarkup(
+    React.createElement(MobileCollectionHeader, {
+      heading: "收件箱",
+      total: 3,
+      shown: 3,
+      showCount: false,
+      query: "",
+      onBack: () => {},
+    }),
+  );
+  expect(html).toContain("收件箱");
+  expect(html).not.toContain("list-header-count");
+  expect(html).not.toContain("篇笔记");
 });

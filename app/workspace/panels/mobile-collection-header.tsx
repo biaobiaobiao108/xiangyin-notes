@@ -43,22 +43,24 @@ export function MobileCollectionHeader({
       </button>
       <div className="list-header-main">
         <h2 tabIndex={-1}>{heading}</h2>
-        {showCount && (
-          <p
-            className={semanticNotice ? "semantic-search-status" : undefined}
-            role={semanticNotice ? "status" : undefined}
-          >
-            {query
-              ? semanticSearch
-                ? `语义搜索 · ${total} 篇${semanticNotice ? ` · ${semanticNotice.text}` : ""}`
-                : searchResultLabel(query, total)
-              : `${total} 篇笔记`}
-            {shown < total && <> · 已显示 {shown} 篇</>}
-          </p>
-        )}
       </div>
-      {(onEmptyTrash || (showCount && onRetrySearch)) && (
+      {(showCount || onEmptyTrash) && (
         <div className="list-header-controls">
+          {showCount && (
+            <p
+              className={
+                semanticNotice ? "list-header-count semantic-search-status" : "list-header-count"
+              }
+              role={semanticNotice ? "status" : undefined}
+            >
+              {query
+                ? semanticSearch
+                  ? `语义搜索 · ${total} 篇${semanticNotice ? ` · ${semanticNotice.text}` : ""}`
+                  : searchResultLabel(query, total)
+                : `${total} 篇笔记`}
+              {shown < total && <> · 已显示 {shown} 篇</>}
+            </p>
+          )}
           {showCount && onRetrySearch && (
             <button className="secondary-button" type="button" onClick={onRetrySearch}>
               重试搜索
