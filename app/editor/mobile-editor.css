@@ -123,22 +123,57 @@
     gap: 8px;
     min-height: 44px;
     padding: 0;
+    /* 与列表底部栏同一套：容器不拦截触摸，渐变罩让正文滑到工具按钮前先淡出。 */
+    pointer-events: none;
     border: 0;
     border-radius: 0;
     background: transparent;
     box-shadow: none;
   }
+  .is-mobile-editor .mobile-editor-footer::before {
+    content: "";
+    position: absolute;
+    inset-inline: calc(-1 * max(20px, env(safe-area-inset-right)))
+      calc(-1 * max(20px, env(safe-area-inset-left)));
+    bottom: calc(
+      -12px - var(--mobile-keyboard-inset, 0px) -
+        var(--mobile-bottom-safe-area, env(safe-area-inset-bottom))
+    );
+    height: calc(
+      70px + var(--mobile-keyboard-inset, 0px) +
+        var(--mobile-bottom-safe-area, env(safe-area-inset-bottom))
+    );
+    background: linear-gradient(
+      to top,
+      var(--surface)
+        calc(
+          var(--mobile-keyboard-inset, 0px) +
+            var(--mobile-bottom-safe-area, env(safe-area-inset-bottom)) + 50px
+        ),
+      transparent
+        calc(
+          var(--mobile-keyboard-inset, 0px) +
+            var(--mobile-bottom-safe-area, env(safe-area-inset-bottom)) + 64px
+        )
+    );
+    pointer-events: none;
+    z-index: -1;
+  }
+  .is-mobile-editor .mobile-editor-footer > * {
+    pointer-events: auto;
+  }
   .is-mobile-editor .mobile-editor-footer .icon-button {
     background: var(--surface-float);
-    box-shadow: var(--shadow-xs);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-sm);
   }
   .is-mobile-editor .mobile-editor-footer .editor-stats-pill {
     min-width: 0;
     flex-wrap: wrap;
     justify-content: center;
-    border: 0;
+    border: 1px solid var(--border);
     background: var(--surface-float);
-    box-shadow: var(--shadow-xs);
+    box-shadow: var(--shadow-sm);
     border-radius: var(--radius-pill);
     padding: 8px 12px;
   }
