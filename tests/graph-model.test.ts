@@ -1,5 +1,11 @@
 import { test, expect } from "bun:test";
-import { mergeGraph, mergeMentions, noteIds, sourceId } from "../app/editor/graph-model";
+import {
+  mergeGraph,
+  mergeMentions,
+  mergeOutgoingMentions,
+  noteIds,
+  sourceId,
+} from "../app/editor/graph-model";
 import type { GraphPage } from "../shared/note-graph";
 
 function page(root: number, start: number, size: number): GraphPage {
@@ -120,4 +126,35 @@ test("edge truncation still admits both neighbors and mentions with connecting e
   expect(result.edges).toHaveLength(4000);
   expect(result.mentions.get("0")).toBe("more");
   expect(new Set(result.edges.flatMap((e) => [e.source, e.target])).size).toBe(73);
+});
+
+function outgoing(targetNoteId: string, matchIndex: number) {
+  return {
+    ...mention("0", matchIndex),
+    targetNoteId,
+    targetNoteTitle: "目标" + targetNoteId,
+    targetNotebookName: "笔记",
+  };
+}
+
+test("outgoing mentions link from the center with per-target ordinals and dedupe", () => {
+  const root = mergeGraph(null, page(0, 1, 0));
+  const graph = mergeOutgoingMentions(root, "0", [
+    outgoing("9", 0),
+    outgoing("9", 10),
+    outgoing("8", 20),
+  ]);
+  const points = graph.nodes.filter((n) => n.mention);
+  expect(points).toHaveLength(3);
+  expect(points.map((n) => n.title)).toEqual(["目标9", "目标9", "目标8"]);
+  expect(points.map((n) => n.mention?.ordinal)).toEqual([1, 2, 1]);
+  expect(points.map((n) => n.mention?.target)).toEqual(["9", "9", "8"]);
+  expect(points.map((n) => n.mention?.targetTitle)).toEqual(["目标9", "目标9", "目标8"]);
+  expect(points.map(sourceId)).toEqual(["0", "0", "0"]);
+  for (const point of points)
+    expect(graph.edges).toContainEqual({ source: "0", target: point.id, count: 1 });
+  const repeated = mergeOutgoingMentions(graph, "0", [outgoing("9", 10)]);
+  expect(repeated.nodes).toHaveLength(graph.nodes.length);
+  const continued = mergeOutgoingMentions(graph, "0", [outgoing("9", 30)]);
+  expect(continued.nodes.at(-1)?.mention?.ordinal).toBe(3);
 });

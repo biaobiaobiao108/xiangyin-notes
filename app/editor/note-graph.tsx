@@ -10,6 +10,7 @@ import { attachGraph } from "./graph-canvas";
 import {
   mergeGraph,
   mergeMentions,
+  mergeOutgoingMentions,
   noteIds,
   sourceId,
   type MentionPoint,
@@ -231,9 +232,17 @@ export default function NoteGraph({
           if (selectedRef.current && !ids.has(selectedRef.current)) select(null);
           setNotice("笔记已变化，已重新加载提及");
         }
-        if (signal.aborted || (!page.unlinkedMentions.length && !page.nextCursor && !query.cursor))
+        if (
+          signal.aborted ||
+          (!page.unlinkedMentions.length &&
+            !page.outgoingMentions?.length &&
+            !page.nextCursor &&
+            !query.cursor)
+        )
           return;
         next = mergeMentions(next, query.id, page);
+        if (page.outgoingMentions?.length)
+          next = mergeOutgoingMentions(next, query.id, page.outgoingMentions);
         setGraph(next);
       } catch {
         if (!signal.aborted) setError(scanning ? "提及加载失败" : "图谱加载失败");
@@ -504,7 +513,10 @@ export default function NoteGraph({
                   {node.mention ? (
                     <GraphMention
                       match={node.mention}
-                      title={graph.nodes.find((n) => n.id === node.mention?.target)?.title}
+                      title={
+                        graph.nodes.find((n) => n.id === node.mention?.target)?.title ??
+                        node.mention?.targetTitle
+                      }
                       disabled={loading || !!pending}
                       busy={node.mention === pending}
                       onLink={() => void link(node.mention!)}

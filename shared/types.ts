@@ -170,6 +170,12 @@ export type UnlinkedMention = {
   updatedAt: number;
 };
 
+export type OutgoingUnlinkedMention = UnlinkedMention & {
+  targetNoteId: string;
+  targetNoteTitle: string;
+  targetNotebookName: string;
+};
+
 export const IMAGE_MAX_BYTES = 25 * 1024 * 1024;
 
 export type NoteBacklinkCounts = {
@@ -181,6 +187,7 @@ export type NoteBacklinkCounts = {
 export type NoteBacklinksResponse = {
   linkedReferences: NoteLinkSummary[];
   unlinkedMentions: UnlinkedMention[];
+  outgoingMentions?: OutgoingUnlinkedMention[];
   counts: NoteBacklinkCounts;
   truncated: boolean;
   nextCursor?: string | null;

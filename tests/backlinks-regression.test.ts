@@ -640,6 +640,40 @@ test("graph mention pages match the backlink list without returning linked rows"
   expect((await request(path + "?mentionsOnly=1")).body.unlinkedMentions).toEqual([]);
 });
 
+test("graph mentionsOnly returns outgoing mentions from the center note", async () => {
+  const target = await createNote("出链目标");
+  const code = "\u0060出链目标\u0060";
+  const source = await createNote(
+    "中心笔记",
+    `[[${target.id}|出链目标]] ${code} 纯文本提及出链目标，还有出链目标。`,
+  );
+  const path = "/api/notes/" + source.id + "/backlinks?mentionsOnly=1";
+  const first = (await request(path)).body;
+  const outgoing = first.outgoingMentions ?? [];
+  expect(outgoing).toHaveLength(2);
+  expect(outgoing[0]).toEqual(
+    expect.objectContaining({
+      sourceNoteId: source.id,
+      sourceNoteTitle: "中心笔记",
+      targetNoteId: target.id,
+      targetNoteTitle: "出链目标",
+      matchText: "出链目标",
+      sourceVersion: source.version,
+    }),
+  );
+  expect(outgoing.map((m: { matchIndex: number }) => m.matchIndex)).toEqual([
+    source.contentMarkdown.indexOf("纯文本提及") + "纯文本提及".length,
+    source.contentMarkdown.lastIndexOf("出链目标"),
+  ]);
+  // 同一批纯文本出现从目标端看是 incoming，计数口径仍不含中心笔记的出链。
+  const targetPage = (await request(`/api/notes/${target.id}/backlinks?mentionsOnly=1`)).body;
+  expect(targetPage.outgoingMentions ?? []).toEqual([]);
+  expect(targetPage.unlinkedMentions).toHaveLength(2);
+  expect(targetPage.unlinkedMentions[0].sourceNoteId).toBe(source.id);
+  const counts = (await request(`/api/notes/${source.id}/backlink-counts`)).body.counts;
+  expect(counts.unlinkedMentions).toBe(0);
+});
+
 test("linking the second point on one line preserves both other occurrences and refreshes their offsets", async () => {
   const target = await createNote("知识管理");
   const prefix = "  📝 知识管理与";

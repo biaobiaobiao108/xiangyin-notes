@@ -5,9 +5,17 @@ import {
   type GraphNode,
   type GraphEdge,
 } from "../../shared/note-graph";
-import type { NoteBacklinksResponse, UnlinkedMention } from "../../shared/types";
+import type {
+  NoteBacklinksResponse,
+  OutgoingUnlinkedMention,
+  UnlinkedMention,
+} from "../../shared/types";
 
-export type MentionPoint = UnlinkedMention & { target: string; ordinal: number };
+export type MentionPoint = UnlinkedMention & {
+  target: string;
+  ordinal: number;
+  targetTitle?: string;
+};
 export type DisplayNode = GraphNode & { mention?: MentionPoint };
 const edgeKey = (edge: GraphEdge) => edge.source + ":" + edge.target;
 export const noteIds = (graph: GraphData) => graph.nodes.filter((n) => !n.mention).map((n) => n.id);
@@ -100,6 +108,47 @@ export function mergeMentions(
     edges: bounded.edges,
     mentions,
     mentionPages,
+    nodesFull: nodes.size >= GRAPH_NODE_LIMIT,
+    edgesTruncated: graph.edgesTruncated || bounded.truncated,
+  };
+}
+
+export function mergeOutgoingMentions(
+  graph: GraphData,
+  centerId: string,
+  items: readonly OutgoingUnlinkedMention[],
+): GraphData {
+  if (!items.length) return graph;
+  const nodes = new Map(graph.nodes.map((node) => [node.id, node]));
+  const edges = [...graph.edges];
+  // ordinal 按目标分别编号，种子取已有的同目标出链提及序号，接续时不跳号。
+  const seed = new Map<string, number>();
+  for (const { mention } of graph.nodes) {
+    if (mention?.sourceNoteId === centerId)
+      seed.set(mention.target, Math.max(seed.get(mention.target) ?? 0, mention.ordinal));
+  }
+  const counts = new Map(seed);
+  for (const item of items) {
+    if (nodes.size >= GRAPH_NODE_LIMIT) break;
+    const id = ["mention", item.targetNoteId, centerId, item.sourceVersion, item.matchIndex].join(
+      ":",
+    );
+    if (nodes.has(id)) continue;
+    const ordinal = (counts.get(item.targetNoteId) ?? 0) + 1;
+    counts.set(item.targetNoteId, ordinal);
+    nodes.set(id, {
+      id,
+      title: item.targetNoteTitle,
+      notebookName: item.targetNotebookName,
+      mention: { ...item, target: item.targetNoteId, targetTitle: item.targetNoteTitle, ordinal },
+    });
+    edges.push({ source: centerId, target: id, count: 1 });
+  }
+  const bounded = boundEdges(nodes, edges);
+  return {
+    ...graph,
+    nodes: [...nodes.values()],
+    edges: bounded.edges,
     nodesFull: nodes.size >= GRAPH_NODE_LIMIT,
     edgesTruncated: graph.edgesTruncated || bounded.truncated,
   };

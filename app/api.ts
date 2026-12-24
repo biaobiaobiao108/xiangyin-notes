@@ -348,7 +348,7 @@ export const api = {
       { signal },
     ),
   getGraphMentions: (id: string, signal: AbortSignal, cursor?: string) =>
-    request<Pick<NoteBacklinksResponse, "unlinkedMentions" | "nextCursor">>(
+    request<Pick<NoteBacklinksResponse, "unlinkedMentions" | "nextCursor" | "outgoingMentions">>(
       `/api/notes/${id}/backlinks?mentionsOnly=1${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
       { signal },
     ),

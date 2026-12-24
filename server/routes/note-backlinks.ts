@@ -2,6 +2,7 @@ import type {
   NoteBacklinkCountsResponse,
   NoteBacklinksResponse,
   NoteLinkSummary,
+  OutgoingUnlinkedMention,
   UnlinkedMention,
 } from "../../shared/types";
 import {
@@ -168,6 +169,67 @@ function readBacklinkCandidateContent(
   return contents;
 }
 
+type CenterNoteRow = {
+  id: string;
+  title: string;
+  content_markdown: string;
+  notebook_name: string;
+  version: number;
+  updated_at: number;
+};
+
+// 图谱以中心笔记展示时，正文里写出他篇标题的纯文本提及也要成点。
+// 候选标题必须在本篇正文里以原文出现（search_contains），逐个用
+// iterateUnlinkedMentionsInMarkdown 复核，已链接、代码块和链接内的出现天然排除。
+function listOutgoingMentions(
+  database: SqliteDatabase,
+  userId: string,
+  center: CenterNoteRow,
+): OutgoingUnlinkedMention[] {
+  if (!center.content_markdown || center.content_markdown.length > BACKLINK_SCAN_CHAR_LIMIT)
+    return [];
+  const candidates = all<{ id: string; title: string; notebook_name: string }>(
+    database,
+    `
+      SELECT n.id, n.title, nb.name AS notebook_name
+      FROM notes n
+      JOIN notebooks nb ON n.notebook_id = nb.id AND nb.user_id = n.user_id
+      WHERE n.user_id = ? AND n.deleted_at IS NULL AND n.id != ?
+        AND length(n.title) >= 2 AND search_contains(?, n.title)
+      ORDER BY n.updated_at DESC, n.id DESC
+      LIMIT ?
+    `,
+    userId,
+    center.id,
+    center.content_markdown,
+    BACKLINK_CANDIDATE_LIMIT + 1,
+  );
+  const mentions: OutgoingUnlinkedMention[] = [];
+  for (const candidate of candidates) {
+    if (mentions.length >= BACKLINK_MENTION_LIMIT) break;
+    for (const mention of iterateUnlinkedMentionsInMarkdown(
+      center.content_markdown,
+      candidate.title,
+    )) {
+      if (mentions.length >= BACKLINK_MENTION_LIMIT) break;
+      mentions.push({
+        sourceNoteId: center.id,
+        sourceNoteTitle: center.title,
+        sourceNotebookName: center.notebook_name,
+        ...contextSnippetWithOffset(center.content_markdown, mention.start, mention.end),
+        matchIndex: mention.start,
+        matchText: mention.matchText,
+        sourceVersion: center.version,
+        updatedAt: center.updated_at,
+        targetNoteId: candidate.id,
+        targetNoteTitle: candidate.title,
+        targetNotebookName: candidate.notebook_name,
+      });
+    }
+  }
+  return mentions;
+}
+
 function countUnlinkedMentions(
   database: SqliteDatabase,
   userId: string,
@@ -261,9 +323,12 @@ export async function handleNoteBacklinksRoute(
     return database.transaction(() => {
       const mentionsOnly = subresource === "backlinks" && url.searchParams.has("mentionsOnly");
       const note = mentionsOnly
-        ? first<{ id: string; title: string }>(
+        ? first<CenterNoteRow>(
             database,
-            "SELECT id,title FROM notes WHERE user_id=? AND id=? AND deleted_at IS NULL",
+            `SELECT n.id, n.title, n.content_markdown, nb.name AS notebook_name, n.version, n.updated_at
+             FROM notes n
+             JOIN notebooks nb ON n.notebook_id = nb.id AND nb.user_id = n.user_id
+             WHERE n.user_id=? AND n.id=? AND n.deleted_at IS NULL`,
             user.id,
             id,
           )
@@ -446,7 +511,15 @@ export async function handleNoteBacklinksRoute(
               }),
             ).toString("base64url")
           : null;
-      if (mentionsOnly) return json({ unlinkedMentions, nextCursor });
+      // 出链提及只在首屏计算，续页沿用 incoming 游标，避免重复扫描正文。
+      if (mentionsOnly)
+        return json({
+          unlinkedMentions,
+          nextCursor,
+          ...(cursorValue
+            ? {}
+            : { outgoingMentions: listOutgoingMentions(database, user.id, note) }),
+        });
       const payload: NoteBacklinksResponse = {
         linkedReferences,
         unlinkedMentions,

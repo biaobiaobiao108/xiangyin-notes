@@ -4,6 +4,7 @@ import { cleanSnippetForDisplay, cleanDisplayTitle } from "./backlink-display";
 import {
   mergeGraph,
   mergeMentions,
+  mergeOutgoingMentions,
   noteIds,
   type GraphData,
   type MentionPoint,
@@ -86,6 +87,11 @@ export async function refreshGraphAfterLink(
       cursor = refreshed.nextCursor ?? undefined;
       if (!cursor || result.nodesFull) break;
     }
+  }
+  if (!result.nodesFull) {
+    const outgoing = await api.getGraphMentions(source, signal);
+    if (outgoing.outgoingMentions?.length)
+      result = mergeOutgoingMentions(result, source, outgoing.outgoingMentions);
   }
   return result;
 }
