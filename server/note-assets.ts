@@ -74,7 +74,13 @@ export function rewriteMarkdownAssetDestinations(
     // Keep the Markdown syntax and vary just the UUID so the lexer identifies
     // the exact occurrence used as a destination, even when the same URL is prose.
     const marker = prefix + edits.size.toString(16).padStart(12, "0");
-    edits.set(marker, { start, end: start + raw.length, value });
+    // 图片 URL 后的 ?w=&h= 是应用内显示尺寸，导出为本地相对路径后必须去掉，
+    // 否则解压出的文件路径对不上。查询串以空白或 Markdown 分隔符结尾。
+    let end = start + raw.length;
+    if (markdown[end] === "?" || markdown[end] === "#") {
+      while (end < markdown.length && !/[\s)\">]/.test(markdown[end]!)) end++;
+    }
+    edits.set(marker, { start, end, value });
     return raw.slice(0, -36) + marker;
   });
   if (!edits.size) return markdown;

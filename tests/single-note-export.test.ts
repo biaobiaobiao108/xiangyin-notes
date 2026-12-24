@@ -102,7 +102,7 @@ test("exports one note as ZIP with relative attachment links offline-readable", 
     const noteId = createNote(database, user.id, inbox.id, "带图笔记", "");
     database
       .query("UPDATE notes SET content_markdown = ? WHERE id = ?")
-      .run(`![图片](/api/assets/${assetId})`, noteId);
+      .run(`![图片](/api/assets/${assetId}?w=320&h=240)`, noteId);
     const request = new Request(`http://xiangying.test/api/notes/${noteId}/export?format=zip`);
     const response = await handleExportRoute(
       {
