@@ -269,11 +269,11 @@
     content: "";
     position: absolute;
     inset: auto 0 0;
-    height: calc(100% + 32px);
+    height: calc(100% + 14px);
     background: linear-gradient(
       to top,
-      var(--canvas) calc(env(safe-area-inset-bottom) + 62px),
-      transparent calc(env(safe-area-inset-bottom) + 94px)
+      var(--canvas) calc(env(safe-area-inset-bottom) + 56px),
+      transparent calc(env(safe-area-inset-bottom) + 76px)
     );
     pointer-events: none;
     z-index: -1;
