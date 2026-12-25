@@ -333,3 +333,20 @@
     left: 8px;
   }
 }
+.graph-match {
+  display: block;
+  width: 100%;
+  padding: 8px 4px;
+  text-align: left;
+  color: var(--ink);
+  font-size: var(--text-body);
+  overflow-wrap: anywhere;
+}
+.graph-match small {
+  display: block;
+  color: var(--accent-ink);
+  font-size: var(--text-meta);
+}
+.graph-match:hover {
+  background: var(--surface-hover);
+}

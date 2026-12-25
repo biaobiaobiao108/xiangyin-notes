@@ -46,6 +46,59 @@ export async function noteGraph(
     id,
   );
   if (!center) return jsonError(404, "NOTE_NOT_FOUND", "笔记不存在");
+  if (url.searchParams.has("tags")) {
+    const nodes = all<GraphNode>(
+      database,
+      `SELECT 'tag:' || tag_normalized AS id, '#' || tag AS title, '标签' AS notebookName, tag_normalized AS tagKey FROM note_tags WHERE user_id=? AND note_id=? ORDER BY position LIMIT ?`,
+      userId,
+      id,
+      GRAPH_NODE_LIMIT,
+    );
+    return json({
+      nodes: [center, ...nodes],
+      edges: nodes.map((n) => ({ source: n.id, target: id, count: 1 })),
+      nextOffset: null,
+      truncated: nodes.length === GRAPH_NODE_LIMIT,
+    });
+  }
+  const tag = url.searchParams.get("tag");
+  if (tag !== null) {
+    const notes = all<GraphNode>(
+      database,
+      `SELECT ${nodeFields} FROM note_tags t JOIN notes n ON n.id=t.note_id AND n.user_id=t.user_id ${notebookJoin}
+      WHERE t.user_id=? AND t.tag_normalized=? AND n.deleted_at IS NULL AND n.id<>?
+      ORDER BY n.updated_at DESC,n.id LIMIT 101 OFFSET ?`,
+      userId,
+      tag,
+      id,
+      offset,
+    );
+    return json({
+      notes: notes.slice(0, 100),
+      nextOffset: notes.length > 100 ? offset + 100 : null,
+    });
+  }
+  if (url.searchParams.has("related")) {
+    const notes = all<GraphNode & { labels: string }>(
+      database,
+      `SELECT ${nodeFields}, json_group_array(a.tag ORDER BY a.position) AS labels
+      FROM note_tags a JOIN note_tags t ON t.user_id=a.user_id AND t.tag_normalized=a.tag_normalized
+      JOIN notes n ON n.id=t.note_id AND n.user_id=t.user_id ${notebookJoin}
+      WHERE a.user_id=? AND a.note_id=? AND n.id<>a.note_id AND n.deleted_at IS NULL
+      AND n.id NOT IN (SELECT target_note_id FROM note_links WHERE user_id=? AND source_note_id=? AND target_note_id IS NOT NULL UNION SELECT source_note_id FROM note_links WHERE user_id=? AND target_note_id=?)
+      GROUP BY n.id ORDER BY count(*) DESC,n.updated_at DESC,n.id LIMIT 5`,
+      userId,
+      id,
+      userId,
+      id,
+      userId,
+      id,
+    );
+    return json({
+      notes: notes.map(({ labels, ...note }) => ({ ...note, tags: JSON.parse(labels) })),
+      nextOffset: null,
+    });
+  }
   if (url.searchParams.has("references")) {
     return database.transaction(() => {
       // 笔记及其链接在同一事务中写入，分页版本和引用也必须取自同一快照。

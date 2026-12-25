@@ -532,7 +532,10 @@ test("graph isolates other users, including explicit expansion IDs", async () =>
       "INSERT INTO notes(id,user_id,notebook_id,title,created_at,updated_at) VALUES(?,'foreign','b','private',1,1)",
     )
     .run(foreign);
-  const root = await createNote("本地", `[[${foreign}|外部]]`);
+  database.query("INSERT INTO note_tags VALUES(?, 'foreign', 'shared','shared',0)").run(foreign);
+  const root = await createNote("本地", `[[${foreign}|外部]] #shared`);
+  for (const query of ["tag=shared", "related"])
+    expect((await request("/api/notes/" + root.id + "/graph?" + query)).body.notes).toEqual([]);
   const path = "/api/notes/" + root.id + "/graph";
   expect((await request(path, "POST", { visible: [foreign] })).body).toMatchObject({
     nodes: [{ id: root.id }],
@@ -744,4 +747,45 @@ test("linking excludes existing destinations, reference labels and escaped openi
     markdown.replace("| Alpha |", "| [[" + target.id + "\\|Alpha]] |"),
   );
   expect((await request(path + "/backlinks")).body.linkedReferences).toHaveLength(1);
+});
+
+test("graph tags group normalized labels and rank unlinked notes", async () => {
+  const root = await createNote("中心", "#One #two #one");
+  const best = await createNote("最佳", "#one #two");
+  const other = await createNote("其他", "#two");
+  await createNote("引用", `#one [[${root.id}|中心]]`);
+  const path = "/api/notes/" + root.id + "/graph?";
+  expect((await request(path + "tags")).body.nodes.map((n: { title: string }) => n.title)).toEqual([
+    "中心",
+    "#One",
+    "#two",
+  ]);
+  expect((await request(path + "related")).body.notes.map((n: { id: string }) => n.id)).toEqual([
+    best.id,
+    other.id,
+  ]);
+  expect((await request(path + "tag=one")).body.notes).toHaveLength(2);
+});
+
+test("graph tag pages exclude trash and cap recommendations", async () => {
+  const root = await createNote("分页", "#shared");
+  const insert = database.query(
+    "INSERT INTO notes(id,user_id,notebook_id,created_at,updated_at,deleted_at) SELECT ?, user_id,notebook_id,1,?,? FROM notes WHERE id=?",
+  );
+  const tag = database.query(
+    "INSERT INTO note_tags SELECT id,user_id,'shared','shared',0 FROM notes WHERE id=?",
+  );
+  for (let i = 0; i < 102; i++) {
+    const id = crypto.randomUUID();
+    insert.run(id, i, i === 101 ? 1 : null, root.id);
+    tag.run(id);
+  }
+  const path = "/api/notes/" + root.id + "/graph?";
+  const first = (await request(path + "tag=shared")).body;
+  expect(first.notes).toHaveLength(100);
+  expect(first.nextOffset).toBe(100);
+  const last = (await request(path + "tag=shared&offset=100")).body;
+  expect(last.notes).toHaveLength(1);
+  expect(last.nextOffset).toBeNull();
+  expect((await request(path + "related")).body.notes).toHaveLength(5);
 });

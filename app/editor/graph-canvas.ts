@@ -78,6 +78,7 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
     order: number[] = [],
     neighbors: Set<number>[] = [];
   let edges: [number, number][] = [];
+  let dotted: [number, number][] = [];
   let dashed: [number, number][] = [];
   const screen: Point[] = [];
   const grid = new Map<number, number[]>();
@@ -283,14 +284,14 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
       ctx.strokeStyle = active ? colors.accent : colors.muted;
       const density = edges.length + dashed.length > 300 ? 0.6 : 1;
       const arrows = new Path2D();
-      for (const group of [edges, dashed]) {
+      for (const group of [edges, dashed, dotted]) {
         if (!group.length) continue;
         const mention = group === dashed;
         const normal = density * (mention ? 0.72 : 0.42);
         ctx.globalAlpha = active ? 0.92 * weight : normal + (0.14 - normal) * strength;
         // 大量加粗的虚线曲线会拖慢画布缩放，提及用颜色和箭头突出方向。
         ctx.lineWidth = active && !mention ? 1.6 : 1;
-        ctx.setLineDash(mention ? [5, 4] : []);
+        ctx.setLineDash(mention ? [5, 4] : group === dotted ? [1, 3] : []);
         ctx.beginPath();
         for (const [a, b] of group) {
           if (active && a !== index && b !== index) continue;
@@ -313,7 +314,7 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
             };
             ctx.quadraticCurveTo(from.x, from.y, q.x, q.y);
           } else ctx.lineTo(q.x, q.y);
-          if (active) {
+          if (active && group !== dotted) {
             if (distance(p, q) < radius(a) + radius(b) + 10) continue;
             const length = distance(from, q);
             const dx = (q.x - from.x) / length,
@@ -338,7 +339,14 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
         ctx.globalAlpha = 1 - 0.62 * dim(i);
         ctx.fillStyle = !i ? colors.accent : mentions[i] ? colors.muted : colors.ink;
         ctx.beginPath();
-        ctx.arc(x, y, r, 0, Math.PI * 2);
+        if (ids[i].startsWith("tag:")) {
+          ctx.fillStyle = colors.accent;
+          ctx.moveTo(x, y - r - 1);
+          ctx.lineTo(x + r + 1, y);
+          ctx.lineTo(x, y + r + 1);
+          ctx.lineTo(x - r - 1, y);
+          ctx.closePath();
+        } else ctx.arc(x, y, r, 0, Math.PI * 2);
         ctx.fill();
         if (highlight && i) {
           ctx.globalAlpha = highlight;
@@ -486,18 +494,19 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
     neighbors = ids.map(() => new Set<number>());
     edges = [];
     dashed = [];
+    dotted = [];
     for (const e of graph.edges) {
       const a = indices.get(e.source)!,
         b = indices.get(e.target)!;
       neighbors[a].add(b);
       neighbors[b].add(a);
-      (mentions[a] ? dashed : edges).push([a, b]);
+      (graph.nodes[a].tagKey ? dotted : mentions[a] ? dashed : edges).push([a, b]);
     }
     order = ids.map((_, i) => i).sort((a, b) => neighbors[b].size - neighbors[a].size);
     send({
       type: "layout",
       ids,
-      edges: edges.concat(dashed),
+      edges: edges.concat(dashed, dotted),
       anchor: indices.get(anchorId) ?? 0,
       reduced: reduced.matches,
     });

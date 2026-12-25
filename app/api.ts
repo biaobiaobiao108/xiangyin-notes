@@ -20,7 +20,7 @@ import type {
   WorkspaceSession,
 } from "../shared/types";
 import { normalizeNoteId } from "../shared/note-id";
-import type { GraphPage, GraphReferencesPage } from "../shared/note-graph";
+import type { GraphMatches, GraphPage, GraphReferencesPage } from "../shared/note-graph";
 import { createUuid } from "./uuid";
 
 export class ApiError extends Error {
@@ -341,6 +341,13 @@ export const api = {
     request<GraphPage>(
       `/api/notes/${id}/graph?offset=${offset}`,
       visible.length ? { method: "POST", body: JSON.stringify({ visible }), signal } : { signal },
+    ),
+  getGraphTags: (id: string, signal: AbortSignal) =>
+    request<GraphPage>(`/api/notes/${id}/graph?tags`, { signal }),
+  getGraphMatches: (id: string, tag: string | undefined, offset: number, signal: AbortSignal) =>
+    request<GraphMatches>(
+      `/api/notes/${id}/graph?${tag === undefined ? "related" : "tag=" + encodeURIComponent(tag)}&offset=${offset}`,
+      { signal },
     ),
   getGraphReferences: (id: string, offset: number, signal: AbortSignal, version?: string | null) =>
     request<GraphReferencesPage>(

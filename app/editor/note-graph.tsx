@@ -1,3 +1,4 @@
+import { GraphMatchesList, showGraphTags } from "./graph-tags";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { Expand, Minus, Plus, X, ExternalLink, Network, Focus } from "lucide-react";
 import type { GraphNode, GraphReference } from "../../shared/note-graph";
@@ -8,6 +9,7 @@ import { cleanDisplayTitle, highlightSnippetParts } from "./backlink-display";
 import { useGraphExit } from "./use-graph-exit";
 import { attachGraph } from "./graph-canvas";
 import {
+  withoutTags,
   mergeGraph,
   mergeMentions,
   mergeOutgoingMentions,
@@ -144,9 +146,15 @@ export default function NoteGraph({
   onCount,
   onBacklinkCountChange,
 }: Props) {
+  const [tags, setTags] = useState(showGraphTags);
   const [center, setCenter] = useState(noteId);
   const [graph, setGraph] = useState<GraphData | null>(null);
-  const [query, setQuery] = useState<{ id: string; offset: number; cursor?: string }>({
+  const [query, setQuery] = useState<{
+    id: string;
+    offset: number;
+    cursor?: string;
+    tagsOnly?: boolean;
+  }>({
     id: noteId,
     offset: 0,
   });
@@ -160,7 +168,10 @@ export default function NoteGraph({
   const select = useEffectEvent(onSelect);
   const open = useEffectEvent(onOpen);
   const count = useEffectEvent((next: GraphData) =>
-    onCount(new Set(next.nodes.map(sourceId)).size, next.nodes.filter((n) => n.mention).length),
+    onCount(
+      new Set(next.nodes.filter((n) => !n.tagKey).map(sourceId)).size,
+      next.nodes.filter((n) => n.mention).length,
+    ),
   );
   useLayoutEffect(() => {
     if (graph) count(graph);
@@ -175,6 +186,7 @@ export default function NoteGraph({
     const timer = setTimeout(() => setNotice(""), 4000);
     return () => clearTimeout(timer);
   }, [notice]);
+  const tagsEnabled = useEffectEvent(() => tags);
   const current = useEffectEvent(() => graph);
   const ready = !!graph;
   const detail = useRef<HTMLElement>(null);
@@ -194,6 +206,11 @@ export default function NoteGraph({
       let next = current();
       let scanning = query.cursor !== undefined;
       try {
+        if (query.tagsOnly && next) {
+          const page = await api.getGraphTags(center, signal);
+          if (!signal.aborted) setGraph({ ...mergeGraph(next, page), offsets: next.offsets });
+          return;
+        }
         if (!scanning) {
           const page = await api.getGraph(
             query.id,
@@ -203,6 +220,12 @@ export default function NoteGraph({
           );
           if (signal.aborted) return;
           next = mergeGraph(next, page);
+          if (tagsEnabled() && query.id === center && query.offset === 0) {
+            const tagPage = await api.getGraphTags(center, signal);
+            if (signal.aborted) return;
+            const offsets = next.offsets;
+            next = { ...mergeGraph(next, tagPage), offsets };
+          }
           setGraph(next);
         }
         if (!next || next.nodesFull || query.offset !== 0) return;
@@ -252,13 +275,13 @@ export default function NoteGraph({
     }
     void fetchGraph();
     return () => controller.abort();
-  }, [query]);
+  }, [query, center]);
   useLayoutEffect(() => {
     if (!ready) return;
     const canvas = canvasRef.current!;
     const instance = attachGraph(canvas, {
       select,
-      open,
+      open: (id) => (id.startsWith("tag:") ? select(id) : open(id)),
       scale: (value) => {
         const label = zoomLabel.current;
         if (label && label.textContent !== value + "%") label.textContent = value + "%";
@@ -355,7 +378,11 @@ export default function NoteGraph({
   function retry() {
     if (error === "图谱布局失败") reset(center);
     else if (error === "提及加载失败") load(query.id, 0, query.cursor ?? "");
-    else load(query.id, query.offset);
+    else if (query.tagsOnly) {
+      setLoading(true);
+      setError(null);
+      setQuery({ ...query });
+    } else load(query.id, query.offset);
   }
   const next = graph?.offsets.get(center);
   const expansion = node && graph?.offsets.get(node.id);
@@ -414,6 +441,29 @@ export default function NoteGraph({
             </div>
           </div>
           <div className="graph-actions">
+            <label>
+              <input
+                type="checkbox"
+                checked={tags}
+                disabled={loading || !!pending}
+                onChange={() => {
+                  onSelect(null);
+                  if (tags) setGraph(withoutTags(graph));
+                  else {
+                    setLoading(true);
+                    setError(null);
+                    setQuery({ id: center, offset: 0, tagsOnly: true });
+                  }
+                  setTags(!tags);
+                  try {
+                    localStorage.setItem("xiangying_graph_tags", tags ? "off" : "on");
+                  } catch (error) {
+                    console.warn(error);
+                  }
+                }}
+              />
+              显示标签
+            </label>
             {graph.nodes.some((n) => n.mention) && (
               <span className="graph-mention-key">未链接提及</span>
             )}
@@ -462,32 +512,36 @@ export default function NoteGraph({
                     {node.mention && " · 第 " + node.mention.ordinal + " 处提及"}
                   </small>
                   <div className="graph-buttons">
-                    <button
-                      className="graph-icon-button"
-                      aria-label={`打开笔记：${cleanDisplayTitle(node.title)}`}
-                      onClick={() => onOpen(sourceId(node))}
-                    >
-                      <ExternalLink size={15} strokeWidth={1.8} />
-                    </button>
-                    {!node.mention && !graph.nodesFull && expansion !== null && (
-                      <button
-                        className="graph-icon-button"
-                        aria-label={expansion ? "继续展开关联" : "展开关联"}
-                        disabled={loading || !!pending}
-                        onClick={() => load(node.id, expansion ?? 0)}
-                      >
-                        <Network size={15} strokeWidth={1.8} />
-                      </button>
-                    )}
-                    {sourceId(node) !== center && (
-                      <button
-                        className="graph-icon-button"
-                        aria-label="以此笔记为中心"
-                        disabled={!!pending}
-                        onClick={() => reset(sourceId(node))}
-                      >
-                        <Focus size={15} strokeWidth={1.8} />
-                      </button>
+                    {!node.tagKey && (
+                      <>
+                        <button
+                          className="graph-icon-button"
+                          aria-label={`打开笔记：${cleanDisplayTitle(node.title)}`}
+                          onClick={() => onOpen(sourceId(node))}
+                        >
+                          <ExternalLink size={15} strokeWidth={1.8} />
+                        </button>
+                        {!node.mention && !graph.nodesFull && expansion !== null && (
+                          <button
+                            className="graph-icon-button"
+                            aria-label={expansion ? "继续展开关联" : "展开关联"}
+                            disabled={loading || !!pending}
+                            onClick={() => load(node.id, expansion ?? 0)}
+                          >
+                            <Network size={15} strokeWidth={1.8} />
+                          </button>
+                        )}
+                        {sourceId(node) !== center && (
+                          <button
+                            className="graph-icon-button"
+                            aria-label="以此笔记为中心"
+                            disabled={!!pending}
+                            onClick={() => reset(sourceId(node))}
+                          >
+                            <Focus size={15} strokeWidth={1.8} />
+                          </button>
+                        )}
+                      </>
                     )}
                   </div>
                   <button
@@ -510,7 +564,31 @@ export default function NoteGraph({
               >
                 <div ref={scroll} id="graph-references" className="floating-scrollbar-target">
                   {node.id !== center && moreMentions(node.id)}
-                  {node.mention ? (
+                  {!node.mention && (
+                    <GraphMatchesList
+                      key={node.id}
+                      node={node}
+                      center={center}
+                      onOpen={onOpen}
+                      disabled={loading || !!pending || graph.nodesFull}
+                      offset={expansion}
+                      expand={(page) =>
+                        setGraph(
+                          mergeGraph(graph, {
+                            nodes: [node, ...page.notes],
+                            edges: page.notes.map((n) => ({
+                              source: node.id,
+                              target: n.id,
+                              count: 1,
+                            })),
+                            nextOffset: page.nextOffset,
+                            truncated: false,
+                          }),
+                        )
+                      }
+                    />
+                  )}
+                  {node.tagKey ? null : node.mention ? (
                     <GraphMention
                       match={node.mention}
                       title={
