@@ -22,6 +22,7 @@ export const noteIds = (graph: GraphData) =>
   graph.nodes.filter((n) => !n.mention && !n.tagKey).map((n) => n.id);
 export const sourceId = (node: DisplayNode) => node.mention?.sourceNoteId ?? node.id;
 export type GraphData = {
+  loadedOffset?: number;
   nodes: DisplayNode[];
   edges: GraphEdge[];
   offsets: Map<string, number | null>;
@@ -161,3 +162,23 @@ export type LayoutInput =
   | { type: "layout"; ids: string[]; edges: [number, number][]; anchor: number; reduced: boolean }
   | { type: "drag"; index: number; point: Point | null };
 export type LayoutFrame = { positions: Float32Array; done: boolean };
+
+// 两层查询返回截至当前页的完整快照，新增直接邻居可替换原先占位的二层节点。
+export function graphSnapshot(page: GraphPage, offset: number, previous: GraphData | null) {
+  const base = mergeGraph(null, page);
+  if (!previous) return { ...base, loadedOffset: offset };
+  const mentions = previous.nodes.filter((n) => n.mention);
+  const ids = new Set(mentions.map((n) => n.id));
+  const merged = mergeGraph(base, {
+    nodes: [page.nodes[0], ...mentions],
+    edges: previous.edges.filter((e) => ids.has(e.source) || ids.has(e.target)),
+    nextOffset: page.nextOffset,
+    truncated: false,
+  });
+  return {
+    ...merged,
+    loadedOffset: offset,
+    mentions: previous.mentions,
+    mentionPages: previous.mentionPages,
+  };
+}

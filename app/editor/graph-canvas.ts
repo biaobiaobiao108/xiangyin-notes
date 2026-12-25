@@ -199,9 +199,11 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
   const radius = (i: number) =>
     i === 0
       ? 10
-      : mentions[i]
-        ? 3
-        : Math.max(4, Math.min(6, 3.5 + Math.sqrt(neighbors[i]?.size ?? 0) * 0.9));
+      : !neighbors[0]?.has(i) && scale < 0.4 && ids.length > 100
+        ? Math.max(1, scale * 10)
+        : mentions[i]
+          ? 3
+          : Math.max(4, Math.min(6, 3.5 + Math.sqrt(neighbors[i]?.size ?? 0) * 0.9));
   function flushDrag() {
     if (!pendingDrag) return;
     send({ type: "drag", index: drag, point: pendingDrag });
@@ -282,7 +284,7 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
     function drawLinks(index: number, weight: number) {
       const active = index >= 0;
       ctx.strokeStyle = active ? colors.accent : colors.muted;
-      const density = edges.length + dashed.length > 300 ? 0.6 : 1;
+      const density = edges.length + dashed.length + dotted.length > 300 ? 0.6 : 1;
       const arrows = new Path2D();
       for (const group of [edges, dashed, dotted]) {
         if (!group.length) continue;
@@ -290,7 +292,7 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
         const normal = density * (mention ? 0.72 : 0.42);
         ctx.globalAlpha = active ? 0.92 * weight : normal + (0.14 - normal) * strength;
         // 大量加粗的虚线曲线会拖慢画布缩放，提及用颜色和箭头突出方向。
-        ctx.lineWidth = active && !mention ? 1.6 : 1;
+        ctx.lineWidth = group === dotted && density < 1 ? 0.5 : active && !mention ? 1.6 : 1;
         ctx.setLineDash(mention ? [5, 4] : group === dotted ? [1, 3] : []);
         ctx.beginPath();
         for (const [a, b] of group) {
@@ -336,7 +338,7 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
         const { x, y } = screen[i],
           r = radius(i);
         const highlight = weights.get(i) ?? 0;
-        ctx.globalAlpha = 1 - 0.62 * dim(i);
+        ctx.globalAlpha = (1 - 0.62 * dim(i)) * (r < 3 && !highlight ? 0.62 : 1);
         ctx.fillStyle = !i ? colors.accent : mentions[i] ? colors.muted : colors.ink;
         ctx.beginPath();
         if (ids[i].startsWith("tag:")) {
@@ -500,9 +502,14 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
         b = indices.get(e.target)!;
       neighbors[a].add(b);
       neighbors[b].add(a);
-      (graph.nodes[a].tagKey ? dotted : mentions[a] ? dashed : edges).push([a, b]);
+      // 从笔记端起笔，避免同一标签的点线在缩小时形成同心圆。
+      if (graph.nodes[a].tagKey) dotted.push([b, a]);
+      else (mentions[a] ? dashed : edges).push([a, b]);
     }
-    order = ids.map((_, i) => i).sort((a, b) => neighbors[b].size - neighbors[a].size);
+    const layer = (i: number) => (i === 0 ? 0 : neighbors[0].has(i) ? 1 : 2);
+    order = ids
+      .map((_, i) => i)
+      .sort((a, b) => layer(a) - layer(b) || neighbors[b].size - neighbors[a].size);
     send({
       type: "layout",
       ids,

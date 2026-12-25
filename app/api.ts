@@ -337,13 +337,8 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify({ ids, expectedIds }),
     }),
-  getGraph: (id: string, offset: number, visible: string[], signal: AbortSignal) =>
-    request<GraphPage>(
-      `/api/notes/${id}/graph?offset=${offset}`,
-      visible.length ? { method: "POST", body: JSON.stringify({ visible }), signal } : { signal },
-    ),
-  getGraphTags: (id: string, signal: AbortSignal) =>
-    request<GraphPage>(`/api/notes/${id}/graph?tags`, { signal }),
+  getGraph: (id: string, offset: number, signal: AbortSignal) =>
+    request<GraphPage>(`/api/notes/${id}/graph?depth=2&offset=${offset}`, { signal }),
   getGraphMatches: (id: string, tag: string | undefined, offset: number, signal: AbortSignal) =>
     request<GraphMatches>(
       `/api/notes/${id}/graph?${tag === undefined ? "related" : "tag=" + encodeURIComponent(tag)}&offset=${offset}`,

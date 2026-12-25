@@ -9,10 +9,9 @@ import { cleanDisplayTitle, highlightSnippetParts } from "./backlink-display";
 import { useGraphExit } from "./use-graph-exit";
 import { attachGraph } from "./graph-canvas";
 import {
-  mergeGraph,
+  graphSnapshot,
   mergeMentions,
   mergeOutgoingMentions,
-  noteIds,
   sourceId,
   type MentionPoint,
   type GraphData,
@@ -204,20 +203,11 @@ export default function NoteGraph({
       let scanning = query.cursor !== undefined;
       try {
         if (!scanning) {
-          const page = await api.getGraph(
-            query.id,
-            query.offset,
-            next ? noteIds(next) : [],
-            signal,
-          );
+          const page = await api.getGraph(query.id, query.offset, signal);
           if (signal.aborted) return;
-          next = mergeGraph(next, page);
-          if (query.id === center && query.offset === 0) {
-            const tagPage = await api.getGraphTags(center, signal);
-            if (signal.aborted) return;
-            const offsets = next.offsets;
-            next = { ...mergeGraph(next, tagPage), offsets };
-          }
+          next = graphSnapshot(page, query.offset, next);
+          if (selectedRef.current && !next.nodes.some((n) => n.id === selectedRef.current))
+            select(null);
           setGraph(next);
         }
         if (!next || next.nodesFull || query.offset !== 0) return;
@@ -267,7 +257,7 @@ export default function NoteGraph({
     }
     void fetchGraph();
     return () => controller.abort();
-  }, [query, center]);
+  }, [query]);
   useLayoutEffect(() => {
     if (!ready) return;
     const canvas = canvasRef.current!;
@@ -329,10 +319,10 @@ export default function NoteGraph({
         for (const id of [match.target, match.sourceNoteId]) next.set(id, (next.get(id) ?? 0) + 1);
         return next;
       });
-      const next = await refreshGraphAfterLink(graph, match, signal);
+      const next = await refreshGraphAfterLink(graph, signal);
       if (signal.aborted) return;
       setGraph(next);
-      if (selectedRef.current === selected) {
+      if (selectedRef.current === selected && next.nodes.some((n) => n.id === match.sourceNoteId)) {
         onSelect(match.sourceNoteId);
         canvasRef.current?.focus({ preventScroll: true });
       } else if (selectedRef.current && !next.nodes.some((n) => n.id === selectedRef.current))
@@ -442,18 +432,15 @@ export default function NoteGraph({
               </button>
             )}
             {graph.edgesTruncated && !graph.nodesFull && <span role="status">已隐藏部分连线</span>}
-            {graph.nodesFull ? (
-              <span role="status">已达显示上限，选中笔记可切换中心</span>
-            ) : (
-              next != null && (
-                <button
-                  className="graph-action-button"
-                  disabled={loading || !!pending}
-                  onClick={() => load(center, next)}
-                >
-                  加载更多
-                </button>
-              )
+            {graph.nodesFull ? <span role="status">已达显示上限，选中笔记可切换中心</span> : null}
+            {next != null && (
+              <button
+                className="graph-action-button"
+                disabled={loading || !!pending}
+                onClick={() => load(center, next)}
+              >
+                加载更多
+              </button>
             )}
             {moreMentions(center)}
           </div>

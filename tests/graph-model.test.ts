@@ -1,5 +1,6 @@
 import { test, expect } from "bun:test";
 import {
+  graphSnapshot,
   mergeGraph,
   mergeMentions,
   mergeOutgoingMentions,
@@ -172,4 +173,15 @@ test("center tags do not enter visible note IDs or inflate note counts", () => {
   expect(graph.nodes).toHaveLength(2);
   expect(graph.edges).toHaveLength(1);
   expect(noteIds(graph)).toEqual(["0"]);
+});
+
+test("a cumulative neighborhood replaces stale second-level nodes but retains center mentions", () => {
+  const first = mergeOutgoingMentions(graphSnapshot(page(0, 1, 2), 0, null), "0", [
+    outgoing("8", 1),
+  ]);
+  const second = graphSnapshot(page(0, 2, 3), 100, first);
+  expect(noteIds(second)).toEqual(["0", "2", "3", "4"]);
+  expect(second.loadedOffset).toBe(100);
+  expect(second.nodes.at(-1)?.mention?.target).toBe("8");
+  expect(second.edges).toHaveLength(4);
 });

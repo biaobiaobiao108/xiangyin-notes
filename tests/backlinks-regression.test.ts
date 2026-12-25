@@ -537,6 +537,10 @@ test("graph isolates other users, including explicit expansion IDs", async () =>
   for (const query of ["tag=shared", "related"])
     expect((await request("/api/notes/" + root.id + "/graph?" + query)).body.notes).toEqual([]);
   const path = "/api/notes/" + root.id + "/graph";
+  expect((await request(path + "?depth=2")).body.nodes.map((n: { id: string }) => n.id)).toEqual([
+    root.id,
+    "tag:shared",
+  ]);
   expect((await request(path, "POST", { visible: [foreign] })).body).toMatchObject({
     nodes: [{ id: root.id }],
     edges: [],
@@ -559,6 +563,12 @@ test("graph paginates by distinct neighbors and connects new nodes to previously
     await createNote("来源" + i, `[[${root.id}|目标]] [[${first.id}|优先]]`);
   const path = "/api/notes/" + root.id + "/graph";
   const { body } = await request(path);
+  const deep = (await request(path + "?depth=2")).body;
+  expect(deep.nodes).toHaveLength(102);
+  expect(deep.nextOffset).toBe(100);
+  const full = (await request(path + "?depth=2&offset=100")).body;
+  expect(full.nextOffset).toBeNull();
+  expect(full.nodes).toHaveLength(102);
   expect(body.nodes).toHaveLength(101);
   expect(body.nodes[1].id).toBe(first.id);
   expect(body.nextOffset).toBe(100);
@@ -781,6 +791,7 @@ test("graph tag pages exclude trash and cap recommendations", async () => {
     tag.run(id);
   }
   const path = "/api/notes/" + root.id + "/graph?";
+  expect((await request(path + "depth=2")).body.nodes).toHaveLength(103);
   const first = (await request(path + "tag=shared")).body;
   expect(first.notes).toHaveLength(100);
   expect(first.nextOffset).toBe(100);
@@ -788,4 +799,44 @@ test("graph tag pages exclude trash and cap recommendations", async () => {
   expect(last.notes).toHaveLength(1);
   expect(last.nextOffset).toBeNull();
   expect((await request(path + "related")).body.notes).toHaveLength(5);
+});
+
+test("two-hop graph stops at second notes and tags and includes cross edges", async () => {
+  const far = await createNote("远端", "#private");
+  const c = await createNote("丙", `[[${far.id}|远端]] #extra`);
+  const b = await createNote("乙", `[[${c.id}|丙]] #private`);
+  const a = await createNote("甲", `[[${b.id}|乙]] #shared`);
+  const d = await createNote("丁", `#Shared #private [[${c.id}|丙]]`);
+  const result = await request("/api/notes/" + a.id + "/graph?depth=2");
+  expect(result.response.status).toBe(200);
+  expect(result.body.nodes.map((n: { id: string }) => n.id).sort()).toEqual(
+    [a.id, b.id, c.id, d.id, "tag:shared", "tag:private"].sort(),
+  );
+  expect(result.body.edges).toHaveLength(7);
+  expect(result.body.edges).toContainEqual({ source: "tag:private", target: d.id, count: 1 });
+});
+
+test("two-hop graph shares capacity across branches and retains paths under edge limits", async () => {
+  const root = await createNote("中心", "#hot #rare #one #two #three #four");
+  const rare = await createNote("小分支", "#rare");
+  const add = database.query(
+    "INSERT INTO notes(id,user_id,notebook_id,created_at,updated_at) SELECT ?,user_id,notebook_id,1,? FROM notes WHERE id=?",
+  );
+  const tag = database.query("INSERT INTO note_tags SELECT id,user_id,?,?,0 FROM notes WHERE id=?");
+  database.transaction(() => {
+    for (let i = 0; i < 1010; i++) {
+      const id = crypto.randomUUID();
+      add.run(id, i, root.id);
+      for (const label of ["hot", "one", "two", "three", "four"]) tag.run(label, label, id);
+    }
+  })();
+  const { body } = await request("/api/notes/" + root.id + "/graph?depth=2");
+  expect(body.nodes).toHaveLength(1000);
+  expect(body.edges).toHaveLength(4000);
+  expect(body.truncated).toBe(true);
+  expect(body.nodes.map((n: { id: string }) => n.id)).toContain(rare.id);
+  expect(
+    new Set(body.edges.flatMap((e: { source: string; target: string }) => [e.source, e.target]))
+      .size,
+  ).toBe(1000);
 });

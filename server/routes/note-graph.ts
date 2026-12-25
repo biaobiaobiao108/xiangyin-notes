@@ -1,3 +1,4 @@
+import { neighborhood } from "../graph-neighborhood";
 import { NOTE_SEARCH_REVISION_KEY } from "../db";
 import { NOTE_ID_PATTERN } from "../../shared/note-id";
 import {
@@ -134,6 +135,8 @@ export async function noteGraph(
       });
     })();
   }
+  const deep = url.searchParams.get("depth") === "2";
+  const limit = deep ? Math.min(offset + 100, GRAPH_NODE_LIMIT - 1) : 100;
   const neighbors = all<GraphNode>(
     database,
     `
@@ -145,7 +148,7 @@ export async function noteGraph(
       SELECT ${nodeFields} FROM related r JOIN notes n ON n.id = r.other ${notebookJoin}
       WHERE n.user_id = ? AND n.deleted_at IS NULL AND n.id != ?
       GROUP BY n.id ORDER BY (MIN(dir) != MAX(dir)) DESC, SUM(refs) DESC, n.updated_at DESC, n.id
-      LIMIT 101 OFFSET ?
+      LIMIT ? OFFSET ?
     `,
     userId,
     id,
@@ -153,8 +156,19 @@ export async function noteGraph(
     id,
     userId,
     id,
-    offset,
+    limit + 1,
+    deep ? 0 : offset,
   );
+  if (deep)
+    return json(
+      neighborhood(
+        database,
+        userId,
+        center,
+        neighbors.slice(0, limit),
+        neighbors.length > limit && limit < GRAPH_NODE_LIMIT - 1,
+      ),
+    );
   const nodes = [center, ...neighbors.slice(0, 100)];
   const ids = JSON.stringify([...new Set([...nodes.map((n) => n.id), ...visible])]);
   const edges = all<GraphEdge>(

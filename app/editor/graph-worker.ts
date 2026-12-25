@@ -1,6 +1,7 @@
 import {
   forceSimulation,
   forceLink,
+  forceRadial,
   forceManyBody,
   forceCollide,
   forceX,
@@ -91,6 +92,13 @@ self.onmessage = ({ data }: MessageEvent<LayoutInput>) => {
   for (const particle of particles) old.set(particle.id, particle);
   const anchor = old.get(data.ids[data.anchor]) ?? { x: 0, y: 0 };
   reduced = data.reduced;
+  const direct = new Set<number>();
+  for (const [a, b] of data.edges) if (!a || !b) direct.add(a || b);
+  const parents = new Map<number, number>();
+  for (const [a, b] of data.edges) {
+    if (direct.has(a) && b && !direct.has(b)) parents.set(b, a);
+    if (direct.has(b) && a && !direct.has(a)) parents.set(a, b);
+  }
   let added = 0;
   particles = data.ids.map((id, i) => {
     const existing = old.get(id);
@@ -100,19 +108,36 @@ self.onmessage = ({ data }: MessageEvent<LayoutInput>) => {
     const radius = 54 * Math.sqrt(++added + 1);
     return { id, x: anchor.x + radius * Math.cos(angle), y: anchor.y + radius * Math.sin(angle) };
   });
+  for (const [index, parent] of parents) {
+    const node = particles[index];
+    if (old.has(node.id)) continue;
+    const origin = particles[parent];
+    const angle = index * 2.39996323;
+    node.x = origin.x * 1.6 + 64 * Math.cos(angle);
+    node.y = origin.y * 1.6 + 64 * Math.sin(angle);
+  }
   // Warmup consumes about 20% of the steps. Leave ~62 visible frames at 60 Hz.
   const steps = reduced ? (particles.length <= 100 ? 48 : particles.length <= 500 ? 54 : 72) : 78;
   simulation.alphaDecay(1 - Math.pow(simulation.alphaMin(), 1 / steps));
   const pairs = new Map<number, { source: number; target: number }>();
   for (const [a, b] of data.edges)
     pairs.set(Math.min(a, b) * particles.length + Math.max(a, b), { source: a, target: b });
+  const firstRadius = Math.max(158, Math.sqrt(particles.length) * 15);
   simulation
     .nodes(particles)
     .force(
       "links",
       forceLink<Particle, SimulationLinkDatum<Particle>>([...pairs.values()])
-        .distance((l) => (l.source === particles[0] || l.target === particles[0] ? 158 : 94))
-        .strength(0.12),
+        .distance((l) =>
+          l.source === particles[0] || l.target === particles[0] ? firstRadius : 94,
+        )
+        .strength((l) => (l.source === particles[0] || l.target === particles[0] ? 0.24 : 0.12)),
+    )
+    .force(
+      "layers",
+      forceRadial<Particle>((_, i) => (direct.has(i) ? firstRadius : firstRadius * 2)).strength(
+        (_, i) => (direct.has(i) ? 0.6 : 0.012),
+      ),
     )
     .force("charge", forceManyBody().strength(-720).distanceMax(540))
     .force(
