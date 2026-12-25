@@ -54,6 +54,20 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
   const send = (message: LayoutInput) => worker.postMessage(message);
   const controller = new AbortController();
   const { signal } = controller;
+  const inputRoot = canvas.closest<HTMLElement>("dialog") ?? canvas;
+  // Pointer focus keeps graph shortcuts working without painting the canvas-wide ring.
+  inputRoot.addEventListener(
+    "pointerdown",
+    () => canvas.toggleAttribute("data-pointer-input", true),
+    {
+      capture: true,
+      signal,
+    },
+  );
+  inputRoot.addEventListener("keydown", () => canvas.removeAttribute("data-pointer-input"), {
+    capture: true,
+    signal,
+  });
   let width = 0,
     height = 0,
     scale = 1,

@@ -80,7 +80,7 @@
   opacity: 0.6;
   cursor: not-allowed;
 }
-.backlinks-dialog :is(button, canvas):focus-visible {
+.backlinks-dialog :is(button, canvas:not([data-pointer-input])):focus-visible {
   box-shadow: inset 0 0 0 2px var(--focus-ring);
 }
 .graph-wrap {
