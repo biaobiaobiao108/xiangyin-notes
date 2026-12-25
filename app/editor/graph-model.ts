@@ -161,25 +161,3 @@ export type LayoutInput =
   | { type: "layout"; ids: string[]; edges: [number, number][]; anchor: number; reduced: boolean }
   | { type: "drag"; index: number; point: Point | null };
 export type LayoutFrame = { positions: Float32Array; done: boolean };
-
-export function withoutTags(graph: GraphData): GraphData {
-  const neighbors = new Map<string, string[]>();
-  for (const n of graph.nodes) if (!n.tagKey) neighbors.set(n.id, []);
-  for (const { source, target } of graph.edges) {
-    if (!neighbors.has(source) || !neighbors.has(target)) continue;
-    neighbors.get(source)!.push(target);
-    neighbors.get(target)!.push(source);
-  }
-  const ids = new Set([graph.nodes[0].id]);
-  for (const id of ids) for (const other of neighbors.get(id) ?? []) ids.add(other);
-  const nodes = graph.nodes.filter((n) => ids.has(n.id));
-  return {
-    ...graph,
-    nodes,
-    edges: graph.edges.filter((e) => ids.has(e.source) && ids.has(e.target)),
-    offsets: new Map([...graph.offsets].filter(([id]) => ids.has(id))),
-    mentions: new Map([...graph.mentions].filter(([id]) => ids.has(id))),
-    mentionPages: new Map([...graph.mentionPages].filter(([id]) => ids.has(id))),
-    nodesFull: nodes.length >= GRAPH_NODE_LIMIT,
-  };
-}

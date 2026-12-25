@@ -1,6 +1,5 @@
 import { test, expect } from "bun:test";
 import {
-  withoutTags,
   mergeGraph,
   mergeMentions,
   mergeOutgoingMentions,
@@ -160,17 +159,17 @@ test("outgoing mentions link from the center with per-target ordinals and dedupe
   expect(continued.nodes.at(-1)?.mention?.ordinal).toBe(3);
 });
 
-test("tag expansion keeps linked neighbors and isolates tag identifiers", () => {
-  const graph = mergeGraph(null, page(0, 1, 1));
+test("center tags do not enter visible note IDs or inflate note counts", () => {
+  const center = page(0, 1, 0).nodes[0];
   const tag = { id: "tag:x", tagKey: "x", title: "#x", notebookName: "标签" };
   const batch = {
-    nodes: [tag, ...page(0, 1, 2).nodes],
-    edges: ["0", "1", "2"].map((target) => ({ source: tag.id, target, count: 1 })),
+    nodes: [center, tag],
+    edges: [{ source: tag.id, target: center.id, count: 1 }],
     nextOffset: null,
     truncated: false,
   };
-  const expanded = mergeGraph(mergeGraph(graph, batch), batch);
-  expect(expanded.nodes.length).toBe(4);
-  expect(noteIds(expanded)).toEqual(["0", "1", "2"]);
-  expect(withoutTags(expanded)).toEqual(graph);
+  const graph = mergeGraph(mergeGraph(null, batch), batch);
+  expect(graph.nodes).toHaveLength(2);
+  expect(graph.edges).toHaveLength(1);
+  expect(noteIds(graph)).toEqual(["0"]);
 });

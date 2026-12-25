@@ -334,9 +334,14 @@
   }
 }
 .graph-match {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  transition: color var(--motion-micro) ease;
   display: block;
   width: 100%;
-  padding: 8px 4px;
+  padding: 8px 0;
   text-align: left;
   color: var(--ink);
   font-size: var(--text-body);
@@ -344,9 +349,9 @@
 }
 .graph-match small {
   display: block;
-  color: var(--accent-ink);
+  color: var(--muted);
   font-size: var(--text-meta);
 }
 .graph-match:hover {
-  background: var(--surface-hover);
+  color: var(--accent-ink);
 }
