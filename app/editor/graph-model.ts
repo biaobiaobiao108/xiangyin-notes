@@ -182,3 +182,22 @@ export function graphSnapshot(page: GraphPage, offset: number, previous: GraphDa
     mentionPages: previous.mentionPages,
   };
 }
+
+export function clearGraphMentions(graph: GraphData, center: string): GraphData {
+  const nodes = graph.nodes.filter(
+    ({ mention }) => !mention || (mention.target !== center && mention.sourceNoteId !== center),
+  );
+  const ids = new Set(nodes.map((n) => n.id));
+  const mentions = new Map(graph.mentions);
+  const mentionPages = new Map(graph.mentionPages);
+  mentions.delete(center);
+  mentionPages.delete(center);
+  return {
+    ...graph,
+    nodes,
+    mentions,
+    mentionPages,
+    nodesFull: nodes.length >= GRAPH_NODE_LIMIT,
+    edges: graph.edges.filter((edge) => ids.has(edge.source) && ids.has(edge.target)),
+  };
+}

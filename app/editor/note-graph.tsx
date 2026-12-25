@@ -10,6 +10,7 @@ import { useGraphExit } from "./use-graph-exit";
 import { attachGraph } from "./graph-canvas";
 import {
   graphSnapshot,
+  clearGraphMentions,
   mergeMentions,
   mergeOutgoingMentions,
   sourceId,
@@ -224,17 +225,9 @@ export default function NoteGraph({
             throw reason;
           page = await api.getGraphMentions(query.id, signal);
           if (signal.aborted) return;
-          const nodes = next.nodes.filter((node) => node.mention?.target !== query.id);
-          const ids = new Set(nodes.map((node) => node.id));
-          const mentionPages = new Map(next.mentionPages);
-          mentionPages.delete(query.id);
-          next = {
-            ...next,
-            nodes,
-            mentionPages,
-            edges: next.edges.filter((edge) => ids.has(edge.source) && ids.has(edge.target)),
-          };
-          if (selectedRef.current && !ids.has(selectedRef.current)) select(null);
+          next = clearGraphMentions(next, query.id);
+          if (selectedRef.current && !next.nodes.some((n) => n.id === selectedRef.current))
+            select(null);
           setNotice("笔记已变化，已重新加载提及");
         }
         if (

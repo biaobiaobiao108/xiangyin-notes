@@ -339,9 +339,15 @@ export const api = {
     }),
   getGraph: (id: string, offset: number, signal: AbortSignal) =>
     request<GraphPage>(`/api/notes/${id}/graph?depth=2&offset=${offset}`, { signal }),
-  getGraphMatches: (id: string, tag: string | undefined, offset: number, signal: AbortSignal) =>
+  getGraphMatches: (
+    id: string,
+    tag: string | undefined,
+    offset: number,
+    signal: AbortSignal,
+    version?: string,
+  ) =>
     request<GraphMatches>(
-      `/api/notes/${id}/graph?${tag === undefined ? "related" : "tag=" + encodeURIComponent(tag)}&offset=${offset}`,
+      `/api/notes/${id}/graph?${tag === undefined ? "related" : "tag=" + encodeURIComponent(tag)}&offset=${offset}${version ? `&version=${encodeURIComponent(version)}` : ""}`,
       { signal },
     ),
   getGraphReferences: (id: string, offset: number, signal: AbortSignal, version?: string | null) =>

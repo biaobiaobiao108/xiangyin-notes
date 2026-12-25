@@ -62,22 +62,35 @@ export async function noteGraph(
       truncated: nodes.length === GRAPH_NODE_LIMIT,
     });
   }
+  const graphVersion = () =>
+    first<{ value: string }>(
+      database,
+      "SELECT value FROM app_metadata WHERE key = ?",
+      NOTE_SEARCH_REVISION_KEY,
+    )!.value;
   const tag = url.searchParams.get("tag");
   if (tag !== null) {
-    const notes = all<GraphNode>(
-      database,
-      `SELECT ${nodeFields} FROM note_tags t JOIN notes n ON n.id=t.note_id AND n.user_id=t.user_id ${notebookJoin}
+    return database.transaction(() => {
+      const version = graphVersion();
+      const expected = url.searchParams.get("version");
+      if (offset > 0 && expected !== null && expected !== version)
+        return jsonError(409, "GRAPH_TAG_CHANGED", "标签关联已变化，请重新加载");
+      const notes = all<GraphNode>(
+        database,
+        `SELECT ${nodeFields} FROM note_tags t JOIN notes n ON n.id=t.note_id AND n.user_id=t.user_id ${notebookJoin}
       WHERE t.user_id=? AND t.tag_normalized=? AND n.deleted_at IS NULL AND n.id<>?
       ORDER BY n.updated_at DESC,n.id LIMIT 101 OFFSET ?`,
-      userId,
-      tag,
-      id,
-      offset,
-    );
-    return json({
-      notes: notes.slice(0, 100),
-      nextOffset: notes.length > 100 ? offset + 100 : null,
-    });
+        userId,
+        tag,
+        id,
+        offset,
+      );
+      return json({
+        version,
+        notes: notes.slice(0, 100),
+        nextOffset: notes.length > 100 ? offset + 100 : null,
+      });
+    })();
   }
   if (url.searchParams.has("related")) {
     const notes = all<GraphNode & { labels: string }>(
@@ -103,11 +116,7 @@ export async function noteGraph(
   if (url.searchParams.has("references")) {
     return database.transaction(() => {
       // 笔记及其链接在同一事务中写入，分页版本和引用也必须取自同一快照。
-      const version = first<{ value: string }>(
-        database,
-        "SELECT value FROM app_metadata WHERE key = ?",
-        NOTE_SEARCH_REVISION_KEY,
-      )!.value;
+      const version = graphVersion();
       const expectedVersion = url.searchParams.get("version");
       if (offset > 0 && expectedVersion !== null && expectedVersion !== version) {
         return jsonError(409, "GRAPH_REFERENCES_CHANGED", "引用列表已变化，请重新加载");

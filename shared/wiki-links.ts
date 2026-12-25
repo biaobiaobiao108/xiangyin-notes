@@ -330,20 +330,7 @@ export type UnlinkedMentionMatch = {
 
 type UnlinkedMentionLocation = Pick<UnlinkedMentionMatch, "start" | "end" | "matchText">;
 
-export function* iterateUnlinkedMentionsInMarkdown(
-  markdown: string,
-  targetTitle: string,
-): Generator<UnlinkedMentionLocation, void> {
-  const trimmed = targetTitle.trim();
-  if (trimmed.length < 2) return;
-
-  const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const source = maskHtmlAttributeValues(markdown);
-  const isIdentifier = /^[a-zA-Z0-9_-]+$/.test(trimmed);
-  const regex = new RegExp(isIdentifier ? `(?<![\\w-])${escaped}(?![\\w-])` : escaped, "gi");
-  let match = regex.exec(source);
-  if (!match) return;
-
+function mentionExclusions(source: string) {
   // Intervals to exclude: code fences, inline codes, wiki links, markdown links/images
   const { code: codeBlocks, links } = /[\[<:@]|www\./iu.test(source)
     ? markdownBlocks(source, true)
@@ -374,17 +361,40 @@ export function* iterateUnlinkedMentionsInMarkdown(
     }
   }
 
-  let excludedIndex = 0;
-  for (; match; match = regex.exec(source)) {
-    const start = match.index;
-    const end = start + match[0].length;
-    while (excludedIndex < mergedIntervals.length && mergedIntervals[excludedIndex]!.end <= start)
-      excludedIndex += 1;
-    const interval = mergedIntervals[excludedIndex];
-    if (interval && interval.start < end && start < interval.end) continue;
-    if (wikiLinkIsEscaped(markdown, start)) continue;
-    yield { start, end, matchText: markdown.slice(start, end) };
-  }
+  return mergedIntervals;
+}
+
+export function createMentionMatcher(markdown: string) {
+  let source: string | undefined;
+  let exclusions: MarkdownInterval[] | undefined;
+  return function* matches(targetTitle: string): Generator<UnlinkedMentionLocation, void> {
+    const trimmed = targetTitle.trim();
+    if (trimmed.length < 2) return;
+
+    const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    source ??= maskHtmlAttributeValues(markdown);
+    const isIdentifier = /^[a-zA-Z0-9_-]+$/.test(trimmed);
+    const regex = new RegExp(isIdentifier ? `(?<![\\w-])${escaped}(?![\\w-])` : escaped, "gi");
+    let match = regex.exec(source);
+    if (!match) return;
+
+    const mergedIntervals = (exclusions ??= mentionExclusions(source));
+    let excludedIndex = 0;
+    for (; match; match = regex.exec(source)) {
+      const start = match.index;
+      const end = start + match[0].length;
+      while (excludedIndex < mergedIntervals.length && mergedIntervals[excludedIndex]!.end <= start)
+        excludedIndex += 1;
+      const interval = mergedIntervals[excludedIndex];
+      if (interval && interval.start < end && start < interval.end) continue;
+      if (wikiLinkIsEscaped(markdown, start)) continue;
+      yield { start, end, matchText: markdown.slice(start, end) };
+    }
+  };
+}
+
+export function iterateUnlinkedMentionsInMarkdown(markdown: string, targetTitle: string) {
+  return createMentionMatcher(markdown)(targetTitle);
 }
 
 /** Finds mentions outside wiki links, code, images and Markdown link URLs. */

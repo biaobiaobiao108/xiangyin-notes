@@ -795,10 +795,21 @@ test("graph tag pages exclude trash and cap recommendations", async () => {
   const first = (await request(path + "tag=shared")).body;
   expect(first.notes).toHaveLength(100);
   expect(first.nextOffset).toBe(100);
-  const last = (await request(path + "tag=shared&offset=100")).body;
+  expect(typeof first.version).toBe("string");
+  const continuation = path + "tag=shared&offset=100&version=" + first.version;
+  const last = (await request(continuation)).body;
   expect(last.notes).toHaveLength(1);
   expect(last.nextOffset).toBeNull();
   expect((await request(path + "related")).body.notes).toHaveLength(5);
+  database.query("UPDATE notes SET deleted_at = 2 WHERE id = ?").run(first.notes[0].id);
+  const stale = await request(continuation);
+  expect(stale.response.status).toBe(409);
+  expect(stale.body.error.code).toBe("GRAPH_TAG_CHANGED");
+  const fresh = (await request(path + "tag=shared")).body;
+  expect(fresh.version).not.toBe(first.version);
+  expect(fresh.notes).toHaveLength(100);
+  expect(fresh.notes.at(-1).id).toBe(last.notes[0].id);
+  expect(fresh.nextOffset).toBeNull();
 });
 
 test("two-hop graph stops at second notes and tags and includes cross edges", async () => {
@@ -839,4 +850,49 @@ test("two-hop graph shares capacity across branches and retains paths under edge
     new Set(body.edges.flatMap((e: { source: string; target: string }) => [e.source, e.target]))
       .size,
   ).toBe(1000);
+});
+
+test("outgoing and incoming mentions agree on trimmed titles, emoji and Markdown exclusions", async () => {
+  const targets = [
+    await createNote(" 读书计划 "),
+    await createNote("📚"),
+    await createNote("Book"),
+  ];
+  const source = await createNote(
+    "来源",
+    "`读书计划 📚 Book` [📚](https://example.org) 读书计划 📚 BOOK",
+  );
+  const mentions = async (id: string) =>
+    (await request("/api/notes/" + id + "/backlinks?mentionsOnly=1")).body;
+  const outgoing = (await mentions(source.id)).outgoingMentions;
+  expect(outgoing).toHaveLength(3);
+  for (const target of targets) {
+    const incoming = (await mentions(target.id)).unlinkedMentions;
+    expect(incoming).toHaveLength(1);
+    expect(outgoing).toContainEqual(
+      expect.objectContaining({
+        targetNoteId: target.id,
+        matchIndex: incoming[0].matchIndex,
+        matchText: incoming[0].matchText,
+      }),
+    );
+  }
+});
+
+test("nonmatching titles do not consume the outgoing candidate budget or scan the body in SQL", async () => {
+  const target = await createNote("旧标题");
+  const source = await createNote("来源", "正文".repeat(50000) + "旧标题");
+  database.query("UPDATE notes SET updated_at=1 WHERE id=?").run(target.id);
+  const insert = database.query(
+    "INSERT INTO notes(id,user_id,notebook_id,title,created_at,updated_at) SELECT ?,user_id,notebook_id,?,2,2 FROM notes WHERE id=?",
+  );
+  for (let i = 0; i < 150; i++) insert.run(crypto.randomUUID(), "其他" + i, source.id);
+  let scans = 0;
+  database.function("search_contains", (text: string, term: string) => {
+    if (text.length > 100000) scans++;
+    return text.includes(term) ? 1 : 0;
+  });
+  const result = await request("/api/notes/" + source.id + "/backlinks?mentionsOnly=1");
+  expect(result.body.outgoingMentions[0].targetNoteId).toBe(target.id);
+  expect(scans).toBe(0);
 });

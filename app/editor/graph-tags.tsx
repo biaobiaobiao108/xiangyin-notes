@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api } from "../api";
+import { api, ApiError } from "../api";
 import type { GraphMatches, GraphNode } from "../../shared/note-graph";
 import { cleanDisplayTitle } from "./backlink-display";
 
@@ -14,23 +14,30 @@ export function GraphMatchesList({
 }) {
   const [page, setPage] = useState<GraphMatches>();
   const [failed, setFailed] = useState(false);
-  const [request, setRequest] = useState({ offset: 0 });
+  const [request, setRequest] = useState<{ offset: number; version?: string }>({ offset: 0 });
   const id = node.tagKey ? center : node.id;
   useEffect(() => {
     const controller = new AbortController();
-    api.getGraphMatches(id, node.tagKey, request.offset, controller.signal).then(
+    api.getGraphMatches(id, node.tagKey, request.offset, controller.signal, request.version).then(
       (result) => {
         if (controller.signal.aborted) return;
         setPage((prev) => ({ ...result, notes: [...(prev?.notes ?? []), ...result.notes] }));
       },
-      () => {
-        if (!controller.signal.aborted) setFailed(true);
+      (reason: unknown) => {
+        if (controller.signal.aborted) return;
+        if (request.offset && reason instanceof ApiError && reason.code === "GRAPH_TAG_CHANGED") {
+          setPage(undefined);
+          setRequest({ offset: 0 });
+          return;
+        }
+        setFailed(true);
       },
     );
     return () => controller.abort();
   }, [id, node.tagKey, request]);
   function more() {
-    if (page && page.nextOffset !== null) setRequest({ offset: page.nextOffset });
+    if (page && page.nextOffset !== null)
+      setRequest({ offset: page.nextOffset, version: page.version });
   }
   if (failed)
     return (

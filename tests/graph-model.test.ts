@@ -1,5 +1,6 @@
 import { test, expect } from "bun:test";
 import {
+  clearGraphMentions,
   graphSnapshot,
   mergeGraph,
   mergeMentions,
@@ -184,4 +185,19 @@ test("a cumulative neighborhood replaces stale second-level nodes but retains ce
   expect(second.loadedOffset).toBe(100);
   expect(second.nodes.at(-1)?.mention?.target).toBe("8");
   expect(second.edges).toHaveLength(4);
+});
+
+test("stale cursors clear both directions before replacing the center's mentions", () => {
+  const root = mergeGraph(null, page(0, 1, 1));
+  const incoming = mergeMentions(root, "0", {
+    unlinkedMentions: [mention("2", 3)],
+    nextCursor: "old",
+  });
+  const graph = mergeOutgoingMentions(incoming, "0", [outgoing("9", 8)]);
+  const cleared = clearGraphMentions(graph, "0");
+  expect(cleared).toEqual(root);
+  expect(graph.mentions.get("0")).toBe("old");
+  const refreshed = mergeOutgoingMentions(cleared, "0", [outgoing("9", 12)]);
+  expect(refreshed.nodes.at(-1)?.mention?.ordinal).toBe(1);
+  expect(refreshed.edges).toHaveLength(2);
 });

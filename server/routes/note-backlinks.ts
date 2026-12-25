@@ -7,6 +7,7 @@ import type {
 } from "../../shared/types";
 import {
   countUnlinkedMentionsInMarkdown,
+  createMentionMatcher,
   contextSnippetWithOffset,
   extractWikiLinks,
   iterateUnlinkedMentionsInMarkdown,
@@ -178,9 +179,23 @@ type CenterNoteRow = {
   updated_at: number;
 };
 
-// 图谱以中心笔记展示时，正文里写出他篇标题的纯文本提及也要成点。
-// 候选标题必须在本篇正文里以原文出现（search_contains），逐个用
-// iterateUnlinkedMentionsInMarkdown 复核，已链接、代码块和链接内的出现天然排除。
+// 用正文的相邻 UTF-16 码元对排除不可能出现的标题。大小写转换只用于粗筛，
+// 实际位置和 Markdown 排除区间始终按原文计算。
+function titleFilter(markdown: string) {
+  const text = markdown.toUpperCase();
+  const pairs = new Set<number>();
+  for (let i = 1; i < text.length; i++)
+    pairs.add((text.charCodeAt(i - 1) << 16) | text.charCodeAt(i));
+  return (title: string) => {
+    const trimmed = title.trim();
+    if (trimmed.length < 2) return false;
+    const key = trimmed.toUpperCase();
+    for (let i = 1; i < key.length; i++)
+      if (!pairs.has((key.charCodeAt(i - 1) << 16) | key.charCodeAt(i))) return false;
+    return text.includes(key);
+  };
+}
+
 function listOutgoingMentions(
   database: SqliteDatabase,
   userId: string,
@@ -188,29 +203,25 @@ function listOutgoingMentions(
 ): OutgoingUnlinkedMention[] {
   if (!center.content_markdown || center.content_markdown.length > BACKLINK_SCAN_CHAR_LIMIT)
     return [];
-  const candidates = all<{ id: string; title: string; notebook_name: string }>(
-    database,
-    `
-      SELECT n.id, n.title, nb.name AS notebook_name
+  const contains = titleFilter(center.content_markdown);
+  const matches = createMentionMatcher(center.content_markdown);
+  const candidates = database.query<
+    { id: string; title: string; notebook_name: string },
+    [string, string]
+  >(
+    `SELECT n.id, n.title, nb.name AS notebook_name
       FROM notes n
       JOIN notebooks nb ON n.notebook_id = nb.id AND nb.user_id = n.user_id
       WHERE n.user_id = ? AND n.deleted_at IS NULL AND n.id != ?
-        AND length(n.title) >= 2 AND search_contains(?, n.title)
-      ORDER BY n.updated_at DESC, n.id DESC
-      LIMIT ?
-    `,
-    userId,
-    center.id,
-    center.content_markdown,
-    BACKLINK_CANDIDATE_LIMIT + 1,
+      ORDER BY n.updated_at DESC, n.id DESC`,
   );
   const mentions: OutgoingUnlinkedMention[] = [];
-  for (const candidate of candidates) {
-    if (mentions.length >= BACKLINK_MENTION_LIMIT) break;
-    for (const mention of iterateUnlinkedMentionsInMarkdown(
-      center.content_markdown,
-      candidate.title,
-    )) {
+  let scanned = 0;
+  for (const candidate of candidates.iterate(userId, center.id)) {
+    if (mentions.length >= BACKLINK_MENTION_LIMIT || scanned >= BACKLINK_CANDIDATE_LIMIT) break;
+    if (!contains(candidate.title)) continue;
+    scanned++;
+    for (const mention of matches(candidate.title)) {
       if (mentions.length >= BACKLINK_MENTION_LIMIT) break;
       mentions.push({
         sourceNoteId: center.id,

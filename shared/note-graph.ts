@@ -25,6 +25,7 @@ export type GraphReferencesPage = {
 };
 
 export type GraphMatches = {
+  version?: string;
   notes: (GraphNode & { tags?: string[] })[];
   nextOffset: number | null;
 };
