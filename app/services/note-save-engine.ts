@@ -206,7 +206,6 @@ export class NoteSaveEngine {
           if (fields.has("contentMarkdown")) payload.contentMarkdown = draft.contentMarkdown;
           if (fields.has("notebookId")) payload.notebookId = draft.notebookId;
           if (fields.has("isFavorite")) payload.isFavorite = draft.isFavorite;
-          if (fields.has("deleted")) payload.deleted = Boolean(draft.deletedAt);
 
           const keepaliveRequest =
             keepalive &&
@@ -453,10 +452,15 @@ export class NoteSaveEngine {
     return this.runSave(pendingDraft.id, keepalive);
   };
 
+  private getOpenNote(id: string) {
+    const primary = this.host.getSelectedNote();
+    if (primary?.id === id) return primary;
+    const split = this.host.getSplitSelectedNote?.();
+    return split?.id === id ? split : undefined;
+  }
+
   saveFavorite = async (noteId: string, isFavorite: boolean) => {
-    const localDraft = () =>
-      this.pendingSaves.get(noteId) ??
-      (this.host.getSelectedNote()?.id === noteId ? this.host.getSelectedNote()! : undefined);
+    const localDraft = () => this.pendingSaves.get(noteId) ?? this.getOpenNote(noteId);
     let draft = localDraft();
     if (!draft) {
       const result = await this.api.getNote(noteId);
@@ -467,11 +471,7 @@ export class NoteSaveEngine {
 
   moveNoteToNotebook = async (id: string, notebookId: string) => {
     const currentNote = () =>
-      (this.host.getSelectedNote()?.id === id ? this.host.getSelectedNote() : undefined) ??
-      (this.host.getSplitSelectedNote?.()?.id === id
-        ? this.host.getSplitSelectedNote?.()
-        : undefined) ??
-      this.host.getNotes().find((note) => note.id === id);
+      this.getOpenNote(id) ?? this.host.getNotes().find((note) => note.id === id);
     const fallback = currentNote() ?? (await this.api.getNoteSummary(id)).note;
     if (this.host.getActiveNoteId() === id || this.host.getSplitNoteId?.() === id)
       this.host.flushEditorDraft();

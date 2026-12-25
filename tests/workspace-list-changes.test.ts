@@ -81,6 +81,17 @@ function captureListChanges() {
 }
 
 describe("workspace list removal", () => {
+  test("a late unfavorite cannot remove or deselect a note in a different scope", () => {
+    const captured = captureListChanges();
+    try {
+      captured.changes.removeFromList("two", { favoriteScope: "previous" });
+      expect(captured.notesRef.current.map((item) => item.id)).toEqual(["one", "two", "three"]);
+      expect(captured.selected).toEqual([]);
+    } finally {
+      captured.restore();
+    }
+  });
+
   test("can remove a row without changing the active note", () => {
     const captured = captureListChanges();
     try {

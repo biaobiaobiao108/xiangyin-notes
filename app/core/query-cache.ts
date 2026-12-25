@@ -129,13 +129,17 @@ export function removeNotesFromNoteListCaches(
   queryClient: QueryClient,
   userId: string | null,
   noteIds: readonly string[],
+  view?: NoteView,
 ) {
   if (!userId || !noteIds.length) return;
   const removed = new Set(noteIds);
-  void queryClient.cancelQueries({ queryKey: queryKeys.notes.listPrefix(userId) });
-  queryClient.setQueriesData<NoteListCache>(
-    { queryKey: queryKeys.notes.listPrefix(userId) },
-    (data) => removeNotesFromListCachePages(data, removed),
+  const filters = {
+    queryKey: queryKeys.notes.listPrefix(userId),
+    predicate: (query: { queryKey: QueryKey }) => !view || noteListView(query.queryKey) === view,
+  };
+  void queryClient.cancelQueries(filters);
+  queryClient.setQueriesData<NoteListCache>(filters, (data) =>
+    removeNotesFromListCachePages(data, removed),
   );
 }
 

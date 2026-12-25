@@ -6,7 +6,7 @@ import type { NoteSwipeAction } from "../../ui/swipe-actions";
 import {
   changeNoteDeletedState,
   formatBatchTrashError,
-  getBatchTrashEntries,
+  collectNoteVersions,
   performBatchDelete,
   performBatchRestore,
   performEmptyTrash,
@@ -47,12 +47,7 @@ export function useTrashActions(options: UseTrashActionsOptions) {
   const trashNotes = useCallback(async (ids: string[]) => {
     const current = optionsRef.current;
     try {
-      const versions = new Map(
-        getBatchTrashEntries(current.refs.notesRef.current, ids).map(({ id, version }) => [
-          id,
-          version,
-        ]),
-      );
+      const versions = collectNoteVersions(current.refs.notesRef.current, ids);
       await Promise.all(
         [...new Set(ids)]
           .filter((id) => !versions.has(id))
@@ -78,12 +73,17 @@ export function useTrashActions(options: UseTrashActionsOptions) {
       return;
     }
     if (current.state.view === "trash") {
+      const versions = collectNoteVersions(current.refs.notesRef.current, ids);
+      if (versions.size !== ids.length) {
+        current.ui.notifyError("选中的笔记已不在当前列表，请重新选择");
+        return;
+      }
       current.ui.requestConfirm({
         title: `彻底删除 ${ids.length} 篇笔记？`,
         description: "这些笔记会从数据库永久移除，回收站不再保留。",
         confirmLabel: "彻底删除",
         danger: true,
-        onConfirm: () => performBatchDelete(optionsRef.current, ids, true),
+        onConfirm: () => performBatchDelete(optionsRef.current, ids, true, versions),
       });
       return;
     }

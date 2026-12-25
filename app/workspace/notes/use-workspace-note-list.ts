@@ -212,8 +212,8 @@ export function useWorkspaceNoteList({
   }, [queryClient, userId]);
 
   const removeNotesFromCaches = useCallback(
-    (noteIds: readonly string[]) => {
-      removeNotesFromNoteListCaches(queryClient, userId, noteIds);
+    (noteIds: readonly string[], cacheView?: NoteView) => {
+      removeNotesFromNoteListCaches(queryClient, userId, noteIds, cacheView);
     },
     [queryClient, userId],
   );

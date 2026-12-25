@@ -181,6 +181,19 @@ describe("note list cache updates", () => {
     expect(removeNotesFromListCachePages(current, new Set(["missing"]))).toBe(current);
   });
 
+  test("unfavoriting only removes rows from favorites caches", () => {
+    const client = new QueryClient();
+    const all = queryKeys.notes.list("user", { view: "all", query: "" });
+    const favorites = queryKeys.notes.list("user", { view: "favorites", query: "笔记" });
+    client.setQueryData(all, current);
+    client.setQueryData(favorites, current);
+    removeNotesFromNoteListCaches(client, "user", [second.id], "favorites");
+    expect(client.getQueryData(all)).toEqual(current);
+    expect(client.getQueryData(favorites)).toEqual(
+      removeNotesFromListCachePages(current, new Set([second.id])),
+    );
+  });
+
   test("purges the note from every cached view and notebook scope", () => {
     const queryClient = new QueryClient();
     const allKey = queryKeys.notes.list("user", { view: "all", query: "" });

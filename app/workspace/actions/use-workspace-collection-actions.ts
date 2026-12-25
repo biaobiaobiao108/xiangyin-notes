@@ -39,10 +39,12 @@ export function useWorkspaceCollectionActions(options: UseWorkspaceCollectionAct
 
   const handleToggleFavoriteNote = useCallback(async (target: NoteSummary) => {
     const current = optionsRef.current;
+    const scope = current.listScopeRef.current;
     const isFavorite = !target.isFavorite;
     try {
       await current.saveFavorite(target.id, isFavorite);
-      if (current.view === "favorites" && !isFavorite) current.removeFromList(target.id);
+      if (current.view === "favorites" && !isFavorite)
+        current.removeFromList(target.id, { favoriteScope: scope });
     } catch (reason) {
       current.notifyError(errorMessage(reason, "操作失败"));
     }

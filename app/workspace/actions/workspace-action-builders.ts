@@ -39,7 +39,6 @@ export function buildTrashActionsOptions(sources: ContentActionSources): UseTras
     },
     saveQueue: {
       runSave: saveQueue.runSave,
-      saveImmediately: saveQueue.saveImmediately,
       clearPendingForNote: saveQueue.clearPendingForNote,
     },
     list: {

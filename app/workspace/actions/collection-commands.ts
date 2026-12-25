@@ -31,7 +31,10 @@ export type UseWorkspaceCollectionActionsOptions = {
   setKanbanRefreshToken: Dispatch<SetStateAction<number>>;
   setTaskRefreshToken: Dispatch<SetStateAction<number>>;
   replaceList: (notes: NoteSummary[]) => void;
-  removeFromList: (noteId: string, options?: { selectNext?: boolean }) => void;
+  removeFromList: (
+    noteId: string,
+    options?: { selectNext?: boolean; favoriteScope?: string },
+  ) => void;
   removeManyFromList: (noteIds: string[]) => void;
   clearNoteSelection: () => void;
   requestListTransition: () => void;
@@ -40,16 +43,9 @@ export type UseWorkspaceCollectionActionsOptions = {
   reloadNotes: () => void;
   refreshSelectedNoteFromRemote: (noteId: string) => Promise<void>;
   refreshSplitNoteFromRemote: (noteId: string) => Promise<void>;
-  persist: (
-    draft: Note | NoteDraft,
-    changedFields?: Array<"title" | "contentMarkdown" | "notebookId" | "isFavorite" | "deleted">,
-  ) => void;
-  runSave: (noteId: string, keepalive?: boolean) => Promise<number | undefined>;
-  saveImmediately: (
-    draft: Note | NoteDraft,
-    keepalive?: boolean,
-    changedFields?: Array<"title" | "contentMarkdown" | "notebookId" | "isFavorite" | "deleted">,
-  ) => Promise<number | undefined>;
+  persist: NoteSaveQueuePort["persist"];
+  runSave: NoteSaveQueuePort["runSave"];
+  saveImmediately: NoteSaveQueuePort["saveImmediately"];
   saveFavorite: (noteId: string, isFavorite: boolean) => Promise<void>;
   moveNoteToNotebook: (id: string, notebookId: string) => Promise<boolean>;
   deleteNotebookAndMoveNotes: NoteSaveQueuePort["deleteNotebookAndMoveNotes"];
@@ -123,7 +119,7 @@ export function toggleSelectedNoteFavorite(options: UseWorkspaceCollectionAction
   void options
     .saveImmediately(next, false, ["isFavorite"])
     .then(() => {
-      if (scope === options.listScopeRef.current) options.removeFromList(current.id);
+      options.removeFromList(current.id, { favoriteScope: scope });
     })
     .catch(() => undefined);
 }

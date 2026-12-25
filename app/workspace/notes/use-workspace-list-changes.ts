@@ -51,7 +51,7 @@ export function useWorkspaceListChanges({
   setCardEditingNoteId: Setter<string | null>;
   splitNoteIdRef: Ref<string | null>;
   closeSplitRef: Ref<() => void>;
-  removeNotesFromCaches: (noteIds: readonly string[]) => void;
+  removeNotesFromCaches: (noteIds: readonly string[], view?: NoteView) => void;
   listScopeRef: Ref<string>;
   listScope: string;
   nextNotesCursorRef: Ref<string | null>;
@@ -63,8 +63,10 @@ export function useWorkspaceListChanges({
   clearNoteSelection: () => void;
 }) {
   const removeFromList = useCallback(
-    (noteId: string, options?: { selectNext?: boolean }) => {
-      removeNotesFromCaches([noteId]);
+    (noteId: string, options?: { selectNext?: boolean; favoriteScope?: string }) => {
+      const scope = options?.favoriteScope;
+      removeNotesFromCaches([noteId], scope === undefined ? undefined : "favorites");
+      if (scope !== undefined && scope !== listScopeRef.current) return;
       const restoreFocus =
         document.activeElement instanceof Element &&
         Boolean(document.activeElement.closest(".note-list-panel"));
@@ -88,6 +90,7 @@ export function useWorkspaceListChanges({
       closeSplitRef,
       notesRef,
       removeNotesFromCaches,
+      listScopeRef,
       replaceList,
       selectNote,
       setCardEditingNoteId,

@@ -28,13 +28,7 @@ export function applyNoteDraft(note: Note, draft: NoteDraft | null | undefined):
   return draft ? { ...note, ...draft } : note;
 }
 
-export const ALL_SAVE_FIELDS = [
-  "title",
-  "contentMarkdown",
-  "notebookId",
-  "isFavorite",
-  "deleted",
-] as const;
+export const ALL_SAVE_FIELDS = ["title", "contentMarkdown", "notebookId", "isFavorite"] as const;
 
 export type SaveField = (typeof ALL_SAVE_FIELDS)[number];
 

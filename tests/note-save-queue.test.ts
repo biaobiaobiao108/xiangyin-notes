@@ -251,6 +251,27 @@ describe("favorite operations and the save queue", () => {
     });
   });
 
+  test("recovering an older draft never replays its trash state", async () => {
+    queue.persist({ ...original, deletedAt: 123, contentMarkdown: "恢复的正文" });
+    await queue.runSave(original.id);
+    expect(update.mock.calls[0]?.[1]).not.toHaveProperty("deleted");
+    expect(stored.contentMarkdown).toBe("恢复的正文");
+  });
+
+  test("split favorite keeps the editor version when the remote body changed", async () => {
+    selectedRef.current = null;
+    splitSelectedRef.current = original;
+    splitNoteIdRef.current = original.id;
+    stored = { ...original, version: 2, contentMarkdown: "远端修改" };
+    await expect(queue.saveFavorite(original.id, true)).rejects.toMatchObject({
+      code: "VERSION_CONFLICT",
+    });
+    expect(get).not.toHaveBeenCalled();
+    expect(update.mock.calls[0]?.[1]).toEqual({ version: 1, isFavorite: true });
+    expect(splitSelectedRef.current.version).toBe(1);
+    expect(stored.contentMarkdown).toBe("远端修改");
+  });
+
   test("saves an unsaved body together with a card favorite", async () => {
     const draft = { ...original, contentMarkdown: "未保存的正文" };
     selectedRef.current = draft;

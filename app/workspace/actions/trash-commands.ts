@@ -1,7 +1,7 @@
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import type { Note, NoteSummary, NoteView, Notebook } from "../../../shared/types";
 import type { NoteDraft } from "../helpers";
-import { errorMessage, sortNotes, toNoteDraft } from "../helpers";
+import { errorMessage } from "../helpers";
 import { ApiError, api } from "../../api";
 import type { ConfirmRequest } from "../dialogs";
 import type { NoteSelectionState } from "../note-list-selection";
@@ -23,7 +23,7 @@ export type UseTrashActionsOptions = {
     emptyingTrashRef: MutableRefObject<boolean>;
     flushEditorDraftRef: MutableRefObject<() => void>;
   };
-  saveQueue: Pick<NoteSaveQueuePort, "runSave" | "saveImmediately" | "clearPendingForNote">;
+  saveQueue: Pick<NoteSaveQueuePort, "runSave" | "clearPendingForNote">;
   list: {
     invalidateCollections: () => void;
     removeFromList: (noteId: string) => void;
@@ -54,21 +54,11 @@ export function finishTrashOperation(options: UseTrashActionsOptions, noteId: st
   }
 }
 
-export function getBatchTrashEntries(notes: readonly NoteSummary[], noteIds: readonly string[]) {
+export function collectNoteVersions(notes: readonly NoteSummary[], noteIds: readonly string[]) {
   const selected = new Set(noteIds);
-  return sortNotes([...notes])
-    .filter((note) => selected.has(note.id))
-    .map((note) => ({ id: note.id, version: note.version }));
-}
-
-function collectNoteVersions(
-  notes: readonly NoteSummary[],
-  noteIds: readonly string[],
-  overrides?: ReadonlyMap<string, number>,
-) {
-  const versions = new Map(overrides ?? []);
-  for (const { id, version } of getBatchTrashEntries(notes, noteIds)) {
-    if (!versions.has(id)) versions.set(id, version);
+  const versions = new Map<string, number>();
+  for (const note of notes) {
+    if (selected.has(note.id)) versions.set(note.id, note.version);
   }
   return versions;
 }
@@ -86,8 +76,6 @@ export async function changeNoteDeletedState(options: UseTrashActionsOptions, de
     return;
   }
   const scope = refs.listScopeRef.current;
-  const hadPendingBefore = refs.pendingSavesRef.current.has(current.id);
-  const next = { ...current, deletedAt: deleted ? Math.floor(Date.now() / 1000) : null };
   refs.trashOperationsRef.current.add(current.id);
   ui.setPendingTrashCount(refs.trashOperationsRef.current.size);
   list.invalidateCollections();
@@ -99,14 +87,14 @@ export async function changeNoteDeletedState(options: UseTrashActionsOptions, de
     ),
   );
   try {
-    await saveQueue.saveImmediately(next, false, ["deleted"]);
+    // 删除和恢复不能随正文草稿自动重试。
+    const version = (await saveQueue.runSave(current.id)) ?? current.version;
+    await api.updateNote(current.id, { version, deleted }, { response: "summary" });
     if (scope === refs.listScopeRef.current) list.removeFromList(current.id);
-  } catch {
-    if (hadPendingBefore) {
-      refs.pendingSavesRef.current.set(current.id, toNoteDraft(current));
-    } else {
-      saveQueue.clearPendingForNote(current.id);
-    }
+  } catch (reason) {
+    ui.notifyError(
+      errorMessage(reason, deleted ? "移入回收站失败，请重试" : "恢复笔记失败，请重试"),
+    );
     ui.setNotebooks((items) =>
       items.map((notebook) =>
         notebook.id === current.notebookId
@@ -122,8 +110,9 @@ export async function changeNoteDeletedState(options: UseTrashActionsOptions, de
 export async function performBatchDelete(
   options: UseTrashActionsOptions,
   noteIds: string[],
-  permanent: boolean,
-  versions?: ReadonlyMap<string, number>,
+  ...[permanent, versions]:
+    | [permanent: true, versions: ReadonlyMap<string, number>]
+    | [permanent: false, versions?: ReadonlyMap<string, number>]
 ) {
   const { refs, saveQueue, list, ui } = options;
   const ids = [...new Set(noteIds)];
@@ -132,27 +121,25 @@ export async function performBatchDelete(
     throw new ApiError(409, "TRASH_BUSY", "回收站正在处理其他操作，请稍后重试");
   }
   // 列表会在回收站操作开始时隐藏目标笔记，版本必须在此之前固定下来。
-  const expectedVersions = collectNoteVersions(refs.notesRef.current, ids, versions);
+  const expectedVersions = versions ?? collectNoteVersions(refs.notesRef.current, ids);
   refs.flushEditorDraftRef.current();
 
   ids.forEach((id) => refs.trashOperationsRef.current.add(id));
   ui.setPendingTrashCount(refs.trashOperationsRef.current.size);
   list.invalidateCollections();
   try {
-    const savedVersions = new Map<string, number>();
-    await Promise.all(
+    const entries = await Promise.all(
       ids.map(async (id) => {
-        const savedVersion = await saveQueue.runSave(id);
-        if (savedVersion !== undefined) savedVersions.set(id, savedVersion);
+        if (permanent && refs.pendingSavesRef.current.has(id))
+          throw new ApiError(409, "NOTE_SELECTION_STALE", "所选笔记有未保存的修改，请先处理草稿");
+        const savedVersion = permanent ? undefined : await saveQueue.runSave(id);
+        const version = savedVersion ?? expectedVersions.get(id);
+        if (version === undefined) {
+          throw new ApiError(409, "NOTE_SELECTION_STALE", "选中的笔记已不在当前列表，请重新选择");
+        }
+        return { id, version };
       }),
     );
-    const entries = ids.map((id) => {
-      const version = savedVersions.get(id) ?? expectedVersions.get(id);
-      if (version === undefined) {
-        throw new ApiError(409, "NOTE_SELECTION_STALE", "选中的笔记已不在当前列表，请重新选择");
-      }
-      return { id, version };
-    });
     const result = permanent ? await api.deleteNotes(entries) : await api.moveNotesToTrash(entries);
     for (const id of result.deletedIds) saveQueue.clearPendingForNote(id);
     list.removeManyFromList(result.deletedIds);
@@ -219,8 +206,9 @@ export async function performPermanentDelete(
   ui.setPendingTrashCount(refs.trashOperationsRef.current.size);
   list.invalidateCollections();
   try {
-    const savedVersion = await saveQueue.runSave(noteId);
-    await api.deleteNote(noteId, savedVersion ?? expectedVersion);
+    if (refs.pendingSavesRef.current.has(noteId))
+      throw new ApiError(409, "NOTE_SELECTION_STALE", "笔记有未保存的修改，请先处理草稿");
+    await api.deleteNote(noteId, expectedVersion);
     list.removeFromList(noteId);
     saveQueue.clearPendingForNote(noteId);
   } finally {
