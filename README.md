@@ -250,41 +250,62 @@ SQLite 文件映射默认关闭。Linux 本地数据卷可设置 `XIANGYING_SQLI
 备份时应同时保存 SQLite 数据库和图片附件。下面的 Docker 示例会先停止服务，再把整个数据卷打包，保证两者来自同一时间点。请把备份文件存放到数据卷以外的位置，并定期确认归档文件可读取。
 
 ```bash
-mkdir -p backups
-docker stop xiangying-notes
-docker run --rm \
-  -v xiangying-notes-data:/data:ro \
-  -v "$PWD/backups:/backup" \
-  busybox:latest \
-  sh -c 'tar -czf "/backup/xiangying-notes-$(date +%Y%m%d-%H%M%S).tar.gz" -C /data .'
-docker start xiangying-notes
+(
+  set -eu
+  mkdir -p backups
+  docker stop xiangying-notes
+  trap 'docker start xiangying-notes || exit 1' EXIT
+  docker run --rm \
+    -v xiangying-notes-data:/data:ro \
+    -v "$PWD/backups:/backup" \
+    busybox:latest sh -ec '
+      test -s /data/xiangying-notes.sqlite
+      archive="/backup/xiangying-notes-$(date +%Y%m%d-%H%M%S).tar.gz"
+      test ! -e "$archive"
+      tar -czf "$archive.partial" -C /data .
+      tar -tzf "$archive.partial" >/dev/null
+      mv "$archive.partial" "$archive"
+      echo "$archive"
+    '
+)
 ```
 
-恢复时先停止现有服务，将归档解压到一个全新的数据卷，再用该卷启动临时实例核对笔记和图片。每次恢复都使用尚未创建过的数据卷名称；把命令中的归档文件名换成要恢复的文件：
+停服成功后，无论备份是否成功都会尝试启动原容器。只使用校验完成的 `.tar.gz` 归档，失败时留下的 `.partial` 文件不能用于恢复。
+
+恢复前将示例中的归档文件名换成实际文件名。下面的命令每次创建一个空卷，打印卷名后解包。解包或检查失败时，原服务保持停止，临时实例不会启动。若要放弃本次恢复，可执行 `docker start xiangying-notes` 重启原服务。
 
 ```bash
-docker stop xiangying-notes
-docker volume create xiangying-notes-restore
-docker run --rm \
-  -v xiangying-notes-restore:/data \
-  -v "$PWD/backups:/backup:ro" \
-  busybox:latest \
-  sh -c 'set -eu; tar -xzf /backup/xiangying-notes-YYYYMMDD-HHMMSS.tar.gz -C /data; test -f /data/xiangying-notes.sqlite'
-docker run -d \
-  --name xiangying-notes-restore \
-  -p 127.0.0.1:3001:3000 \
-  --env-file .env \
-  --env DATABASE_PATH=/data/xiangying-notes.sqlite \
-  --env ASSETS_PATH=/data/attachments \
-  --env PORT=3000 \
-  --env PUBLIC_URL=http://127.0.0.1:3001 \
-  --env COOKIE_SECURE=false \
-  --env TRUST_PROXY=false \
-  -v xiangying-notes-restore:/data \
-  ghcr.io/biaobiaobiao108/xiangyin-notes:latest
+(
+  set -eu
+  archive=xiangying-notes-YYYYMMDD-HHMMSS.tar.gz
+  test -s "$PWD/backups/$archive"
+  docker stop xiangying-notes
+  volume=$(docker volume create)
+  echo "恢复卷 $volume"
+  docker run --rm \
+    -v "$volume:/data" \
+    -v "$PWD/backups:/backup:ro" \
+    busybox:latest sh -ec '
+      tar -xzf "/backup/$1" -C /data
+      test -s /data/xiangying-notes.sqlite
+      if test -e /data/attachments; then test -d /data/attachments; fi
+    ' sh "$archive"
+  docker run -d \
+    --name xiangying-notes-restore \
+    -p 127.0.0.1:3001:3000 \
+    --env-file .env \
+    --env DATABASE_PATH=/data/xiangying-notes.sqlite \
+    --env ASSETS_PATH=/data/attachments \
+    --env PORT=3000 \
+    --env PUBLIC_URL=http://127.0.0.1:3001 \
+    --env COOKIE_SECURE=false \
+    --env TRUST_PROXY=false \
+    -v "$volume:/data" \
+    ghcr.io/biaobiaobiao108/xiangyin-notes:latest
+)
 ```
 
-上面三个覆盖变量只用于绑定环回地址的临时实例：生产 `.env` 里的 `PUBLIC_URL`、`COOKIE_SECURE` 和 `TRUST_PROXY` 不适用于本地登录请求，正式实例不要照抄。解包后先确认数据库文件存在再启动，解包失败立即停。临时实例请使用备份时的登录用户名。上例按默认数据布局恢复。如果原实例有自定义数据库或附件路径，先确认归档包含两者，再将恢复后的路径传给临时实例。
+上面的 `PUBLIC_URL`、`COOKIE_SECURE` 和 `TRUST_PROXY` 覆盖变量只用于绑定环回地址的临时实例。正式实例请沿用生产环境配置。临时实例请使用备份时的登录用户名。上例按默认数据布局恢复。如果原实例有自定义数据库或附件路径，先确认归档包含两者，再将恢复后的路径传给临时实例。
 
 打开 `http://127.0.0.1:3001/app`，核对笔记本、笔记正文、图片、反向链接、随记、看板和回收站。可以在临时实例中恢复一篇已删除的笔记，确认正文仍可读取。验证完成后，先从原备份重新解压到另一个新卷，以免将验收操作带入正式实例。然后执行 `docker stop xiangying-notes-restore && docker rm xiangying-notes-restore && docker rm xiangying-notes`，再按原启动参数重建正式容器，将 `/data` 挂载到最终恢复卷。确认恢复后的服务稳定前，请保留原来的 `xiangying-notes-data` 数据卷。
 
