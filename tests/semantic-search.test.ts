@@ -2687,3 +2687,183 @@ test("hybrid title navigation coexists with lexical section evidence and survive
     db.close();
   }
 });
+
+test("degraded hybrid search falls back to unindexed notes within the visible scope", async () => {
+  const db = await openDatabase(":memory:");
+  let offline = false;
+  const provider = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: () =>
+      offline
+        ? new Response(null, { status: 503 })
+        : Response.json({ data: [{ index: 0, embedding: [1, 0] }] }),
+  });
+  try {
+    db.exec(`
+      INSERT INTO users (id, username, password_hash, password_salt, created_at)
+      VALUES ('u', 'u', 'h', 's', 1);
+      INSERT INTO notebooks (id, user_id, name, created_at, updated_at)
+      VALUES ('b', 'u', '项目', 1, 1), ('c', 'u', '归档', 1, 1);
+    `);
+    const env = {
+      XIANGYING_EMBEDDING_URL: String(provider.url),
+      XIANGYING_EMBEDDING_MODEL: "fallback",
+      XIANGYING_SEMANTIC_MODE: "hybrid",
+    };
+    const config = structuredSemanticConfig(semanticConfig(env)!);
+    createNote(db, "u", "b", "已索引示例", "普通内容");
+    for (;;) {
+      if (!(await indexOneSemanticNote(db, config))) break;
+    }
+    expect(activateStructuredIndex(db, config)).toBe(true);
+
+    const target = createNote(
+      db,
+      "u",
+      "b",
+      "数据库备份流程",
+      "先做一致性快照，再压缩并写入异地磁盘。",
+    );
+    const otherNotebook = createNote(db, "u", "c", "数据库备份归档", "不应跨笔记本返回");
+    const trashed = createNote(db, "u", "b", "数据库备份废稿", "不应返回回收站内容");
+    db.query("UPDATE notes SET deleted_at = 1 WHERE id = ?").run(trashed);
+    offline = true;
+
+    const result = await semanticSearch(db, env, "u", {
+      query: "数据库备份",
+      notebookId: "b",
+    });
+    expect(result.degraded).toBe(true);
+    expect(result.degradedReason).toBe("embedding_error");
+    expect(result.lexicalStatus).toBe("success");
+    expect(result.incomplete).toBe(true);
+    expect(result.notes?.map((note) => note.id)).toContain(target);
+    expect(result.notes?.map((note) => note.id)).not.toContain(otherNotebook);
+    expect(result.notes?.map((note) => note.id)).not.toContain(trashed);
+  } finally {
+    provider.stop(true);
+    db.close();
+  }
+});
+
+test("an isolated below-threshold rerank top still provides topic navigation", async () => {
+  const provider = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      if (new URL(request.url).pathname === "/rerank") {
+        const { texts } = (await request.json()) as { texts: string[] };
+        return Response.json(
+          texts.map((text, index) => ({
+            index,
+            score: text.includes("异地磁盘") ? 0.432 : 0.001,
+          })),
+        );
+      }
+      return Response.json({ data: [{ index: 0, embedding: [1, 0] }] });
+    },
+  });
+  const database = await openDatabase(":memory:");
+  try {
+    database.exec(`
+      INSERT INTO users (id, username, password_hash, password_salt, created_at)
+      VALUES ('u', 'u', 'h', 's', 1);
+      INSERT INTO notebooks (id, user_id, name, created_at, updated_at)
+      VALUES ('b', 'u', 'B', 1, 1);
+    `);
+    const target = createNote(
+      database,
+      "u",
+      "b",
+      "数据库备份流程",
+      "# 备份\n\n每天创建一致性快照，压缩后复制到异地磁盘并保存校验值。",
+    );
+    for (let index = 0; index < 4; index++)
+      createNote(database, "u", "b", `无关记录 ${index}`, `# 其他\n\n普通内容 ${index}`);
+    const env = {
+      XIANGYING_EMBEDDING_URL: String(provider.url),
+      XIANGYING_EMBEDDING_MODEL: "fixture",
+      XIANGYING_SEMANTIC_MODE: "hybrid",
+      XIANGYING_RERANK_URL: new URL("/rerank", provider.url).href,
+      XIANGYING_RERANK_MIN_SCORE: "0.5",
+    };
+    const config = structuredSemanticConfig(semanticConfig(env)!);
+    const embed = async (input: string | string[]) =>
+      [input].flat().map(() => Float32Array.of(1, 0));
+    for (;;) {
+      if (!(await indexOneSemanticNote(database, config, new Set(), embed))) break;
+    }
+    expect(activateStructuredIndex(database, config)).toBe(true);
+
+    const result = await semanticSearch(database, env, "u", {
+      query: "电脑资料怎么异地防灾",
+    });
+    expect(result.rerankStatus).toBe("success");
+    expect(result.degraded).toBe(false);
+    expect(result.notes?.[0]?.id).toBe(target);
+    expect(result.notes?.[0]?.semanticSnippet).toBeUndefined();
+    expect(result.notes?.[0]?.semanticEvidence?.heading).toEqual(["备份"]);
+  } finally {
+    database.close();
+    await provider.stop(true);
+  }
+});
+
+test("rerank failure drops weak single-term lexical matches", async () => {
+  const provider = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      if (new URL(request.url).pathname === "/rerank") return new Response(null, { status: 503 });
+      return Response.json({ data: [{ index: 0, embedding: [1, 0] }] });
+    },
+  });
+  const database = await openDatabase(":memory:");
+  try {
+    database.exec(`
+      INSERT INTO users (id, username, password_hash, password_salt, created_at)
+      VALUES ('u', 'u', 'h', 's', 1);
+      INSERT INTO notebooks (id, user_id, name, created_at, updated_at)
+      VALUES ('b', 'u', 'B', 1, 1);
+    `);
+    const relevant = createNote(
+      database,
+      "u",
+      "b",
+      "植物浇水记录",
+      "盆栽放在南向阳台，土壤表面干燥后一次浇透。",
+    );
+    createNote(database, "u", "b", "综合说明", "第一次记录其他事项，与植物养护无关。");
+    const env = {
+      XIANGYING_EMBEDDING_URL: String(provider.url),
+      XIANGYING_EMBEDDING_MODEL: "fixture",
+      XIANGYING_SEMANTIC_MODE: "hybrid",
+      XIANGYING_RERANK_URL: new URL("/rerank", provider.url).href,
+      XIANGYING_RERANK_MIN_SCORE: "0.5",
+    };
+    const config = structuredSemanticConfig(semanticConfig(env)!);
+    const embed = async (input: string | string[]) =>
+      [input]
+        .flat()
+        .map((text) =>
+          text.includes("盆栽") || text.includes("浇水")
+            ? Float32Array.of(1, 0)
+            : Float32Array.of(0.258, Math.sqrt(1 - 0.258 ** 2)),
+        );
+    for (;;) {
+      if (!(await indexOneSemanticNote(database, config, new Set(), embed))) break;
+    }
+    expect(activateStructuredIndex(database, config)).toBe(true);
+
+    const result = await semanticSearch(database, env, "u", {
+      query: "盆栽多久浇一次水",
+    });
+    expect(result.reranked).toBe(false);
+    expect(result.degradedReason).toBe("rerank_http_error");
+    expect(result.notes?.map((note) => note.id)).toEqual([relevant]);
+  } finally {
+    database.close();
+    await provider.stop(true);
+  }
+});

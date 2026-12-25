@@ -103,6 +103,7 @@ const SidebarNavItem = memo(function SidebarNavItem({
       <button
         className={`nav-item ${isActive ? "is-active" : ""} ${drop.className}`.trim()}
         type="button"
+        aria-label={item.label}
         data-note-view={item.id}
         onClick={onSelect}
         onDragEnter={drop.onDragEnter}
@@ -353,6 +354,8 @@ export const Sidebar = memo(function Sidebar({
             <li>
               <button
                 className={"nav-item" + (workbenchActive ? " is-active" : "")}
+                type="button"
+                aria-label="工作台"
                 aria-current={workbenchActive ? "page" : undefined}
                 onClick={onWorkbench}
               >
@@ -383,6 +386,7 @@ export const Sidebar = memo(function Sidebar({
                       <button
                         className={"nav-item" + (tasksActive ? " is-active" : "")}
                         type="button"
+                        aria-label="任务"
                         data-note-view="tasks"
                         aria-current={tasksActive ? "page" : undefined}
                         onClick={onOpenTasks}
@@ -396,6 +400,7 @@ export const Sidebar = memo(function Sidebar({
                         <button
                           className={"nav-item" + (kanbanActive ? " is-active" : "")}
                           type="button"
+                          aria-label="看板"
                           data-note-view="kanban"
                           aria-current={kanbanActive ? "page" : undefined}
                           onClick={onOpenKanban}
@@ -418,6 +423,7 @@ export const Sidebar = memo(function Sidebar({
                     <button
                       className={"nav-item" + (memoActive ? " is-active" : "")}
                       type="button"
+                      aria-label="随记"
                       data-note-view="memos"
                       aria-current={memoActive ? "page" : undefined}
                       onClick={onOpenMemo}

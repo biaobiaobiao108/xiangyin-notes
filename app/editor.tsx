@@ -104,6 +104,7 @@ export function NoteEditor({
   activeOutlineId,
   onToggleOutline,
   onCloseOutline,
+  onDismissOutline,
   onOutlineItemsChange,
   onOutlineActiveChange,
   onOutlineNavigationReady,
@@ -169,6 +170,7 @@ export function NoteEditor({
   activeOutlineId?: string | null;
   onToggleOutline: () => void;
   onCloseOutline: () => void;
+  onDismissOutline: () => void;
   onOutlineItemsChange: (items: OutlineItem[]) => void;
   onOutlineActiveChange: (id: string | null) => void;
   onOutlineNavigationReady: (navigate: ((id: string) => void) | null) => void;
@@ -254,10 +256,8 @@ export function NoteEditor({
   const outlineHeadingElementsRef = useRef(new Map<string, HTMLElement>());
   const outlineSelectionSynchronizedRef = useRef(false);
   const outlineStructureKey = getOutlineStructureKey(outlineItems);
-
   const onToggleAnnotationRef = useRef<(id: string) => void>(() => undefined);
   const onClearAnnotationRef = useRef<() => void>(() => undefined);
-
   const {
     editor,
     wikiLinkTitles,
@@ -957,7 +957,7 @@ export function NoteEditor({
           items={outlineItems}
           activeId={activeOutlineId ?? null}
           onNavigate={scrollToOutlineItem}
-          onClose={onCloseOutline}
+          onClose={onDismissOutline}
         />
       )}
       {!isMobileViewport &&
@@ -968,7 +968,7 @@ export function NoteEditor({
             outlineItems={outlineItems}
             activeOutlineId={activeOutlineId ?? null}
             onNavigate={scrollToOutlineItem}
-            onClose={onCloseOutline}
+            onClose={onDismissOutline}
           />
         )}
       {annotations.composer}

@@ -310,7 +310,12 @@ export function TasksPanel({
     >
       <header className="list-header tasks-header">
         {onBack && (
-          <button className="tasks-back tasks-header-back" type="button" onClick={onBack}>
+          <button
+            className="tasks-back tasks-header-back"
+            type="button"
+            aria-label="返回笔记"
+            onClick={onBack}
+          >
             <ChevronLeft size={18} aria-hidden="true" />
             <span>笔记</span>
           </button>

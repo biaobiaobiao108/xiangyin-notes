@@ -98,6 +98,13 @@ export function useWorkspaceSplit(options: UseWorkspaceSplitOptions) {
     current.setSplitSaveState("idle");
     current.setActivePane("primary");
   }, []);
+  const closeSplitAndRestoreFocus = useCallback(() => {
+    closeSplit();
+    window.setTimeout(() => {
+      const trigger = document.querySelector<HTMLButtonElement>(".editor-region .split-toggle");
+      if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+    }, 0);
+  }, [closeSplit]);
   options.closeSplitRef.current = closeSplit;
 
   const openInSplit = useCallback((noteId: string) => {
@@ -137,9 +144,9 @@ export function useWorkspaceSplit(options: UseWorkspaceSplitOptions) {
 
   const handleToggleSplit = useCallback(() => {
     const current = optionsRef.current;
-    if (current.splitNoteId) closeSplit();
+    if (current.splitNoteId) closeSplitAndRestoreFocus();
     else current.setSplitPickerOpen(true);
-  }, [closeSplit]);
+  }, [closeSplitAndRestoreFocus]);
 
   const handleSelectSplitNote = useCallback((noteId: string) => {
     const current = optionsRef.current;
@@ -179,6 +186,7 @@ export function useWorkspaceSplit(options: UseWorkspaceSplitOptions) {
     requestSplitConflictReload,
     flushSecondaryDraft,
     closeSplit,
+    closeSplitAndRestoreFocus,
     openInSplit,
     handleToggleSplit,
     handleSelectSplitNote,

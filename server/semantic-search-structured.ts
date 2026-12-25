@@ -8,12 +8,13 @@ import {
   type SqliteDatabase,
   toNote,
 } from "./core";
-import { normalizeSearchTitle } from "./search-text";
+import { normalizeSearchTitle, searchContains } from "./search-text";
 import type { ScoredNote, SemanticSearchInput } from "./semantic-search";
 import {
   cachedRerankPassages,
   fusePassages,
   passageTerms,
+  passageTermTexts,
   removeQueryEcho,
   SEMANTIC_PASSAGE_POOL,
   structuredPassageBody,
@@ -23,6 +24,7 @@ import { type StructuredPassageRow, structuredResultEvidence } from "./semantic-
 import { FIELD_QUERY } from "./semantic-evidence-policy";
 import { z } from "zod";
 import { evidenceMatchesTargets, subjectTargets } from "./semantic-subjects";
+import { structuredUnindexedLexicalFallback } from "./semantic-lexical-fallback";
 
 export function rankScoredNotes(
   [leftId, left]: [string, ScoredNote],
@@ -197,6 +199,12 @@ export async function structuredSearchResults({
   const lexicalOrdinals = new Set(lexical.map(({ id, ordinal }) => `${id}:${ordinal}`));
   const isLexical = ({ id, ordinal }: { id: string; ordinal: number }) =>
     lexicalOrdinals.has(`${id}:${ordinal}`);
+  const lexicalTerms = passageTermTexts(query, true).slice(0, 32);
+  // 长句至少命中两个切分词，避免单个常见二元组把无关笔记带进重排失败后的回退结果。
+  const minimumLexicalMatches = lexicalTerms.length >= 5 ? 2 : 1;
+  const hasLexicalSupport = ({ text }: { text: string }) =>
+    lexicalTerms.reduce((count, term) => count + (searchContains(text, term) ? 1 : 0), 0) >=
+    minimumLexicalMatches;
   const readPassage = database.query<StructuredPassageRow, (string | number)[]>(`
     SELECT i.version, c.text, c.start_offset, c.end_offset, c.heading,
       (SELECT max(c2.ordinal) FROM semantic_structured_chunks c2 WHERE c2.note_id = n.id) AS last_ordinal
@@ -346,8 +354,9 @@ export async function structuredSearchResults({
   const topicFloor = topicMinimum.success ? topicMinimum.data : 0.1;
   const rankedNotes = new Set(modelCandidates.map(({ id }) => id));
   const runnerUp = ordered.find(({ id }) => id !== top?.id)?.relevance ?? 0;
+  // 问题型查询仍需接近主阈值才降级为标题定位，避免把弱主题相关误当成答案入口。
+  const isolatedLocationFloor = topicQuery ? topicFloor : Math.max(topicFloor, minimumScore * 0.75);
   const topicLocation =
-    topicQuery &&
     noAnswer &&
     !degraded &&
     !truncated &&
@@ -355,7 +364,7 @@ export async function structuredSearchResults({
     rankedNotes.size >= 4 &&
     top?.heading !== "[]" &&
     topRelevance !== undefined &&
-    topRelevance >= topicFloor &&
+    topRelevance >= isolatedLocationFloor &&
     topRelevance < minimumScore &&
     topRelevance >= runnerUp * 2 &&
     topRelevance - runnerUp >= 0.05
@@ -396,7 +405,8 @@ export async function structuredSearchResults({
             title &&
             passage.heading !== "[]" &&
             evidenceMatchesTargets(title, passage.heading, targets))
-        : isLexical(passage) || (scores.get(passage.id)?.score ?? -Infinity) >= config.minScore
+        : (isLexical(passage) && hasLexicalSupport(passage)) ||
+          (scores.get(passage.id)?.score ?? -Infinity) >= config.minScore
     ) {
       byNote.set(passage.id, [passage]);
     }
@@ -436,6 +446,22 @@ export async function structuredSearchResults({
         // 同名笔记是追加的导航备选：先合并再截断，不能挤掉已排序的正文结果。
         returned = [...notes, toNote(row, parseIndexedTags(row.tags_json))];
       }
+    }
+  }
+  if (degraded && lexicalStatus === "success") {
+    const fallback = structuredUnindexedLexicalFallback({
+      database,
+      configHash: config.hash,
+      userId,
+      visible,
+      scopeParams,
+      query,
+      limit,
+    });
+    for (const note of fallback) {
+      if (byNote.has(note.id) || returned.some((entry) => entry.id === note.id)) continue;
+      returned.push(note);
+      total++;
     }
   }
   returned = returned.slice(0, limit);

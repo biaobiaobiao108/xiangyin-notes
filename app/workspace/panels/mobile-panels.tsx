@@ -320,6 +320,7 @@ function MobileNotebookLink({
         ref={foregroundRef}
         type="button"
         className="mobile-notebook-link mobile-notebook-link--editable swipe-action-foreground"
+        data-notebook-id={notebook.id}
         aria-label={`${notebook.name}，${notebook.count} 篇笔记，向左轻扫显示编辑和删除操作`}
         aria-current={selected ? "true" : undefined}
         aria-expanded={open}

@@ -71,7 +71,8 @@
 }
 
 .kanban-dialog-list {
-  flex: 1 1 0;
+  flex: 0 1 auto;
+  min-height: 0;
   overflow-y: auto;
   max-height: 50vh;
   max-height: 50dvh;

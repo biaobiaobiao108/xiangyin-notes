@@ -64,6 +64,16 @@ export function useWorkspaceEditorState({
     setOutlineOpen((current) => !current);
   }, [focusMode]);
   const closeOutline = useCallback(() => setOutlineOpen(false), []);
+  const closeOutlineAndRestoreFocus = useCallback(() => {
+    const trigger = document.querySelector<HTMLButtonElement>(
+      'button[aria-expanded="true"][aria-controls="note-outline"]',
+    );
+    setOutlineOpen(false);
+    if (!trigger) return;
+    window.setTimeout(() => {
+      if (trigger.isConnected) trigger.focus({ preventScroll: true });
+    }, 0);
+  }, []);
 
   const setSelectedNoteMetadata = useCallback((note: Note | null) => {
     setSelectedNote(note ? noteMetadataSnapshot(note) : null);
@@ -158,6 +168,7 @@ export function useWorkspaceEditorState({
     resetOutline,
     toggleOutline,
     closeOutline,
+    closeOutlineAndRestoreFocus,
     editorFocusNoteId,
     setEditorFocusNoteId,
     handleEditorFocus,

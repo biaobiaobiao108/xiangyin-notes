@@ -241,6 +241,26 @@ export function viewLabel(view: NoteView) {
   return { all: "全部笔记", inbox: "收件箱", favorites: "收藏", trash: "回收站" }[view];
 }
 
+export function shouldShowCardsGrid({
+  home,
+  tasksOpen,
+  kanbanOpen,
+  memosOpen,
+  isCardsLayout,
+  cardEditingNoteId,
+}: {
+  home: boolean;
+  tasksOpen: boolean;
+  kanbanOpen: boolean;
+  memosOpen: boolean;
+  isCardsLayout: boolean;
+  cardEditingNoteId: string | null;
+}) {
+  return (
+    !home && !tasksOpen && !kanbanOpen && !memosOpen && isCardsLayout && cardEditingNoteId === null
+  );
+}
+
 export { relativeDate } from "../format";
 export const NOTE_TAG_DISPLAY_LIMIT = 3;
 

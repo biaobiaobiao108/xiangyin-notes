@@ -74,6 +74,7 @@ type WorkspaceEditorPaneProps = {
   activeOutlineId?: string | null;
   onToggleOutline: () => void;
   onCloseOutline: () => void;
+  onDismissOutline: () => void;
   onOutlineItemsChange: (items: OutlineItem[]) => void;
   onOutlineActiveChange: (id: string | null) => void;
   onOutlineNavigationReady: (navigate: ((id: string) => void) | null) => void;
@@ -180,6 +181,7 @@ export type WorkspaceEditorAreaProps = {
   splitActiveOutlineId: string | null;
   toggleOutline: () => void;
   closeOutline: () => void;
+  dismissOutline: () => void;
   handleOutlineItemsChange: (items: OutlineItem[]) => void;
   handleOutlineActiveChange: (id: string | null) => void;
   handleOutlineNavigationReady: (navigate: ((id: string) => void) | null) => void;
@@ -276,6 +278,7 @@ export const WorkspaceEditorArea = memo(function WorkspaceEditorArea({
   splitActiveOutlineId,
   toggleOutline,
   closeOutline,
+  dismissOutline,
   handleOutlineItemsChange,
   handleOutlineActiveChange,
   handleOutlineNavigationReady,
@@ -357,6 +360,7 @@ export const WorkspaceEditorArea = memo(function WorkspaceEditorArea({
           toggleOutline();
         }}
         onCloseOutline={closeOutline}
+        onDismissOutline={dismissOutline}
         onOutlineItemsChange={handleOutlineItemsChange}
         onOutlineActiveChange={handleOutlineActiveChange}
         onOutlineNavigationReady={handleOutlineNavigationReady}
@@ -481,6 +485,7 @@ export const WorkspaceEditorArea = memo(function WorkspaceEditorArea({
                   toggleOutline();
                 }}
                 onCloseOutline={closeOutline}
+                onDismissOutline={dismissOutline}
                 onOutlineItemsChange={handleSplitOutlineItemsChange}
                 onOutlineActiveChange={handleSplitOutlineActiveChange}
                 onOutlineNavigationReady={handleSplitOutlineNavigationReady}

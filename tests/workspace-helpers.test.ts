@@ -10,6 +10,7 @@ import {
   notebookIconOptions,
   shouldInjectActiveNote,
   shouldKeepActiveNoteInList,
+  shouldShowCardsGrid,
 } from "../app/workspace/helpers";
 
 const notebooks: Notebook[] = [
@@ -218,4 +219,21 @@ describe("notebook icon options", () => {
     expect(getNotebookIconComponent("book")).toBeDefined();
     expect(getNotebookIconComponent("unknown-id")).toBe(getNotebookIconComponent("folder"));
   });
+});
+
+test("cards grid never mounts during an exclusive workspace panel", () => {
+  const visible = {
+    home: false,
+    tasksOpen: false,
+    kanbanOpen: false,
+    memosOpen: false,
+    isCardsLayout: true,
+    cardEditingNoteId: null,
+  };
+  expect(shouldShowCardsGrid(visible)).toBe(true);
+  expect(shouldShowCardsGrid({ ...visible, memosOpen: true })).toBe(false);
+  expect(shouldShowCardsGrid({ ...visible, tasksOpen: true })).toBe(false);
+  expect(shouldShowCardsGrid({ ...visible, kanbanOpen: true })).toBe(false);
+  expect(shouldShowCardsGrid({ ...visible, home: true })).toBe(false);
+  expect(shouldShowCardsGrid({ ...visible, cardEditingNoteId: "note-1" })).toBe(false);
 });

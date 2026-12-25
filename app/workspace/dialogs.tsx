@@ -120,6 +120,22 @@ export function ConfirmDialog({
   );
 }
 
+function notebookReturnFocus(notebookId?: string) {
+  const visible = (element: HTMLElement) => !element.closest("[hidden], [inert]");
+  if (notebookId) {
+    return (
+      Array.from(document.querySelectorAll<HTMLElement>("[data-notebook-id]")).find(
+        (element) => element.dataset.notebookId === notebookId && visible(element),
+      ) ?? null
+    );
+  }
+  return (
+    Array.from(
+      document.querySelectorAll<HTMLButtonElement>('button[aria-label="新建笔记本"]'),
+    ).find(visible) ?? null
+  );
+}
+
 export function NotebookDialog({
   notebook,
   onClose,
@@ -151,9 +167,13 @@ export function NotebookDialog({
     requestAnimationFrame(() => inputRef.current?.focus());
     return () => {
       if (dialog.open) dialog.close();
-      if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
+      const target =
+        returnFocus?.isConnected && returnFocus !== document.body && !returnFocus.closest("dialog")
+          ? returnFocus
+          : notebookReturnFocus(notebook?.id);
+      target?.focus({ preventScroll: true });
     };
-  }, []);
+  }, [notebook?.id]);
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const trimmed = name.trim();

@@ -194,7 +194,7 @@ export function buildShortcutsOptions(
     hasSelection: collection.selectedNoteIds.size > 0,
     clearSelection: collection.clearNoteSelection,
     outlineOpen: editorState.outlineOpen,
-    closeOutline: editorState.closeOutline,
+    closeOutline: editorState.closeOutlineAndRestoreFocus,
     returnFocusToList: () => {
       if (kanbanReturnRef.current) {
         panels.setKanbanOpen(true);
@@ -334,7 +334,7 @@ export function buildUiActionsOptions(
       sidebarCollapsed: preferences.sidebarCollapsed,
       selectView: navigation.selectView,
       handleCollapseSidebar: toggleSidebar,
-      closeOutline: editorState.closeOutline,
+      closeOutline: editorState.closeOutlineAndRestoreFocus,
       query: collection.query,
       totalNotes: collection.totalNotes,
       toggleViewLayout,

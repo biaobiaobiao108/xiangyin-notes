@@ -17,7 +17,7 @@ import { dispatchKeyboardContextMenu } from "../context-menu";
 import { MemoWorkspaceProvider } from "../memos/memo-workspace";
 import type { ThemePreference } from "../theme";
 import type { NoteSaveQueuePort } from "../services/note-save-model";
-import { viewLabel } from "./helpers";
+import { shouldShowCardsGrid, viewLabel } from "./helpers";
 import { MobileBottomBar } from "./panels/mobile-panels";
 import { NoteCardGridPanel } from "./note-card-grid";
 import { NoteListPanel } from "./panels/note-list-panel";
@@ -283,8 +283,14 @@ export function WorkspaceLayout({
   const [deskDate, setDeskDate] = useState<string | null>(null);
   const [deskYear, setDeskYear] = useState<number | null>(null);
   const home = panels.workbenchOpen && (!isMobileViewport || mobilePage === "home");
-  const showCardsGrid =
-    !home && !tasksOpen && !kanbanOpen && isCardsLayout && cardEditingNoteId === null;
+  const showCardsGrid = shouldShowCardsGrid({
+    home,
+    tasksOpen,
+    kanbanOpen,
+    memosOpen,
+    isCardsLayout,
+    cardEditingNoteId,
+  });
   const editorContentInert = isMobileViewport && mobilePage !== "editor";
   if (mobilePage === "editor") mobileEditorVisitedRef.current = true;
   const mountEditor = !isMobileViewport || mobileEditorVisitedRef.current;
@@ -496,7 +502,7 @@ export function WorkspaceLayout({
                 ? uiActions.handleScrollToSplitOutlineItem
                 : uiActions.handleScrollToOutlineItem
             }
-            onCloseOutline={editorState.closeOutline}
+            onCloseOutline={editorState.closeOutlineAndRestoreFocus}
             onLoadMore={noteList.loadMore}
             isLoadingMore={noteList.isLoadingMore}
             loadMoreError={noteList.loadMoreError}
@@ -630,6 +636,7 @@ export function WorkspaceLayout({
               splitActiveOutlineId={splitActiveOutlineId}
               toggleOutline={editorState.toggleOutline}
               closeOutline={editorState.closeOutline}
+              dismissOutline={editorState.closeOutlineAndRestoreFocus}
               handleOutlineItemsChange={editorState.handleOutlineItemsChange}
               handleOutlineActiveChange={editorState.handleOutlineActiveChange}
               handleOutlineNavigationReady={editorState.handleOutlineNavigationReady}
@@ -641,7 +648,7 @@ export function WorkspaceLayout({
                   ? splitActions.handleToggleSplit
                   : undefined
               }
-              closeSplit={splitActions.closeSplit}
+              closeSplit={splitActions.closeSplitAndRestoreFocus}
               view={view}
               handleNewNote={uiActions.handleNewNote}
               listTransitionToken={listTransitionToken}
