@@ -14,7 +14,7 @@ import {
 } from "../note-assets";
 import { syncNoteLinks } from "../note-links";
 import { normalizeNoteId } from "../../shared/note-id";
-import { extractMarkdownTasks } from "../../shared/tasks";
+import { extractMarkdownTasks, type MarkdownTask } from "../../shared/tasks";
 import {
   searchableNoteTextFromMarkdown,
   syncNoteContentShortSearchTerms,
@@ -33,6 +33,24 @@ export function syncNoteTasks(
   contentMarkdown: string,
   parsedTokens?: ReturnType<Lexer["lex"]>,
 ) {
+  return syncParsedTasks(
+    database,
+    userId,
+    noteId,
+    notebookId,
+    createdAt,
+    extractMarkdownTasks(contentMarkdown, parsedTokens),
+  );
+}
+
+export function syncParsedTasks(
+  database: SqliteDatabase,
+  userId: string,
+  noteId: string,
+  notebookId: string,
+  createdAt: number,
+  tasks: MarkdownTask[],
+) {
   const deltas = new Map<string, { notebookId: string; done: number; count: number }>();
   const addDelta = (targetNotebookId: string, done: number, count: number) => {
     const key = `${targetNotebookId}\0${done}`;
@@ -40,7 +58,7 @@ export function syncNoteTasks(
     if (delta) delta.count += count;
     else deltas.set(key, { notebookId: targetNotebookId, done, count });
   };
-  const tasks = extractMarkdownTasks(contentMarkdown, parsedTokens);
+
   const existingTasks = database
     .query(
       "SELECT notebook_id, ordinal, depth, text, done FROM note_tasks WHERE note_id = ? AND user_id = ? ORDER BY ordinal",
@@ -66,17 +84,16 @@ export function syncNoteTasks(
     })
   )
     return;
-  const oldCounts = database
-    .query(
-      "SELECT notebook_id, done, COUNT(*) AS task_count FROM note_tasks WHERE note_id = ? AND user_id = ? GROUP BY notebook_id, done",
-    )
-    .all(noteId, userId) as Array<{ notebook_id: string; done: number; task_count: number }>;
-  for (const oldCount of oldCounts)
-    addDelta(oldCount.notebook_id, oldCount.done, -oldCount.task_count);
-
+  for (const task of existingTasks) addDelta(task.notebook_id, task.done, -1);
   for (const task of tasks) addDelta(notebookId, task.completed ? 1 : 0, 1);
 
-  database.query("DELETE FROM note_tasks WHERE note_id = ? AND user_id = ?").run(noteId, userId);
+  // 用户维度的排序索引会逐篇扫描全部任务。按 (note_id, ordinal) 定位本篇任务。
+  if (existingTasks.length)
+    database
+      .query(
+        "DELETE FROM note_tasks INDEXED BY sqlite_autoindex_note_tasks_1 WHERE note_id = ? AND user_id = ?",
+      )
+      .run(noteId, userId);
   const updateTaskCount = database.query(
     "INSERT INTO note_task_counts (user_id, notebook_id, done, task_count) VALUES (?, ?, ?, ?) ON CONFLICT(user_id, notebook_id, done) DO UPDATE SET task_count = excluded.task_count",
   );
@@ -167,6 +184,16 @@ export function createNote(
   return id;
 }
 
+export function prepareNoteContent(markdown: string) {
+  const tokens = lexXiangyingMarkdown(markdown);
+  return {
+    tokens,
+    assets: extractNoteAssetReferences(markdown, tokens),
+    searchText: searchableNoteTextFromMarkdown(markdown, tokens),
+    words: countBody(markdown, tokens),
+  };
+}
+
 export function updateNoteInTransaction(
   database: SqliteDatabase,
   current: NoteRow,
@@ -176,31 +203,17 @@ export function updateNoteInTransaction(
   notebookId: string,
   isFavorite: number,
   deletedAt: number | null,
-  assetReferences?: NoteAssetReferences,
-  parsedTokens?: MarkdownTokens,
+  prepared?: ReturnType<typeof prepareNoteContent>,
 ) {
   const titleChanged = current.title !== title;
   const contentChanged = current.content_markdown !== contentMarkdown;
   const notebookChanged = current.notebook_id !== notebookId;
   const deletedChanged = current.deleted_at !== deletedAt;
   const updatedAt = titleChanged || contentChanged ? now() : current.updated_at;
-  const tokens = contentChanged
-    ? (parsedTokens ?? lexXiangyingMarkdown(contentMarkdown))
-    : undefined;
-  const searchText = contentChanged
-    ? searchableNoteTextFromMarkdown(contentMarkdown, tokens)
-    : titleChanged
-      ? (
-          database
-            .query(
-              "SELECT COALESCE(search_text, content_markdown) AS text FROM notes WHERE id = ? AND user_id = ?",
-            )
-            .get(current.id, userId) as { text: string }
-        ).text
-      : null;
+  const content = contentChanged ? (prepared ?? prepareNoteContent(contentMarkdown)) : undefined;
 
   const before = contentChanged || deletedChanged ? existingCount(database, current.id) : 0;
-  const after = contentChanged ? countBody(contentMarkdown, tokens) : before;
+  const after = content?.words ?? before;
   const fields = ["notebook_id = ?", "is_favorite = ?", "version = version + 1", "updated_at = ?"];
   const values: SqlValue[] = [notebookId, isFavorite, updatedAt];
   if (deletedChanged) {
@@ -211,13 +224,13 @@ export function updateNoteInTransaction(
     fields.push("title = ?", "title_normalized = ?");
     values.push(title, normalizeSearchTitle(title));
   }
-  if (contentChanged) {
+  if (content) {
     fields.push("word_count = ?");
     values.push(after);
     fields.push("content_markdown = ?");
     values.push(contentMarkdown);
     fields.push("search_text = ?");
-    values.push(searchText);
+    values.push(content.searchText);
   }
   const updated = database
     .query(
@@ -230,13 +243,13 @@ export function updateNoteInTransaction(
     userId,
     (deletedAt === null ? after : 0) - (current.deleted_at === null ? before : 0),
   );
-  if (titleChanged && deletedAt === null)
+  if (titleChanged && !deletedChanged && deletedAt === null)
     syncNoteTitleShortSearchTerms(database, userId, current.id, title);
-  if (contentChanged && deletedAt === null)
-    syncNoteContentShortSearchTerms(database, userId, current.id, searchText!);
+  if (content && !deletedChanged && deletedAt === null)
+    syncNoteContentShortSearchTerms(database, userId, current.id, content.searchText);
   if (deletedChanged && deletedAt === null) {
     const restoredText =
-      searchText ??
+      content?.searchText ??
       (
         database
           .query(
@@ -247,15 +260,7 @@ export function updateNoteInTransaction(
     syncNoteContentShortSearchTerms(database, userId, current.id, restoredText);
     syncNoteTitleShortSearchTerms(database, userId, current.id, title);
   }
-  if (
-    contentChanged &&
-    !syncNoteAssetReferences(
-      database,
-      userId,
-      current.id,
-      assetReferences ?? extractNoteAssetReferences(contentMarkdown, tokens),
-    )
-  )
+  if (content && !syncNoteAssetReferences(database, userId, current.id, content.assets))
     throw new InvalidNoteAssetsError();
   if (contentChanged || notebookChanged || deletedChanged) {
     syncNoteTasks(
@@ -265,7 +270,7 @@ export function updateNoteInTransaction(
       notebookId,
       current.created_at,
       deletedAt === null ? contentMarkdown : "",
-      deletedAt === null ? tokens : undefined,
+      deletedAt === null ? content?.tokens : undefined,
     );
   }
   if (contentChanged) {

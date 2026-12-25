@@ -14,7 +14,7 @@ import {
   toImageAsset,
   type UserRow,
 } from "../core";
-import { databasePathFromEnv } from "../db";
+import { databasePathFromEnv, NOTE_SEARCH_REVISION_KEY } from "../db";
 import {
   IMAGE_ALLOWED_MIME_TYPES,
   IMAGE_MAX_BYTES,
@@ -22,7 +22,7 @@ import {
   inspectImage,
 } from "../images";
 
-import { referencedAssetIds } from "../note-assets";
+import { unreferencedAssetIds } from "../note-assets";
 
 type RuntimeEnvironment = Record<string, string | undefined>;
 
@@ -307,41 +307,41 @@ async function runOrphanAssetCleanup(
   // Pending markers represent file deletes that outlived their database rows.
   // Retry them even when this sweep finds no stale rows to delete.
   await retryPendingAssetDeletions(assetRoot);
-  const stalePaths = database
-    .transaction(() => {
-      const cutoff = timestamp - ORPHAN_ASSET_TTL_SECONDS;
-      const candidates = database.query<
-        { id: string; user_id: string; storage_path: string },
-        [number]
-      >(
-        "SELECT id, user_id, storage_path FROM image_assets WHERE note_id IS NULL AND COALESCE(orphaned_at, created_at) <= ? ORDER BY user_id, id",
-      );
-      let ownerId: string | undefined;
-      let referenced = new Set<string>();
-      const stale: Array<{ id: string; storage_path: string }> = [];
-      for (const asset of candidates.iterate(cutoff)) {
-        if (asset.user_id !== ownerId) {
-          ownerId = asset.user_id;
-          referenced = referencedAssetIds(
-            database
-              .query<{ content_markdown: string }, [string]>(
-                "SELECT content_markdown FROM notes WHERE user_id = ?",
-              )
-              .iterate(ownerId),
-          );
-        }
-        if (!referenced.has(asset.id.toLowerCase())) stale.push(asset);
-        if (stale.length === 100) break;
-      }
-      if (stale.length) {
-        database
-          .query("DELETE FROM image_assets WHERE id IN (SELECT value FROM json_each(?))")
-          .run(JSON.stringify(stale.map(({ id }) => id)));
-      }
-      return stale.map(({ storage_path }) => storage_path);
-    })
-    .immediate();
-  await removeAssetFiles(assetRoot, stalePaths);
+  const cutoff = timestamp - ORPHAN_ASSET_TTL_SECONDS;
+  const revision = () =>
+    database
+      .query<{ value: string }, [string]>("SELECT value FROM app_metadata WHERE key=?")
+      .get(NOTE_SEARCH_REVISION_KEY)!.value;
+  const startRevision = revision();
+  const stale: string[] = [];
+  const owners = database
+    .query<{ user_id: string }, [number]>(
+      "SELECT DISTINCT user_id FROM image_assets WHERE note_id IS NULL AND COALESCE(orphaned_at,created_at)<=?",
+    )
+    .all(cutoff);
+  for (const { user_id } of owners) {
+    const unused = await unreferencedAssetIds(database, user_id, cutoff);
+    for (const id of unused) {
+      stale.push(id);
+      if (stale.length === 100) break;
+    }
+    if (stale.length === 100) break;
+  }
+  if (stale.length) {
+    const paths = database
+      .transaction(() => {
+        // 扫描期间有笔记变化时留到下次清理，重新挂载的附件也不能删除。
+        if (startRevision !== revision()) return [];
+        return database
+          .query<{ storage_path: string }, [number, string]>(
+            "DELETE FROM image_assets WHERE note_id IS NULL AND COALESCE(orphaned_at,created_at)<=? AND id IN (SELECT value FROM json_each(?)) RETURNING storage_path",
+          )
+          .all(cutoff, JSON.stringify(stale))
+          .map((row) => row.storage_path);
+      })
+      .immediate();
+    await removeAssetFiles(assetRoot, paths);
+  }
   await cleanupOrphanAssetFiles(database, assetRoot, timestamp);
 }
 

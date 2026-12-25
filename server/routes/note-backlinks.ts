@@ -6,7 +6,6 @@ import type {
   UnlinkedMention,
 } from "../../shared/types";
 import {
-  countUnlinkedMentionsInMarkdown,
   createMentionMatcher,
   contextSnippetWithOffset,
   extractWikiLinks,
@@ -116,14 +115,17 @@ function listBacklinkCandidates(
       UNION
       SELECT overflow_note.rowid FROM notes_short_overflow overflow
       JOIN notes overflow_note ON overflow_note.id = overflow.note_id
-      WHERE overflow.user_id = ? AND search_contains(COALESCE(overflow_note.search_text, overflow_note.content_markdown), ?)
+      WHERE overflow.user_id = ?
+        AND overflow_note.rowid NOT IN (SELECT rowid FROM notes_short_fts WHERE notes_short_fts MATCH ?)
+        AND search_contains(COALESCE(overflow_note.search_text, overflow_note.content_markdown), ?)
     ) short_match
     JOIN notes n ON n.rowid = short_match.rowid
     JOIN notebooks nb ON n.notebook_id = nb.id AND nb.user_id = n.user_id`;
     candidateConditions.push(
       searchContainsPredicate("COALESCE(n.search_text, n.content_markdown)", searchTitle),
     );
-    candidateParams.unshift(shortSearchToken(searchTitle), userId, searchTitle);
+    const token = shortSearchToken(searchTitle);
+    candidateParams.unshift(token, userId, token, searchTitle);
     candidateParams.push(searchTitle);
   } else {
     candidateConditions.push(
@@ -183,16 +185,36 @@ type CenterNoteRow = {
 // 实际位置和 Markdown 排除区间始终按原文计算。
 function titleFilter(markdown: string) {
   const text = markdown.toUpperCase();
-  const pairs = new Set<number>();
-  for (let i = 1; i < text.length; i++)
-    pairs.add((text.charCodeAt(i - 1) << 16) | text.charCodeAt(i));
+  // 从最少出现的相邻字符反查候选位置，避免相似标题逐个扫描全文。
+  // 固定桶数限制长文内存。哈希冲突只增加候选，startsWith 会校验完整标题。
+  const size = Math.min(65536, text.length + 1);
+  const heads = new Int32Array(size);
+  const counts = new Int32Array(size);
+  const previous = new Int32Array(text.length);
+  const bucket = (s: string, i: number) => (s.charCodeAt(i - 1) * 31 + s.charCodeAt(i)) % size;
+  for (let i = 1; i < text.length; i++) {
+    const key = bucket(text, i);
+    previous[i] = heads[key];
+    heads[key] = i;
+    counts[key]++;
+  }
   return (title: string) => {
     const trimmed = title.trim();
     if (trimmed.length < 2) return false;
     const key = trimmed.toUpperCase();
-    for (let i = 1; i < key.length; i++)
-      if (!pairs.has((key.charCodeAt(i - 1) << 16) | key.charCodeAt(i))) return false;
-    return text.includes(key);
+    let rare = bucket(key, 1),
+      offset = 1;
+    for (let i = 1; i < key.length; i++) {
+      const index = bucket(key, i);
+      if (!counts[index]) return false;
+      if (counts[index] < counts[rare]) {
+        rare = index;
+        offset = i;
+      }
+    }
+    for (let pos = heads[rare]; pos >= offset; pos = previous[pos])
+      if (text.startsWith(key, pos - offset)) return true;
+    return false;
   };
 }
 
@@ -201,7 +223,10 @@ function listOutgoingMentions(
   userId: string,
   center: CenterNoteRow,
 ): OutgoingUnlinkedMention[] {
-  if (!center.content_markdown || center.content_markdown.length > BACKLINK_SCAN_CHAR_LIMIT)
+  if (
+    center.content_markdown.length < 2 ||
+    center.content_markdown.length > BACKLINK_SCAN_CHAR_LIMIT
+  )
     return [];
   const contains = titleFilter(center.content_markdown);
   const matches = createMentionMatcher(center.content_markdown);
@@ -241,40 +266,45 @@ function listOutgoingMentions(
   return mentions;
 }
 
-function countUnlinkedMentions(
-  database: SqliteDatabase,
-  userId: string,
-  note: { id: string; title: string },
+// 只缓存完整扫描的偏移量。写入时搜索版本递增，旧快照完成后也不会污染新版本。
+type MentionCache = {
+  revision: string;
+  offsets: Map<string, number[]>;
+  counts: Map<string, NoteBacklinkCountsResponse>;
+};
+const mentionCaches = new WeakMap<SqliteDatabase, MentionCache>();
+
+function mentionCache(database: SqliteDatabase, revision: string): MentionCache {
+  const cached = mentionCaches.get(database);
+  if (cached?.revision === revision) return cached;
+  const next: MentionCache = { revision, offsets: new Map(), counts: new Map() };
+  mentionCaches.set(database, next);
+  return next;
+}
+
+function* candidateMentions(
+  cache: Map<string, number[]>,
+  key: string,
+  markdown: string,
+  title: string,
 ) {
-  const { searchTitle, rows } = listBacklinkCandidates(database, userId, note, 0);
-  if (searchTitle.length < 2) return { count: 0, complete: true };
-  const contents = readBacklinkCandidateContent(database, userId, rows);
-  let scannedChars = 0;
-  let candidateCount = 0;
-  let count = 0;
-  for (const candidate of rows) {
-    candidateCount++;
-    if (candidateCount > BACKLINK_CANDIDATE_LIMIT) return { count, complete: false };
-    if (candidate.content_char_count > BACKLINK_SCAN_CHAR_LIMIT - scannedChars)
-      return { count, complete: false };
-    const sourceMarkdown = contents.get(candidate.id);
-    if (sourceMarkdown === undefined) continue;
-    scannedChars += sourceMarkdown.length;
-    if (scannedChars > BACKLINK_SCAN_CHAR_LIMIT) return { count, complete: false };
-    const remaining = BACKLINK_MENTION_LIMIT - count;
-    const mentions = countUnlinkedMentionsInMarkdown(
-      sourceMarkdown,
-      note.title,
-      Math.max(1, remaining),
-    );
-    if (remaining === 0) {
-      if (mentions.count > 0) return { count, complete: false };
-      continue;
+  const cached = cache.get(key);
+  if (cached) {
+    for (let i = 0; i < cached.length; i += 2) {
+      const start = cached[i],
+        end = cached[i + 1];
+      yield { start, end, matchText: markdown.slice(start, end) };
     }
-    count += Math.min(mentions.count, remaining);
-    if (mentions.count > remaining || !mentions.complete) return { count, complete: false };
+    return;
   }
-  return { count, complete: true };
+  const offsets: number[] = [];
+  for (const mention of iterateUnlinkedMentionsInMarkdown(markdown, title)) {
+    if (offsets.length <= BACKLINK_MENTION_LIMIT * 2) offsets.push(mention.start, mention.end);
+    yield mention;
+  }
+  if (offsets.length > BACKLINK_MENTION_LIMIT * 2) return;
+  if (cache.size >= 1024) cache.delete(cache.keys().next().value!);
+  cache.set(key, offsets);
 }
 
 export async function handleNoteBacklinksRoute(
@@ -331,43 +361,33 @@ export async function handleNoteBacklinksRoute(
     (subresource === "backlinks" || subresource === "backlink-counts") &&
     method === "GET"
   ) {
-    return database.transaction(() => {
-      const mentionsOnly = subresource === "backlinks" && url.searchParams.has("mentionsOnly");
-      const note = mentionsOnly
-        ? first<CenterNoteRow>(
-            database,
-            `SELECT n.id, n.title, n.content_markdown, nb.name AS notebook_name, n.version, n.updated_at
-             FROM notes n
-             JOIN notebooks nb ON n.notebook_id = nb.id AND nb.user_id = n.user_id
-             WHERE n.user_id=? AND n.id=? AND n.deleted_at IS NULL`,
-            user.id,
-            id,
-          )
-        : getNote(database, user.id, id);
+    const countsOnly = subresource === "backlink-counts";
+    const mentionsOnly = !countsOnly && url.searchParams.has("mentionsOnly");
+    const snapshot = database.transaction(() => {
+      const note = first<CenterNoteRow>(
+        database,
+        `SELECT n.id, n.title, ${mentionsOnly ? "n.content_markdown" : "'' AS content_markdown"}, nb.name AS notebook_name, n.version, n.updated_at
+         FROM notes n JOIN notebooks nb ON n.notebook_id = nb.id AND nb.user_id = n.user_id
+         WHERE n.user_id=? AND n.id=? AND n.deleted_at IS NULL`,
+        user.id,
+        id,
+      );
       if (!note) return jsonError(404, "NOTE_NOT_FOUND", "笔记不存在");
-      if (subresource === "backlink-counts") {
-        const unlinked = countUnlinkedMentions(database, user.id, note);
-        const payload: NoteBacklinkCountsResponse = {
-          counts: {
-            linkedReferences: linkedReferenceCount(database, user.id, note.id),
-            unlinkedMentions: unlinked.count,
-            unlinkedMentionsComplete: unlinked.complete,
-          },
-        };
-        return json(payload);
-      }
       const revision = first<{ value: string }>(
         database,
         "SELECT value FROM app_metadata WHERE key = ?",
         NOTE_SEARCH_REVISION_KEY,
       )!.value;
-      let linkedOffset = mentionsOnly ? -1 : 0;
+      const cache = mentionCache(database, revision);
+      const cachedCounts = countsOnly ? cache.counts.get(id) : undefined;
+      if (cachedCounts) return json(cachedCounts);
+      let linkedOffset = mentionsOnly || countsOnly ? -1 : 0;
       let candidateOffset = 0;
       let mentionOffset = 0;
       const linkedReferenceTotal = mentionsOnly
         ? 0
         : linkedReferenceCount(database, user.id, note.id);
-      const cursorValue = url.searchParams.get("cursor");
+      const cursorValue = countsOnly ? null : url.searchParams.get("cursor");
       if (cursorValue) {
         try {
           const cursor = JSON.parse(Buffer.from(cursorValue, "base64url").toString("utf8"));
@@ -391,8 +411,7 @@ export async function handleNoteBacklinksRoute(
         }
       }
 
-      // 只物化最多 101 条元数据，正文仍按扫描预算逐篇读取。Bun 的缓存语句
-      // 在 iterate() 提前 break 后可能无法再次执行，不能把截断游标留给后续请求。
+      // 在一个读事务中取齐本页数据，后续解析可让出事件循环，不跨 await 持有游标。
       let linkedRows: LinkedReferenceRow[] = [];
       if (linkedOffset >= 0) {
         linkedRows = database
@@ -417,133 +436,188 @@ export async function handleNoteBacklinksRoute(
             linkedOffset,
           ) as LinkedReferenceRow[];
       }
-      const linkedReferences: NoteLinkSummary[] = [];
-      let truncated = false;
-      let scannedChars = 0;
-      let linkedProcessed = 0;
-      for (const row of linkedRows) {
-        if (linkedReferences.length >= BACKLINK_REFERENCE_LIMIT) {
+      const candidateRows =
+        candidateOffset < 0
+          ? []
+          : listBacklinkCandidates(database, user.id, note, candidateOffset).rows;
+      const candidateContent = readBacklinkCandidateContent(database, user.id, candidateRows);
+      const outgoingMentions =
+        mentionsOnly && !cursorValue ? listOutgoingMentions(database, user.id, note) : undefined;
+      return {
+        note,
+        revision,
+        cache,
+        linkedRows,
+        linkedReferenceTotal,
+        linkedOffset,
+        candidateOffset,
+        mentionOffset,
+        candidateRows,
+        candidateContent,
+        outgoingMentions,
+      };
+    })();
+    if (snapshot instanceof Response) return snapshot;
+    const {
+      note,
+      revision,
+      linkedRows,
+      linkedReferenceTotal,
+      candidateRows,
+      candidateContent,
+      outgoingMentions,
+    } = snapshot;
+    let { linkedOffset, candidateOffset, mentionOffset } = snapshot;
+
+    let sliceStart = performance.now();
+    let mentionCount = 0;
+    const linkedReferences: NoteLinkSummary[] = [];
+    let truncated = false;
+    let scannedChars = 0;
+    let linkedProcessed = 0;
+    for (const row of linkedRows) {
+      if (linkedReferences.length >= BACKLINK_REFERENCE_LIMIT) {
+        truncated = true;
+        break;
+      }
+      linkedReferences.push({
+        id: row.link_id,
+        sourceNoteId: row.source_note_id,
+        sourceNoteTitle: row.source_title,
+        sourceNotebookName: row.notebook_name,
+        targetTitle: note.title,
+        targetNoteId: row.target_note_id,
+        snippet: row.link_snippet,
+        updatedAt: row.source_updated_at,
+      });
+      linkedProcessed++;
+    }
+    if (linkedOffset >= 0)
+      linkedOffset = linkedProcessed < linkedRows.length ? linkedOffset + linkedProcessed : -1;
+
+    const unlinkedMentions: UnlinkedMention[] = [];
+    const searchTitle = normalizeSearchWhitespace(note.title);
+    let unlinkedMentionsComplete = true;
+    if (candidateOffset >= 0 && searchTitle.length >= 2) {
+      let candidateCount = 0;
+      let candidateHasMore = false;
+      let stoppedWithinCandidate = false;
+      mentionLoop: for (const candidate of candidateRows) {
+        if (performance.now() - sliceStart >= 8) {
+          await new Promise<void>((resolve) => setImmediate(resolve));
+          if (request.signal.aborted) return jsonError(499, "REQUEST_CANCELLED", "请求已取消");
+          sliceStart = performance.now();
+        }
+        candidateCount += 1;
+        if (candidateCount > BACKLINK_CANDIDATE_LIMIT) {
           truncated = true;
+          unlinkedMentionsComplete = false;
+          candidateHasMore = true;
           break;
         }
-        linkedReferences.push({
-          id: row.link_id,
-          sourceNoteId: row.source_note_id,
-          sourceNoteTitle: row.source_title,
-          sourceNotebookName: row.notebook_name,
-          targetTitle: note.title,
-          targetNoteId: row.target_note_id,
-          snippet: row.link_snippet,
-          updatedAt: row.source_updated_at,
-        });
-        linkedProcessed++;
-      }
-      if (linkedOffset >= 0)
-        linkedOffset = linkedProcessed < linkedRows.length ? linkedOffset + linkedProcessed : -1;
-
-      const unlinkedMentions: UnlinkedMention[] = [];
-      const searchTitle = normalizeSearchWhitespace(note.title);
-      let unlinkedMentionsComplete = true;
-      if (candidateOffset >= 0 && searchTitle.length >= 2) {
-        const candidateRows = listBacklinkCandidates(database, user.id, note, candidateOffset).rows;
-        const candidateContent = readBacklinkCandidateContent(database, user.id, candidateRows);
-        let candidateCount = 0;
-        let candidateHasMore = false;
-        let stoppedWithinCandidate = false;
-        mentionLoop: for (const candidate of candidateRows) {
-          candidateCount += 1;
-          if (candidateCount > BACKLINK_CANDIDATE_LIMIT) {
-            truncated = true;
-            unlinkedMentionsComplete = false;
-            candidateHasMore = true;
-            break;
-          }
-          if (candidate.content_char_count > BACKLINK_SCAN_CHAR_LIMIT - scannedChars) {
-            truncated = true;
-            unlinkedMentionsComplete = false;
-            candidateCount--;
-            candidateHasMore = true;
-            break;
-          }
-          const sourceMarkdown = candidateContent.get(candidate.id);
-          if (sourceMarkdown === undefined) continue;
-          scannedChars += sourceMarkdown.length;
-          if (scannedChars > BACKLINK_SCAN_CHAR_LIMIT) {
-            truncated = true;
-            unlinkedMentionsComplete = false;
-            candidateCount--;
-            candidateHasMore = true;
-            break;
-          }
-          const offset = candidateCount === 1 ? mentionOffset : 0;
-          let mentionIndex = 0;
-          for (const mention of iterateUnlinkedMentionsInMarkdown(sourceMarkdown, note.title)) {
-            if (mentionIndex++ < offset) continue;
-            if (unlinkedMentions.length >= BACKLINK_MENTION_LIMIT) {
-              truncated = true;
-              unlinkedMentionsComplete = false;
-              candidateOffset += candidateCount - 1;
-              mentionOffset = mentionIndex - 1;
-              candidateHasMore = true;
-              stoppedWithinCandidate = true;
-              break mentionLoop;
-            }
-            unlinkedMentions.push({
-              sourceNoteId: candidate.id,
-              sourceNoteTitle: candidate.title,
-              sourceNotebookName: candidate.notebook_name,
-              ...contextSnippetWithOffset(sourceMarkdown, mention.start, mention.end),
-              matchIndex: mention.start,
-              matchText: mention.matchText,
-              sourceVersion: candidate.version,
-              updatedAt: candidate.updated_at,
-            });
-          }
-          mentionOffset = 0;
+        if (candidate.content_char_count > BACKLINK_SCAN_CHAR_LIMIT - scannedChars) {
+          truncated = true;
+          unlinkedMentionsComplete = false;
+          candidateCount--;
+          candidateHasMore = true;
+          break;
         }
-        if (candidateHasMore && !stoppedWithinCandidate)
-          candidateOffset += Math.min(candidateCount, BACKLINK_CANDIDATE_LIMIT);
-        else if (!candidateHasMore) candidateOffset = -1;
-        if (candidateHasMore) unlinkedMentionsComplete = false;
-      } else if (searchTitle.length < 2) {
-        candidateOffset = -1;
+        const sourceMarkdown = candidateContent.get(candidate.id);
+        if (sourceMarkdown === undefined) continue;
+        scannedChars += sourceMarkdown.length;
+        if (scannedChars > BACKLINK_SCAN_CHAR_LIMIT) {
+          truncated = true;
+          unlinkedMentionsComplete = false;
+          candidateCount--;
+          candidateHasMore = true;
+          break;
+        }
+        const offset = candidateCount === 1 ? mentionOffset : 0;
+        let mentionIndex = 0;
+        for (const mention of candidateMentions(
+          snapshot.cache.offsets,
+          note.id + ":" + candidate.id,
+          sourceMarkdown,
+          note.title,
+        )) {
+          if (mentionIndex++ < offset) continue;
+          if (mentionCount >= BACKLINK_MENTION_LIMIT) {
+            truncated = true;
+            unlinkedMentionsComplete = false;
+            candidateOffset += candidateCount - 1;
+            mentionOffset = mentionIndex - 1;
+            candidateHasMore = true;
+            stoppedWithinCandidate = true;
+            break mentionLoop;
+          }
+          mentionCount++;
+          if (countsOnly) continue;
+          unlinkedMentions.push({
+            sourceNoteId: candidate.id,
+            sourceNoteTitle: candidate.title,
+            sourceNotebookName: candidate.notebook_name,
+            ...contextSnippetWithOffset(sourceMarkdown, mention.start, mention.end),
+            matchIndex: mention.start,
+            matchText: mention.matchText,
+            sourceVersion: candidate.version,
+            updatedAt: candidate.updated_at,
+          });
+        }
+        mentionOffset = 0;
       }
+      if (candidateHasMore && !stoppedWithinCandidate)
+        candidateOffset += Math.min(candidateCount, BACKLINK_CANDIDATE_LIMIT);
+      else if (!candidateHasMore) candidateOffset = -1;
+      if (candidateHasMore) unlinkedMentionsComplete = false;
+    } else if (searchTitle.length < 2) {
+      candidateOffset = -1;
+    }
 
-      const nextCursor =
-        linkedOffset >= 0 || candidateOffset >= 0
-          ? Buffer.from(
-              JSON.stringify({
-                id,
-                title: note.title,
-                revision,
-                linked: linkedOffset,
-                candidate: candidateOffset,
-                mention: mentionOffset,
-              }),
-            ).toString("base64url")
-          : null;
-      // 出链提及只在首屏计算，续页沿用 incoming 游标，避免重复扫描正文。
-      if (mentionsOnly)
-        return json({
-          unlinkedMentions,
-          nextCursor,
-          ...(cursorValue
-            ? {}
-            : { outgoingMentions: listOutgoingMentions(database, user.id, note) }),
-        });
-      const payload: NoteBacklinksResponse = {
-        linkedReferences,
-        unlinkedMentions,
+    if (countsOnly) {
+      const payload: NoteBacklinkCountsResponse = {
         counts: {
           linkedReferences: linkedReferenceTotal,
-          unlinkedMentions: unlinkedMentions.length,
+          unlinkedMentions: mentionCount,
           unlinkedMentionsComplete,
         },
-        truncated: truncated || Boolean(nextCursor),
-        nextCursor,
       };
+      const { counts } = snapshot.cache;
+      if (counts.size >= 1024) counts.delete(counts.keys().next().value!);
+      counts.set(id, payload);
       return json(payload);
-    })();
+    }
+    const nextCursor =
+      linkedOffset >= 0 || candidateOffset >= 0
+        ? Buffer.from(
+            JSON.stringify({
+              id,
+              title: note.title,
+              revision,
+              linked: linkedOffset,
+              candidate: candidateOffset,
+              mention: mentionOffset,
+            }),
+          ).toString("base64url")
+        : null;
+    // 出链提及只在首屏计算，续页沿用 incoming 游标，避免重复扫描正文。
+    if (mentionsOnly)
+      return json({
+        unlinkedMentions,
+        nextCursor,
+        outgoingMentions,
+      });
+    const payload: NoteBacklinksResponse = {
+      linkedReferences,
+      unlinkedMentions,
+      counts: {
+        linkedReferences: linkedReferenceTotal,
+        unlinkedMentions: unlinkedMentions.length,
+        unlinkedMentionsComplete,
+      },
+      truncated: truncated || Boolean(nextCursor),
+      nextCursor,
+    };
+    return json(payload);
   }
 
   if (resource === "notes" && id && subresource === "link-mention" && method === "POST") {

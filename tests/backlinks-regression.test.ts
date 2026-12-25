@@ -896,3 +896,61 @@ test("nonmatching titles do not consume the outgoing candidate budget or scan th
   expect(result.body.outgoingMentions[0].targetNoteId).toBe(target.id);
   expect(scans).toBe(0);
 });
+
+test("cached mention offsets follow edits, renames and trash across count and list reads", async () => {
+  const center = await createNote("清晨日记");
+  const source = await createNote("来源", "[清晨日记](https://example.org) 清晨日记");
+  const path = "/api/notes/" + center.id;
+  const count = async () => (await request(path + "/backlink-counts")).body.counts.unlinkedMentions;
+  const list = async () => (await request(path + "/backlinks")).body.unlinkedMentions;
+  expect(await count()).toBe(1);
+  expect((await list())[0].matchIndex).toBe(source.contentMarkdown.lastIndexOf("清晨日记"));
+  const text = "清晨日记 晚间日记 清晨日记";
+  expect(
+    (await request("/api/notes/" + source.id, "PATCH", { version: 1, contentMarkdown: text }))
+      .response.status,
+  ).toBe(200);
+  expect(await count()).toBe(2);
+  expect((await list()).map((m: { matchIndex: number }) => m.matchIndex)).toEqual([0, 10]);
+  await request(path, "PATCH", { version: 1, title: "晚间日记" });
+  expect((await list())[0].matchIndex).toBe(5);
+  await request("/api/notes/" + source.id, "PATCH", { version: 2, deleted: true });
+  expect(await count()).toBe(0);
+});
+
+test("outgoing lookup checks complete titles and all occurrences of the rarest pair", async () => {
+  const a = await createNote("项目记录121");
+  const b = await createNote("项目记录123");
+  await createNote("项目记录122");
+  const root = await createNote("中心", "项目记录121 项目记录123 22 12 21 23");
+  const page = await request("/api/notes/" + root.id + "/backlinks?mentionsOnly=1");
+  expect(
+    page.body.outgoingMentions.map((m: { targetNoteId: string }) => m.targetNoteId).sort(),
+  ).toEqual([a.id, b.id].sort());
+});
+
+test("dense tag branches retain a rare branch and a path for each displayed node", async () => {
+  const root = await createNote("中心", "#popular #common #rare");
+  const rare = await createNote("少数", "#rare");
+  const insert = database.query(
+    "INSERT INTO notes(id,user_id,notebook_id,title,created_at,updated_at) SELECT ?,user_id,notebook_id,'共享',1,? FROM notes WHERE id=?",
+  );
+  const tags = database.query(
+    "INSERT INTO note_tags SELECT ?,user_id,tag_normalized,tag,position FROM note_tags WHERE note_id=? AND position<2",
+  );
+  database.transaction(() => {
+    for (let i = 0; i < 1100; i++) {
+      const id = crypto.randomUUID();
+      insert.run(id, i, root.id);
+      tags.run(id, root.id);
+    }
+  })();
+  const page = (await request("/api/notes/" + root.id + "/graph?depth=2")).body;
+  const ids = new Set(page.nodes.map((node: { id: string }) => node.id));
+  expect(ids.size).toBe(1000);
+  expect(ids.has(rare.id)).toBe(true);
+  const connected = new Set(
+    page.edges.flatMap((e: { source: string; target: string }) => [e.source, e.target]),
+  );
+  expect(connected).toEqual(ids);
+});

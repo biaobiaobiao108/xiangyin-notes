@@ -154,3 +154,14 @@ test("saved body counts match independent Markdown statistics", () => {
     );
   }
 });
+
+test("common prose counts match grapheme segmentation at punctuation and script boundaries", () => {
+  for (const text of [
+    "ABC123中文：A-b2！ 0_0",
+    "一鿿，。！？、；：“”‘’（）《》",
+    "\t  \nword\r\n2名 #标签",
+    Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i)).join(""),
+  ]) {
+    expect(countTextStats(text)).toEqual(countTextStats(text + "\u2060"));
+  }
+});

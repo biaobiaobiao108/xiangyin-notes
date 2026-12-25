@@ -150,3 +150,40 @@ describe("orphan asset cleanup", () => {
     });
   });
 });
+
+test("cleanup defers file removal if a note acquires a legacy reference after scanning", async () => {
+  const user = await ensureEnvironmentUser(database, {
+    username: "owner",
+    password: "test-password",
+  });
+  const inbox = database
+    .query<{ id: string }, [string]>("SELECT id FROM notebooks WHERE user_id=? AND is_system=1")
+    .get(user.id)!;
+  const note = createNote(database, user.id, inbox.id, "旧数据", "正文");
+  const id = crypto.randomUUID();
+  const path = user.id + "/" + id + ".png";
+  await Bun.write(join(assetRoot, path), "image");
+  database
+    .query(
+      "INSERT INTO image_assets(id,user_id,storage_path,original_name,mime_type,byte_size,width,height,created_at) VALUES (?,?,?,'a.png','image/png',5,1,1,1)",
+    )
+    .run(id, user.id, path);
+  const read = database.query.bind(database);
+  let revisionReads = 0;
+  const query = spyOn(database, "query").mockImplementation((sql) => {
+    if (sql.includes("SELECT value FROM app_metadata") && ++revisionReads === 2)
+      read("UPDATE notes SET content_markdown=? WHERE id=?").run(
+        "![image](/api/assets/" + id + ")",
+        note,
+      );
+    return read(sql);
+  });
+  try {
+    await cleanupOrphanAssets(database, assetRoot, ORPHAN_ASSET_TTL_SECONDS + 100);
+    expect(revisionReads).toBe(2);
+    expect(read("SELECT id FROM image_assets WHERE id=?").get(id)).toEqual({ id });
+    expect(await Bun.file(join(assetRoot, path)).exists()).toBe(true);
+  } finally {
+    query.mockRestore();
+  }
+});

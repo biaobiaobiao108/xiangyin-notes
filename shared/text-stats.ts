@@ -18,6 +18,18 @@ const graphemeSegmenter = IntlSegmenter
 export function countTextStats(text: string): TextStats {
   let wordCount = 0;
   let characterCount = 0;
+  // 常用中英文字符没有组合字形，直接按码元统计，避开逐字 Unicode 正则。
+  if (!/[^\t\r\n -~一-鿿，。！？、；：“”‘’（）《》]/u.test(text)) {
+    let inWord = false;
+    for (let i = 0; i < text.length; i++) {
+      const c = text.charCodeAt(i);
+      if (c > 32) characterCount++;
+      const word = (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
+      if ((word && !inWord) || (c >= 0x4e00 && c <= 0x9fff)) wordCount++;
+      inWord = word;
+    }
+    return { wordCount, characterCount };
+  }
   let hasWordRun = false;
   const flushWordRun = () => {
     if (hasWordRun) wordCount += 1;
@@ -42,8 +54,7 @@ export function countTextStats(text: string): TextStats {
     }
     flushWordRun();
   };
-  // Common prose has no combining sequences. CRLF is whitespace either way.
-  if (graphemeSegmenter && /[^\t\r\n -~一-鿿，。！？、；：“”‘’（）《》]/u.test(text)) {
+  if (graphemeSegmenter) {
     for (const { segment } of graphemeSegmenter.segment(text)) visit(segment);
   } else {
     for (const grapheme of text) visit(grapheme);

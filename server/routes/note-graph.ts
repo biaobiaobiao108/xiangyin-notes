@@ -95,16 +95,22 @@ export async function noteGraph(
   if (url.searchParams.has("related")) {
     const notes = all<GraphNode & { labels: string }>(
       database,
-      `SELECT ${nodeFields}, json_group_array(a.tag ORDER BY a.position) AS labels
-      FROM note_tags a JOIN note_tags t ON t.user_id=a.user_id AND t.tag_normalized=a.tag_normalized
-      JOIN notes n ON n.id=t.note_id AND n.user_id=t.user_id ${notebookJoin}
-      WHERE a.user_id=? AND a.note_id=? AND n.id<>a.note_id AND n.deleted_at IS NULL
-      AND n.id NOT IN (SELECT target_note_id FROM note_links WHERE user_id=? AND source_note_id=? AND target_note_id IS NOT NULL UNION SELECT source_note_id FROM note_links WHERE user_id=? AND target_note_id=?)
-      GROUP BY n.id ORDER BY count(*) DESC,n.updated_at DESC,n.id LIMIT 5`,
-      userId,
-      id,
-      userId,
-      id,
+      `WITH matches AS MATERIALIZED (
+        SELECT t.note_id, count(*) AS hits
+        FROM note_tags a JOIN note_tags t ON t.user_id=a.user_id AND t.tag_normalized=a.tag_normalized
+        WHERE a.user_id=?1 AND a.note_id=?2 AND t.note_id<>?2
+        GROUP BY t.note_id
+      ), best AS MATERIALIZED (
+        SELECT n.id,n.title,n.notebook_id,n.user_id,n.updated_at,m.hits
+        FROM matches m JOIN notes n ON n.id=m.note_id
+        WHERE n.user_id=?1 AND n.deleted_at IS NULL
+        AND n.id NOT IN (SELECT target_note_id FROM note_links WHERE user_id=?1 AND source_note_id=?2 AND target_note_id IS NOT NULL UNION SELECT source_note_id FROM note_links WHERE user_id=?1 AND target_note_id=?2)
+        ORDER BY m.hits DESC,n.updated_at DESC,n.id LIMIT 5
+      )
+      SELECT ${nodeFields}, (SELECT json_group_array(a.tag ORDER BY a.position)
+        FROM note_tags a JOIN note_tags t ON t.note_id=n.id AND t.tag_normalized=a.tag_normalized
+        WHERE a.note_id=?2 AND a.user_id=?1 AND t.user_id=?1) AS labels
+      FROM best n ${notebookJoin} ORDER BY n.hits DESC,n.updated_at DESC,n.id`,
       userId,
       id,
     );

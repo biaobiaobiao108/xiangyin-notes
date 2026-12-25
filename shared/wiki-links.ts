@@ -83,12 +83,23 @@ function collectInlineLinks(
   } else if (token.tokens) visit(token.tokens);
 }
 
+const LINK_MARKER = /[\[<:@]|www\./iu;
+
 function markdownBlocks(markdown: string, scanLinks = false) {
   const code: MarkdownInterval[] = [];
   const links: MarkdownInterval[] = [];
   const tables: MarkdownInterval[] = [];
   const normalized = markdown.replace(/\r\n|\r/g, "\n");
-  const tokens = scanLinks ? Lexer.lex(normalized) : new Lexer().blockTokens(normalized);
+  const lexer = new Lexer();
+  const tokens = lexer.blockTokens(normalized, lexer.tokens);
+  // 先收齐整篇引用定义，仅为可能含链接的块展开行内语法。
+  if (scanLinks) {
+    for (const entry of lexer.inlineQueue) {
+      if (!LINK_MARKER.test(entry.src)) continue;
+      lexer.state.inRawBlock = false;
+      lexer.inlineTokens(entry.src, entry.tokens);
+    }
+  }
   const process = (children: BlockToken[], source: string, lines: MarkdownInterval[]) => {
     const lineStarts = [0];
     for (let index = 0; index < source.length; index += 1) {
@@ -109,7 +120,10 @@ function markdownBlocks(markdown: string, scanLinks = false) {
       const start = source.indexOf(token.raw, cursor);
       if (start === -1) continue;
       cursor = start + token.raw.length;
-      if (!scanLinks && !["code", "blockquote", "list", "list_item", "table"].includes(token.type))
+      if (
+        !(scanLinks && LINK_MARKER.test(token.raw)) &&
+        !["code", "blockquote", "list", "list_item", "table"].includes(token.type)
+      )
         continue;
       const tokenLines = lines.slice(lineAt(start), lineAt(cursor - 1) + 1);
       if (!tokenLines.length) continue;
@@ -332,7 +346,7 @@ type UnlinkedMentionLocation = Pick<UnlinkedMentionMatch, "start" | "end" | "mat
 
 function mentionExclusions(source: string) {
   // Intervals to exclude: code fences, inline codes, wiki links, markdown links/images
-  const { code: codeBlocks, links } = /[\[<:@]|www\./iu.test(source)
+  const { code: codeBlocks, links } = LINK_MARKER.test(source)
     ? markdownBlocks(source, true)
     : { code: findCodeFenceIntervals(source), links: [] };
   const excludedIntervals: MarkdownInterval[] = [

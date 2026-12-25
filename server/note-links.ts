@@ -30,7 +30,9 @@ export function syncNoteLinks(
   const links = indexNoteLinks(contentMarkdown);
   if (!links.size) {
     database
-      .query("DELETE FROM note_links WHERE source_note_id=? AND user_id=?")
+      .query(
+        "DELETE FROM note_links INDEXED BY sqlite_autoindex_note_links_2 WHERE source_note_id=? AND user_id=?",
+      )
       .run(sourceNoteId, userId);
     return;
   }
@@ -45,7 +47,7 @@ export function syncNoteLinks(
       },
       [string, string]
     >(
-      "SELECT id, target_note_id, snippet, has_plain_link, reference_count FROM note_links WHERE user_id = ? AND source_note_id = ?",
+      "SELECT id, target_note_id, snippet, has_plain_link, reference_count FROM note_links INDEXED BY sqlite_autoindex_note_links_2 WHERE user_id = ? AND source_note_id = ?",
     )
     .all(userId, sourceNoteId);
   const update = database.query(

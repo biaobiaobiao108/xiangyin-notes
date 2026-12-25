@@ -12,7 +12,8 @@ import {
 } from "../core";
 import { publishWorkspaceChange } from "../realtime";
 import { assetPathsForNotes, assetPathsForTrash, removeAssetFiles } from "./assets";
-import { syncNoteTasks } from "./note-mutations";
+import { extractMarkdownTasks, type MarkdownTask } from "../../shared/tasks";
+import { syncNoteTasks, syncParsedTasks } from "./note-mutations";
 import { maybeReclaimDatabaseSpace } from "../db";
 import { syncNoteContentShortSearchTerms, syncNoteTitleShortSearchTerms } from "../note-search";
 
@@ -24,6 +25,7 @@ type BatchNoteEntry = {
 };
 
 type BatchNoteState = {
+  word_count: number | null;
   id: string;
   deleted_at: number | null;
   version: number;
@@ -71,7 +73,7 @@ function parseBatchNoteEntries(payload: unknown): BatchNoteEntry[] | null {
 function getBatchNoteStates(database: SqliteDatabase, userId: string, entries: BatchNoteEntry[]) {
   return all<BatchNoteState>(
     database,
-    `SELECT id, deleted_at, version, notebook_id, created_at
+    `SELECT id, deleted_at, version, notebook_id, created_at, word_count
      FROM notes WHERE user_id = ? AND id IN (SELECT value FROM json_each(?))`,
     userId,
     JSON.stringify(entries.map((entry) => entry.id)),
@@ -114,7 +116,7 @@ function batchConflictResponse(error: BatchNoteConflictError) {
 function trashSnapshot(database: SqliteDatabase, userId: string) {
   const rows = all<BatchNoteState>(
     database,
-    "SELECT id, version, notebook_id, created_at, deleted_at FROM notes WHERE user_id = ? AND deleted_at IS NOT NULL ORDER BY id",
+    "SELECT id, version, notebook_id, created_at, deleted_at, word_count FROM notes WHERE user_id = ? AND deleted_at IS NOT NULL ORDER BY id",
     userId,
   );
   const hash = new Bun.CryptoHasher("sha256");
@@ -187,70 +189,68 @@ export async function handleNoteBatchRoute(
   if (!entries) return jsonError(400, "INVALID_BATCH_NOTES", "批量操作的笔记参数无效");
 
   if (method === "PATCH") {
-    if (payload?.deleted === false) {
-      let restored: { restoredIds: string[] };
-      try {
-        restored = database
-          .transaction(() => {
-            const rows = getBatchNoteStates(database, user.id, entries);
-            assertBatchNoteStates(rows, entries, "restore");
-            const update = database.query(
-              "UPDATE notes SET deleted_at = NULL, version = version + 1 WHERE id = ? AND user_id = ? AND version = ? AND deleted_at IS NOT NULL",
-            );
-            const readBody = database.query<{ content_markdown: string }, [string, string]>(
-              "SELECT content_markdown FROM notes WHERE id = ? AND user_id = ?",
-            );
-            const readSearch = database.query<{ title: string; text: string }, [string, string]>(
-              "SELECT title, COALESCE(search_text, content_markdown) AS text FROM notes WHERE id = ? AND user_id = ?",
-            );
-            const rowsById = new Map(rows.map((row) => [row.id, row]));
-            for (const entry of entries) {
-              recordDelta(database, user.id, existingCount(database, entry.id));
-              const note = rowsById.get(entry.id)!;
-              syncNoteTasks(
-                database,
-                user.id,
-                note.id,
-                note.notebook_id,
-                note.created_at,
-                readBody.get(note.id, user.id)!.content_markdown,
-              );
-              if (!update.run(entry.id, user.id, entry.version).changes)
-                throw new BatchNoteConflictError([entry.id]);
-              const restored = readSearch.get(note.id, user.id)!;
-              syncNoteContentShortSearchTerms(database, user.id, note.id, restored.text);
-              syncNoteTitleShortSearchTerms(database, user.id, note.id, restored.title);
-            }
-            return { restoredIds: entries.map((entry) => entry.id) };
-          })
-          .immediate();
-      } catch (error) {
-        if (error instanceof BatchNoteConflictError) return batchConflictResponse(error);
-        throw error;
-      }
-      publishWorkspaceChange(options, user.id, { resource: "notebooks" }, request);
-      return json({ ok: true, restoredIds: restored.restoredIds });
-    }
-
-    let moved: { deletedIds: string[] };
+    const restore = payload?.deleted === false;
+    const ids = entries.map((entry) => entry.id);
     try {
-      moved = database
+      const tasks = new Map<string, MarkdownTask[]>();
+      if (restore) {
+        // 解析阶段不持写锁。限制预解析总量，事务内重新校验整批版本。
+        const read = database.query<{ body: string }, [string, string, number]>(
+          "SELECT content_markdown body FROM notes WHERE id=? AND user_id=? AND version=? AND deleted_at IS NOT NULL",
+        );
+        let remaining = 8 * 1024 * 1024,
+          start = performance.now();
+        for (const entry of entries) {
+          const row = read.get(entry.id, user.id, entry.version);
+          if (!row) break;
+          remaining -= row.body.length;
+          if (remaining < 0) break;
+          tasks.set(entry.id, extractMarkdownTasks(row.body));
+          if (performance.now() - start >= 8) {
+            await new Promise<void>((resolve) => setImmediate(resolve));
+            start = performance.now();
+          }
+        }
+      }
+      database
         .transaction(() => {
           const rows = getBatchNoteStates(database, user.id, entries);
-          assertBatchNoteStates(rows, entries, "trash");
-          const deletedAt = now();
-          const update = database.query(
-            "UPDATE notes SET deleted_at = ?, version = version + 1 WHERE id = ? AND user_id = ? AND version = ? AND deleted_at IS NULL",
+          assertBatchNoteStates(rows, entries, restore ? "restore" : "trash");
+          const words = rows.reduce(
+            (sum, row) => sum + (row.word_count ?? existingCount(database, row.id)),
+            0,
           );
-          const rowsById = new Map(rows.map((row) => [row.id, row]));
-          for (const entry of entries) {
-            recordDelta(database, user.id, -existingCount(database, entry.id));
-            const note = rowsById.get(entry.id)!;
-            syncNoteTasks(database, user.id, note.id, note.notebook_id, note.created_at, "");
-            if (!update.run(deletedAt, entry.id, user.id, entry.version).changes)
-              throw new BatchNoteConflictError([entry.id]);
+          recordDelta(database, user.id, restore ? words : -words);
+          const result = database
+            .query(
+              "UPDATE notes SET deleted_at=?, version=version+1 WHERE user_id=? AND (id,version) IN (SELECT value->>'id', value->>'version' FROM json_each(?))",
+            )
+            .run(restore ? null : now(), user.id, JSON.stringify(entries));
+          if (result.changes !== entries.length) throw new BatchNoteConflictError(ids);
+          const read = database.query<
+            { title: string; text: string; body: string },
+            [number, string, string]
+          >(
+            "SELECT title, COALESCE(search_text,content_markdown) text, CASE WHEN ? THEN content_markdown ELSE '' END body FROM notes WHERE user_id=? AND id=?",
+          );
+          for (const note of rows) {
+            if (!restore) {
+              syncParsedTasks(database, user.id, note.id, note.notebook_id, note.created_at, []);
+              continue;
+            }
+            const prepared = tasks.get(note.id);
+            const restored = read.get(prepared ? 0 : 1, user.id, note.id)!;
+            syncParsedTasks(
+              database,
+              user.id,
+              note.id,
+              note.notebook_id,
+              note.created_at,
+              prepared ?? extractMarkdownTasks(restored.body),
+            );
+            syncNoteContentShortSearchTerms(database, user.id, note.id, restored.text);
+            syncNoteTitleShortSearchTerms(database, user.id, note.id, restored.title);
           }
-          return { deletedIds: entries.map((entry) => entry.id) };
         })
         .immediate();
     } catch (error) {
@@ -258,7 +258,7 @@ export async function handleNoteBatchRoute(
       throw error;
     }
     publishWorkspaceChange(options, user.id, { resource: "notebooks" }, request);
-    return json({ ok: true, deletedIds: moved.deletedIds });
+    return json(restore ? { ok: true, restoredIds: ids } : { ok: true, deletedIds: ids });
   }
 
   let deleted: { deletedIds: string[]; assetPaths: string[] };

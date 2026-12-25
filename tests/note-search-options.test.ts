@@ -597,3 +597,26 @@ test("creation bounds constrain search totals, pages and relevance cursor scope"
     f.database.close();
   }
 });
+
+test("short queries skip the overflow scan for indexed matches", async () => {
+  const f = await fixture();
+  try {
+    const id = f.create("长笔记", "已知" + "正".repeat(41000) + "末尾");
+    let scans = 0;
+    f.database.function("search_contains", (text: string, term: string) => {
+      if (text.length > 40000) scans++;
+      return text.includes(term) ? 1 : 0;
+    });
+    const search = async (term: string) =>
+      (await (await f.list("query=" + encodeURIComponent(term))).json()).notes.map(
+        (note: { id: string }) => note.id,
+      );
+    expect(await search("已知")).toEqual([id]);
+    expect(scans).toBe(0);
+    expect(await search("末尾")).toEqual([id]);
+    expect(scans).toBeGreaterThan(0);
+  } finally {
+    await waitForOrphanAssetCleanup(f.database);
+    f.database.close();
+  }
+});

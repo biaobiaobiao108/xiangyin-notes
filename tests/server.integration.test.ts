@@ -4290,3 +4290,57 @@ describe("Bun Server API", () => {
     }
   });
 });
+
+test("restore rechecks all versions after preparing tasks and rolls back the entire batch", async () => {
+  const { cookie } = await request("/api/auth/login", {
+    method: "POST",
+    body: JSON.stringify({
+      username: environment.XIANGYING_USERNAME,
+      password: environment.XIANGYING_PASSWORD,
+    }),
+  });
+  const create = async (title: string) =>
+    (
+      await request(
+        "/api/notes",
+        { method: "POST", body: JSON.stringify({ title, contentMarkdown: "- [ ] 未完成" }) },
+        cookie,
+      )
+    ).body!.note.id as string;
+  const ids = [await create("第一篇"), await create("第二篇")];
+  const batch = (deleted: boolean) =>
+    request(
+      "/api/notes/batch",
+      {
+        method: "PATCH",
+        body: JSON.stringify({
+          deleted,
+          notes: ids.map((id) => ({ id, version: deleted ? 1 : 2 })),
+        }),
+      },
+      cookie,
+    );
+  expect((await batch(true)).response.status).toBe(200);
+  const read = database.query.bind(database);
+  let prepared = false;
+  const query = spyOn(database, "query").mockImplementation((sql) => {
+    if (sql.includes("SELECT content_markdown body FROM notes")) prepared = true;
+    if (prepared && sql.includes("SELECT id, deleted_at, version, notebook_id"))
+      read("UPDATE notes SET version=version+1 WHERE id=?").run(ids[1]);
+    return read(sql);
+  });
+  try {
+    const result = await batch(false);
+    expect(result.response.status).toBe(409);
+    expect(result.body?.error.code).toBe("VERSION_CONFLICT");
+    expect(result.body?.error.conflictIds).toEqual([ids[1]]);
+    expect(
+      read("SELECT count(*) n FROM notes WHERE id IN (?,?) AND deleted_at IS NOT NULL").get(...ids),
+    ).toEqual({ n: 2 });
+    expect(read("SELECT count(*) n FROM note_tasks WHERE note_id IN (?,?)").get(...ids)).toEqual({
+      n: 0,
+    });
+  } finally {
+    query.mockRestore();
+  }
+});

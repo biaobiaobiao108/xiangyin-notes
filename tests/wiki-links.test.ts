@@ -263,3 +263,26 @@ const code = "[[11111111-1111-4111-8111-111111111111|代码中的伪链接]]";
     ).toBe("参考 别名");
   });
 });
+
+test("selective inline lexing resolves later definitions and preserves table and list offsets", () => {
+  const markdown = [
+    "Title",
+    "",
+    "[Title][ref]",
+    "",
+    "- ordinary",
+    "- [Title](https://example.org)",
+    "",
+    "| A | B |",
+    "|---|---|",
+    "| plain | [Title][ref] |",
+    "",
+    "[ref]: https://example.org",
+    "",
+    "Title",
+  ].join("\r\n");
+  expect(findUnlinkedMentionsInMarkdown(markdown, "Title").map((m) => m.start)).toEqual([
+    0,
+    markdown.lastIndexOf("Title"),
+  ]);
+});

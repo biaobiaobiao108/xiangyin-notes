@@ -108,24 +108,6 @@ function zipOverheadBytes(names: Iterable<string>, encoder: TextEncoder) {
   return total;
 }
 
-function memoEntryBytes(
-  month: string,
-  items: Array<{ id: string; time: string; content: string }>,
-  memoBody: { get(id: string): { content_markdown: string } | null | undefined } | null,
-  assetNames: Map<string, string>,
-  encoder: TextEncoder,
-) {
-  let total = encoder.encode(`# ${month} 随记\n\n`).length;
-  for (let index = 0; index < items.length; index += 1) {
-    const item = items[index]!;
-    const body = memoBody ? memoBody.get(item.id)!.content_markdown : item.content;
-    total += encoder.encode(
-      `${index ? "\n---\n\n" : ""}## ${item.time}\n\n${portableMarkdown(body, assetNames, "../附件")}\n`,
-    ).length;
-  }
-  return total;
-}
-
 type LibraryExportEstimate = {
   notebooks: number;
   notes: number;
@@ -410,15 +392,47 @@ export async function handleLibraryExport(ctx: RouteContext, user: UserRow): Pro
           "SELECT content_markdown FROM temp.export_memos WHERE id = ?",
         )
       : null;
+    // 只改导出快照，后续 ZIP 流直接读取预检过的正文，不再重复解析附件链接。
+    const updateNotes = stageContent
+      ? database.query("UPDATE temp.export_notes SET content_markdown=? WHERE id=?")
+      : null;
+    const updateMemos = stageContent
+      ? database.query("UPDATE temp.export_memos SET content_markdown=? WHERE id=?")
+      : null;
     let textBytes =
       encoder.encode(readme + missingAssetNotice).length + encoder.encode(metadata).length;
-    for (let index = 0; index < noteEntries.length; index += 1) {
-      const note = notes[index]!;
+    let sliceStart = performance.now();
+    for (const note of notes) {
       const body = noteBody ? noteBody.get(note.id)!.content_markdown : note.content_markdown;
-      textBytes += encoder.encode(portableMarkdown(body, assetNames, "../../附件")).length;
+      const content = portableMarkdown(body, assetNames, "../../附件");
+      if (content !== body) {
+        if (updateNotes) updateNotes.run(content, note.id);
+        else note.content_markdown = content;
+      }
+      textBytes += Buffer.byteLength(content);
+      if (performance.now() - sliceStart >= 8) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        sliceStart = performance.now();
+      }
     }
-    for (const [month, items] of memoMonths)
-      textBytes += memoEntryBytes(month, items, memoBody, assetNames, encoder);
+    for (const [month, items] of memoMonths) {
+      textBytes += Buffer.byteLength(`# ${month} 随记\n\n`);
+      for (const [index, item] of items.entries()) {
+        const body = memoBody ? memoBody.get(item.id)!.content_markdown : item.content;
+        const content = portableMarkdown(body, assetNames, "../附件");
+        if (content !== body) {
+          if (updateMemos) updateMemos.run(content, item.id);
+          else item.content = content;
+        }
+        textBytes += Buffer.byteLength(
+          `${index ? "\n---\n\n" : ""}## ${item.time}\n\n${content}\n`,
+        );
+        if (performance.now() - sliceStart >= 8) {
+          await new Promise<void>((resolve) => setImmediate(resolve));
+          sliceStart = performance.now();
+        }
+      }
+    }
     const attachmentBytes = files.reduce((sum, file) => sum + file.size, 0);
     const exportSize =
       textBytes +
@@ -448,9 +462,9 @@ export async function handleLibraryExport(ctx: RouteContext, user: UserRow): Pro
       for (let index = 0; index < noteEntries.length; index++) {
         const note = notes[index]!;
         const body = noteBody ? noteBody.get(note.id)!.content_markdown : note.content_markdown;
-        const content = portableMarkdown(body, assetNames, "../../附件");
+
         note.content_markdown = "";
-        yield textEntry(noteEntries[index]!.file, content);
+        yield textEntry(noteEntries[index]!.file, body);
       }
       for (const [month, items] of memoMonths) {
         yield {
@@ -460,9 +474,7 @@ export async function handleLibraryExport(ctx: RouteContext, user: UserRow): Pro
             for (let index = 0; index < items.length; index++) {
               const item = items[index]!;
               const body = memoBody ? memoBody.get(item.id)!.content_markdown : item.content;
-              yield encoder.encode(
-                `${index ? "\n---\n\n" : ""}## ${item.time}\n\n${portableMarkdown(body, assetNames, "../附件")}\n`,
-              );
+              yield encoder.encode(`${index ? "\n---\n\n" : ""}## ${item.time}\n\n${body}\n`);
               item.content = "";
             }
           },

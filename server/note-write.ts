@@ -14,7 +14,7 @@ import {
 import { insertKanbanCard, isValidKanbanStatus } from "./kanban";
 import { extractNoteAssetReferences, noteContentIssue } from "./note-assets";
 import { operationError } from "./operation-error";
-import { createNote, updateNoteInTransaction } from "./routes/note-mutations";
+import { createNote, prepareNoteContent, updateNoteInTransaction } from "./routes/note-mutations";
 import { lexXiangyingMarkdown } from "../shared/markdown-lexer";
 
 export type NewNoteInput = {
@@ -173,10 +173,8 @@ export function patchNote(
   if (!first(database, "SELECT id FROM notebooks WHERE id = ? AND user_id = ?", notebookId, userId))
     return operationError("NOTEBOOK_NOT_FOUND", "笔记本不存在");
   const contentChanged = current.content_markdown !== contentMarkdown;
-  const contentTokens = contentChanged ? lexXiangyingMarkdown(contentMarkdown) : undefined;
-  const assetReferences = contentTokens
-    ? extractNoteAssetReferences(contentMarkdown, contentTokens)
-    : undefined;
+  const prepared = contentChanged ? prepareNoteContent(contentMarkdown) : undefined;
+  const assetReferences = prepared?.assets;
   if (assetReferences && noteContentIssue(database, userId, current.id, assetReferences))
     return operationError("INVALID_ASSET", "图片引用无效、不受支持或附件当前不可用");
   const notebookCountsChanged =
@@ -197,8 +195,7 @@ export function patchNote(
             notebookId,
             isFavorite,
             deletedAt,
-            assetReferences,
-            contentTokens,
+            prepared,
           )
         )
           return versionConflict(getNote(database, userId, current.id) ?? null);

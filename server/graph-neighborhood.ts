@@ -33,10 +33,11 @@ export function neighborhood(
   const keys = nodes.filter((n) => n.tagKey).map((n) => n.tagKey!);
   const room = GRAPH_NODE_LIMIT - nodes.length;
   // 每个分支先取一个候选，再按轮次补齐。共享节点只占一个名额。
-  const candidates = room
-    ? all<{ id: string; parent: string; label: string | null; reverse: number }>(
-        db,
-        `
+  let candidates =
+    room && notes.length > 1
+      ? all<{ id: string; parent: string; label: string | null; reverse: number; turn: number }>(
+          db,
+          `
           WITH first(id) AS MATERIALIZED (SELECT value FROM json_each(?1)),
           branches(id) AS MATERIALIZED (SELECT id FROM first WHERE id <> ?2),
           labels(key) AS MATERIALIZED (SELECT value FROM json_each(?3)),
@@ -46,9 +47,6 @@ export function neighborhood(
             UNION ALL
             SELECT target_note_id, source_note_id, 1 FROM note_links
             WHERE user_id = ?4 AND target_note_id IN branches
-            UNION ALL
-            SELECT 'tag:' || tag_normalized, note_id, 0 FROM note_tags
-            WHERE user_id = ?4 AND tag_normalized IN labels
           ), choices AS (
             SELECT l.parent, l.id, min(l.reverse) AS reverse, NULL AS label, n.updated_at AS stamp
             FROM links l JOIN notes n ON n.id = l.id AND n.user_id = ?4 AND n.deleted_at IS NULL
@@ -62,15 +60,41 @@ export function neighborhood(
           ), unique_nodes AS (
             SELECT *, row_number() OVER (PARTITION BY id ORDER BY turn, parent) AS pick FROM ranked
           )
-          SELECT id, parent, label, reverse FROM unique_nodes WHERE pick = 1 ORDER BY turn, parent LIMIT ?5
+          SELECT id, parent, label, reverse, turn FROM unique_nodes WHERE pick = 1 ORDER BY turn, parent LIMIT ?5
         `,
-        JSON.stringify(notes),
-        center.id,
-        JSON.stringify(keys),
-        user,
-        room,
-      )
-    : [];
+          JSON.stringify(notes),
+          center.id,
+          JSON.stringify(keys),
+          user,
+          room,
+        )
+      : [];
+  // 标签分支只需前 room 篇。每个分支内 ID 唯一，读到第 room 篇时必已凑齐。
+  if (room && keys.length) {
+    const byTag = db.query<{ id: string }, [string, string, string, number]>(
+      `SELECT n.id FROM note_tags t CROSS JOIN notes n ON n.id=t.note_id AND n.user_id=t.user_id
+       WHERE t.user_id=? AND t.tag_normalized=? AND n.deleted_at IS NULL
+       AND t.note_id NOT IN (SELECT value FROM json_each(?))
+       ORDER BY n.updated_at DESC, n.id LIMIT ?`,
+    );
+    const first = JSON.stringify(notes);
+    // ID 相同的节点保留最早轮次。按父节点顺序合并时，同轮已有节点优先。
+    for (const key of [...keys].sort()) {
+      const limit = candidates.length === room ? candidates[room - 1].turn : room;
+      const items = byTag.all(user, key, first, limit);
+      if (!items.length) continue;
+      const merged = new Map(candidates.map((c) => [c.id, c]));
+      for (const [index, { id }] of items.entries()) {
+        const turn = index + 1;
+        const existing = merged.get(id);
+        if (!existing || turn < existing.turn)
+          merged.set(id, { id, parent: "tag:" + key, label: null, reverse: 0, turn });
+      }
+      candidates = [...merged.values()]
+        .sort((a, b) => a.turn - b.turn || (a.parent < b.parent ? -1 : a.parent > b.parent ? 1 : 0))
+        .slice(0, room);
+    }
+  }
   const extra = candidates.filter((c) => c.label === null).map((c) => c.id);
   const details = new Map(
     all<GraphNode>(
@@ -91,11 +115,12 @@ export function neighborhood(
   }
   // 优先保留中心连线和每个二层节点的来路，避免密集图截断后产生孤点。
   const paths = candidates.map((c) => (c.reverse ? [c.id, c.parent] : [c.parent, c.id]));
+  // target 总是 UUID。用单列键避免 SQLite 在未命中时逐行检查二元组的 NULL 语义。
   const edges = all<GraphEdge>(
     db,
     `
       WITH visible(id) AS MATERIALIZED (SELECT value FROM json_each(?1)),
-      paths(a,b) AS MATERIALIZED (SELECT value->>0, value->>1 FROM json_each(?2)),
+      paths(id) AS MATERIALIZED (SELECT value FROM json_each(?2)),
       relations(source, target, count) AS (
         SELECT source_note_id, target_note_id, reference_count FROM note_links
         WHERE user_id = ?3 AND source_note_id IN visible AND target_note_id IN visible
@@ -105,11 +130,11 @@ export function neighborhood(
         WHERE user_id = ?3 AND note_id IN visible AND tag_normalized IN (SELECT value FROM json_each(?4))
       )
       SELECT source, target, count FROM relations
-      ORDER BY (source = ?5 OR target = ?5) DESC, (source,target) IN paths DESC, count DESC, source, target
+      ORDER BY (source = ?5 OR target = ?5) DESC, (source || ':' || target) IN paths DESC, count DESC, source, target
       LIMIT ?6
     `,
     JSON.stringify(notes),
-    JSON.stringify(paths),
+    JSON.stringify(paths.map((path) => path.join(":"))),
     user,
     JSON.stringify(keys),
     center.id,

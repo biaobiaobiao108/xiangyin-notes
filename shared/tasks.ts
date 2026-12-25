@@ -54,6 +54,7 @@ export function extractMarkdownTasks(
   markdown: string,
   parsedTokens?: MarkdownTokens,
 ): MarkdownTask[] {
+  if (!markdown.includes("[")) return [];
   const tokens = (parsedTokens ?? lexXiangyingMarkdown(markdown)) as unknown as MarkdownToken[];
   const tasks: MarkdownTask[] = [];
 

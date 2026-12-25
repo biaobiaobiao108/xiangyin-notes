@@ -166,9 +166,12 @@ export function buildOptimizedNoteListPlan(input: {
       UNION
       SELECT overflow_note.rowid FROM notes_short_overflow overflow
       JOIN notes overflow_note ON overflow_note.id = overflow.note_id
-      WHERE overflow.user_id = ? AND search_contains(COALESCE(overflow_note.search_text, overflow_note.content_markdown), ?)
+      WHERE overflow.user_id = ?
+        AND overflow_note.rowid NOT IN (SELECT rowid FROM notes_short_fts WHERE notes_short_fts MATCH ?)
+        AND search_contains(COALESCE(overflow_note.search_text, overflow_note.content_markdown), ?)
     )`);
-    shortParams.push(shortSearchToken(term), shortSearchToken(term), userId, term);
+    const token = shortSearchToken(term);
+    shortParams.push(token, token, userId, token, term);
   });
   const shortMatches = (indexes: number[]) =>
     indexes

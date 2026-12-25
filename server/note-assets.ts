@@ -133,7 +133,7 @@ export function noteImageSources(markdown: string) {
 }
 
 export function noteAssetIds(markdown: string) {
-  if (!/assets/iu.test(markdown)) return [];
+  if (!/\/api\\?\/assets\\?\//iu.test(markdown)) return [];
   return extractNoteAssetReferences(markdown).assetIds;
 }
 
@@ -143,6 +143,38 @@ export function referencedAssetIds(rows: Iterable<{ content_markdown: string }>)
     for (const id of noteAssetIds(content_markdown)) ids.add(id);
   }
   return ids;
+}
+
+export async function unreferencedAssetIds(
+  database: SqliteDatabase,
+  userId: string,
+  cutoff: number,
+) {
+  const candidates = database
+    .query<{ id: string }, [string, number]>(
+      "SELECT id FROM image_assets WHERE user_id=? AND note_id IS NULL AND COALESCE(orphaned_at,created_at)<=?",
+    )
+    .all(userId, cutoff);
+  const pending = new Map(candidates.map(({ id }) => [id.toLowerCase(), id]));
+  // 旧库可能只有正文引用。逐页读取，且不跨 await 持有 SQLite 游标或写锁。
+  const page = database.query<{ id: string; content_markdown: string }, [string, string]>(
+    "SELECT id,content_markdown FROM notes INDEXED BY sqlite_autoindex_notes_1 WHERE user_id=? AND id>? ORDER BY id LIMIT 16",
+  );
+  let cursor = "",
+    start = performance.now();
+  while (pending.size) {
+    const rows = page.all(userId, cursor);
+    if (!rows.length) break;
+    for (const row of rows) {
+      for (const id of noteAssetIds(row.content_markdown)) pending.delete(id);
+      cursor = row.id;
+      if (performance.now() - start >= 8) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        start = performance.now();
+      }
+    }
+  }
+  return pending.values();
 }
 
 export function validNoteImageSource(source: string) {
@@ -198,14 +230,17 @@ export function syncNoteAssetReferences(
 ) {
   const ids = references.assetIds;
   const imageDocumentOrder = new Map(references.imageAssetIds.map((id, index) => [id, index]));
+  const referenced = new Set(ids);
   const currentAssets = database
-    .query("SELECT id, document_order FROM image_assets WHERE note_id = ? AND user_id = ?")
+    .query(
+      "SELECT id, document_order FROM image_assets INDEXED BY idx_image_assets_note_order WHERE note_id = ? AND user_id = ?",
+    )
     .all(noteId, userId) as Array<{ id: string; document_order: number | null }>;
   if (
     currentAssets.length === ids.length &&
     currentAssets.every(
       (asset) =>
-        ids.includes(asset.id.toLowerCase()) &&
+        referenced.has(asset.id.toLowerCase()) &&
         asset.document_order === (imageDocumentOrder.get(asset.id.toLowerCase()) ?? null),
     )
   )
@@ -216,7 +251,7 @@ export function syncNoteAssetReferences(
   database
     .query(
       `
-    UPDATE image_assets
+    UPDATE image_assets INDEXED BY idx_image_assets_note_order
     SET note_id = NULL, document_order = NULL, orphaned_at = ?
     WHERE note_id = ?
       AND user_id = ?
@@ -243,7 +278,9 @@ export function syncNoteAssetReferences(
   }
 
   database
-    .query("UPDATE image_assets SET document_order = NULL WHERE note_id = ? AND user_id = ?")
+    .query(
+      "UPDATE image_assets INDEXED BY idx_image_assets_note_order SET document_order = NULL WHERE note_id = ? AND user_id = ?",
+    )
     .run(noteId, userId);
   for (const id of ids) {
     database
