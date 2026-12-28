@@ -183,6 +183,9 @@
   .is-mobile-editor.is-auto-reading-mode .editor-scroll.is-auto-reading .editor-document {
     padding-bottom: max(50vh, 260px);
   }
+  .is-mobile-editor:has(> .mobile-editor-outline-layer) > .editor-scroll-shell {
+    filter: blur(6px);
+  }
   .is-mobile-editor .mobile-editor-outline-layer {
     position: absolute;
     inset: 0;
