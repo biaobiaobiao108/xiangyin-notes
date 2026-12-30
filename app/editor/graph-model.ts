@@ -21,6 +21,13 @@ const edgeKey = (edge: GraphEdge) => edge.source + ":" + edge.target;
 export const noteIds = (graph: GraphData) =>
   graph.nodes.filter((n) => !n.mention && !n.tagKey).map((n) => n.id);
 export const sourceId = (node: DisplayNode) => node.mention?.sourceNoteId ?? node.id;
+export type GraphEdgeKind = "link" | "mention" | "tag";
+// 分类看两端：出链提及边起点是中心笔记，只看起点会误分为正式链接。
+export function graphEdgeKind(source: DisplayNode, target: DisplayNode): GraphEdgeKind {
+  if (source.tagKey || target.tagKey) return "tag";
+  if (source.mention || target.mention) return "mention";
+  return "link";
+}
 export type GraphData = {
   loadedOffset?: number;
   nodes: DisplayNode[];

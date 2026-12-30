@@ -1,12 +1,14 @@
 import { test, expect } from "bun:test";
 import {
   clearGraphMentions,
+  graphEdgeKind,
   graphSnapshot,
   mergeGraph,
   mergeMentions,
   mergeOutgoingMentions,
   noteIds,
   sourceId,
+  type DisplayNode,
 } from "../app/editor/graph-model";
 import type { GraphPage } from "../shared/note-graph";
 
@@ -70,6 +72,23 @@ function mention(sourceNoteId: string, matchIndex = 0) {
     updatedAt: 1,
   };
 }
+
+test("edge kind is decided by both endpoints so outgoing mentions are not links", () => {
+  const note = (id: string): DisplayNode => ({ id, title: id, notebookName: "笔记" });
+  const mentionNode: DisplayNode = {
+    id: "mention:1",
+    title: "来源",
+    notebookName: "笔记",
+    mention: { ...mention("1"), target: "0", ordinal: 1 },
+  };
+  const tagNode: DisplayNode = { id: "tag:x", title: "#x", notebookName: "标签", tagKey: "x" };
+  const center = note("0");
+  expect(graphEdgeKind(mentionNode, center)).toBe("mention");
+  expect(graphEdgeKind(center, mentionNode)).toBe("mention");
+  expect(graphEdgeKind(tagNode, center)).toBe("tag");
+  expect(graphEdgeKind(center, tagNode)).toBe("tag");
+  expect(graphEdgeKind(center, note("1"))).toBe("link");
+});
 
 test("every occurrence has a separate point even when the source already links to its target", () => {
   const root = page(0, 1, 1);

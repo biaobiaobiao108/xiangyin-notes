@@ -120,6 +120,7 @@
   background: var(--surface);
   border: 0 solid var(--muted);
   border-bottom-color: var(--accent-ink);
+  border-left-color: var(--graph-mention);
 }
 .note-graph canvas:active {
   cursor: grabbing;
@@ -158,17 +159,6 @@
   left: 16px;
   flex-wrap: wrap;
   max-width: 50%;
-}
-.graph-mention-key {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  pointer-events: none;
-}
-.graph-mention-key::before {
-  content: "";
-  width: 24px;
-  border-top: 1px dashed currentColor;
 }
 .graph-empty {
   position: absolute;

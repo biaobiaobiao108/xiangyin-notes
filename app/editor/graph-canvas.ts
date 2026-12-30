@@ -2,6 +2,7 @@ import { parseCssTime } from "../animation";
 import { GraphFade } from "./graph-fade";
 import { focusGraphLabel, labelX, placeGraphLabels } from "./graph-labels";
 import {
+  graphEdgeKind,
   sourceId,
   type GraphData,
   type LayoutInput,
@@ -110,8 +111,8 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
     const style = getComputedStyle(canvas);
     return {
       ink: style.color,
-      muted: style.borderTopColor,
       accent: style.borderBottomColor,
+      mention: style.borderLeftColor,
       paper: style.backgroundColor,
       font: style.fontFamily,
       duration: parseCssTime(style.getPropertyValue("--motion-fast"), 160),
@@ -297,19 +298,24 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
     for (const [index, weight] of weights) drawLinks(index, weight);
     function drawLinks(index: number, weight: number) {
       const active = index >= 0;
-      ctx.strokeStyle = active ? colors.accent : colors.muted;
       const density = edges.length + dashed.length + dotted.length > 300 ? 0.6 : 1;
-      const arrows = new Path2D();
-      for (const group of [edges, dashed, dotted]) {
-        if (!group.length) continue;
-        const mention = group === dashed;
+      const mentionArrows = new Path2D();
+      const linkArrows = new Path2D();
+      const groups = [
+        { list: edges, mention: false, tag: false, color: colors.ink, dash: [] as number[] },
+        { list: dashed, mention: true, tag: false, color: colors.mention, dash: [5, 4] },
+        { list: dotted, mention: false, tag: true, color: colors.accent, dash: [1.5, 4] },
+      ];
+      for (const group of groups) {
+        if (!group.list.length) continue;
+        const mention = group.mention;
+        ctx.strokeStyle = group.color;
         const normal = density * (mention ? 0.72 : 0.42);
         ctx.globalAlpha = active ? 0.92 * weight : normal + (0.14 - normal) * strength;
-        // 大量加粗的虚线曲线会拖慢画布缩放，提及用颜色和箭头突出方向。
-        ctx.lineWidth = group === dotted && density < 1 ? 0.5 : active && !mention ? 1.6 : 1;
-        ctx.setLineDash(mention ? [5, 4] : group === dotted ? [1, 3] : []);
+        ctx.lineWidth = group.tag && density < 1 ? 0.5 : active ? 1.6 : 1;
+        ctx.setLineDash(group.dash);
         ctx.beginPath();
-        for (const [a, b] of group) {
+        for (const [a, b] of group.list) {
           if (active && a !== index && b !== index) continue;
           const p = screen[a],
             q = screen[b];
@@ -330,13 +336,14 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
             };
             ctx.quadraticCurveTo(from.x, from.y, q.x, q.y);
           } else ctx.lineTo(q.x, q.y);
-          if (active && group !== dotted) {
+          if (!group.tag && (mention || active)) {
             if (distance(p, q) < radius(a) + radius(b) + 10) continue;
             const length = distance(from, q);
             const dx = (q.x - from.x) / length,
               dy = (q.y - from.y) / length;
             const x = q.x - (radius(b) + 3) * dx,
               y = q.y - (radius(b) + 3) * dy;
+            const arrows = mention ? mentionArrows : linkArrows;
             arrows.moveTo(x - dx * 6 - dy * 3, y - dy * 6 + dx * 3);
             arrows.lineTo(x, y);
             arrows.lineTo(x - dx * 6 + dy * 3, y - dy * 6 - dx * 3);
@@ -345,7 +352,17 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
         ctx.stroke();
       }
       ctx.setLineDash([]);
-      if (active) ctx.stroke(arrows);
+      ctx.strokeStyle = colors.mention;
+      ctx.lineWidth = 1;
+      const mentionAlpha = density * 0.72;
+      ctx.globalAlpha = active ? 0.92 * weight : mentionAlpha + (0.14 - mentionAlpha) * strength;
+      ctx.stroke(mentionArrows);
+      if (active) {
+        ctx.strokeStyle = colors.ink;
+        ctx.lineWidth = 1.6;
+        ctx.globalAlpha = 0.92 * weight;
+        ctx.stroke(linkArrows);
+      }
     }
     for (const list of grid.values())
       for (const i of list) {
@@ -353,7 +370,7 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
           r = radius(i);
         const highlight = weights.get(i) ?? 0;
         ctx.globalAlpha = (1 - 0.62 * dim(i)) * (r < 3 && !highlight ? 0.62 : 1);
-        ctx.fillStyle = !i ? colors.accent : mentions[i] ? colors.muted : colors.ink;
+        ctx.fillStyle = !i ? colors.accent : mentions[i] ? colors.mention : colors.ink;
         ctx.beginPath();
         if (ids[i].startsWith("tag:")) {
           ctx.fillStyle = colors.accent;
@@ -517,8 +534,10 @@ export function attachGraph(canvas: HTMLCanvasElement, actions: Actions) {
       neighbors[a].add(b);
       neighbors[b].add(a);
       // 从笔记端起笔，避免同一标签的点线在缩小时形成同心圆。
-      if (graph.nodes[a].tagKey) dotted.push([b, a]);
-      else (mentions[a] ? dashed : edges).push([a, b]);
+      const kind = graphEdgeKind(graph.nodes[a], graph.nodes[b]);
+      if (kind === "tag") dotted.push(graph.nodes[a].tagKey ? [b, a] : [a, b]);
+      else if (kind === "mention") dashed.push([a, b]);
+      else edges.push([a, b]);
     }
     const layer = (i: number) => (i === 0 ? 0 : neighbors[0].has(i) ? 1 : 2);
     order = ids

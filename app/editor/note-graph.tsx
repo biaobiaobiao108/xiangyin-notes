@@ -412,9 +412,6 @@ export default function NoteGraph({
             </div>
           </div>
           <div className="graph-actions">
-            {graph.nodes.some((n) => n.mention) && (
-              <span className="graph-mention-key">未链接提及</span>
-            )}
             {center !== noteId && (
               <button
                 className="graph-action-button"

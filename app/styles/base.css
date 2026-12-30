@@ -84,6 +84,7 @@
   --danger-contrast: light-dark(#ffffff, #161819);
   --tag-color: light-dark(#405b4c, #7aa88f);
   --tag-soft: light-dark(#edf4f0, rgba(78, 138, 110, 0.12));
+  --graph-mention: light-dark(#84704f, #a08b6d);
   --h3-soft: light-dark(#edf3f7, rgba(130, 155, 168, 0.1));
   --note-highlight-amber: light-dark(#f3e3b5, #6e5628);
   --note-highlight-sage: light-dark(#dfe9dc, #466043);
