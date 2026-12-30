@@ -122,7 +122,7 @@ export function WordTrend({
   close: () => void;
   expanded: boolean;
 }) {
-  const { days, ticks, y, summary } = trendModel(data.days.slice(-7));
+  const { days, ticks, y, summary } = trendModel(data.days.slice(-30));
   const [index, setIndex] = useState<number | null>(null);
   const count = days.length;
   const active = expanded && index !== null ? Math.min(index, count - 1) : count - 1;
