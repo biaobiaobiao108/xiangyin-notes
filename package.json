@@ -47,7 +47,7 @@
     "d3-force": "^3.0.1",
     "html2canvas": "^1.4.1",
     "lucide-react": "^1.94.0",
-    "marked": "^18.4.2",
+    "marked": "^18.4.4",
     "pele": "1.13.0",
     "prosemirror-gapcursor": "1.4.1",
     "prosemirror-view": "1.45.0",
