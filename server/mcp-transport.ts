@@ -107,6 +107,7 @@ function validateOrigin(
   clientAddress?: string,
 ) {
   const originHeader = request.headers.get("Origin");
+  // MCP 用路径令牌鉴权而非 Cookie，浏览器才有 Origin；非浏览器客户端无 Origin 时直接放行，带 Origin 时必须匹配。
   if (!originHeader) return null;
   try {
     if (originHeader === "null") return jsonError(403, "INVALID_ORIGIN", "MCP 请求来源无效");

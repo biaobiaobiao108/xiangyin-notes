@@ -38,7 +38,9 @@ async function request(
   origin = "http://xiangying.test",
   realtime?: RealtimeHub,
 ) {
-  const response = await handleRequest(new Request(`${origin}${path}`, init), {
+  const headers = new Headers(init.headers);
+  if (!headers.has("Origin")) headers.set("Origin", origin);
+  const response = await handleRequest(new Request(`${origin}${path}`, { ...init, headers }), {
     database,
     environment,
     assetRoot,

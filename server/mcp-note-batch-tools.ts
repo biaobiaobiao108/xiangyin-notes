@@ -20,6 +20,7 @@ export function registerMcpNoteBatchTools(
   server.registerTool(
     "manage_notes",
     {
+      annotations: { destructiveHint: true, openWorldHint: false },
       title: "整理笔记",
       description:
         "对 1~50 篇笔记执行移动笔记本、设置收藏、增删/替换标签、移入或恢复回收站；逐条报告成功、失败与 noop。每篇可传 expectedVersion，省略时由服务端读取当前版本（仍使用乐观锁）。回收站仅支持单独 deleted=false 恢复；此工具不提供永久删除。partial 固定返回布尔值，仅成功（含 noop）与失败混合时为 true。",

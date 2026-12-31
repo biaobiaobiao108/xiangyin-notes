@@ -16,7 +16,9 @@ async function request(path: string, method = "GET", payload?: unknown) {
   const response = await handleRequest(
     new Request(`http://xiangying.test${path}`, {
       method,
-      headers: cookie ? { Cookie: cookie } : undefined,
+      headers: cookie
+        ? { Cookie: cookie, Origin: "http://xiangying.test" }
+        : { Origin: "http://xiangying.test" },
       body: payload === undefined ? undefined : JSON.stringify(payload),
     }),
     { database, environment, clientRoot: "dist/client", clientAddress: "backlinks-regression" },
@@ -31,6 +33,7 @@ beforeEach(async () => {
   const response = await handleRequest(
     new Request("http://xiangying.test/api/auth/login", {
       method: "POST",
+      headers: { Origin: "http://xiangying.test" },
       body: JSON.stringify({
         username: environment.XIANGYING_USERNAME,
         password: environment.XIANGYING_PASSWORD,
@@ -356,7 +359,11 @@ test("link mention rechecks the target after reading a delayed request body", as
   const linking = handleRequest(
     new Request(`http://xiangying.test/api/notes/${target.id}/link-mention`, {
       method: "POST",
-      headers: { Cookie: cookie, "Content-Type": "application/json" },
+      headers: {
+        Cookie: cookie,
+        "Content-Type": "application/json",
+        Origin: "http://xiangying.test",
+      },
       body,
     }),
     { database, environment },

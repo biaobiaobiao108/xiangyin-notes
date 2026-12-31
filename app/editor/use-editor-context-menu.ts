@@ -17,6 +17,8 @@ import {
   RemoveFormatting,
   FileText,
   Trash2,
+  ImageDown,
+  Star,
 } from "lucide-react";
 import { textFieldMenuItems, useContextMenu, type ContextMenuItem } from "../context-menu";
 import { modKey } from "../platform";
@@ -29,6 +31,46 @@ import {
   HIGHLIGHT_COLOR_VALUES,
   normalizeHighlightColor,
 } from "./highlight-annotation";
+
+export function noteContextActions({
+  deleted,
+  isFavorite,
+  locked,
+  onExportImage,
+  onRestore,
+  onToggleFavorite,
+  onMoveToTrash,
+}: {
+  deleted: boolean;
+  isFavorite: boolean;
+  locked: boolean;
+  onExportImage: () => void;
+  onRestore: () => void;
+  onToggleFavorite: () => void;
+  onMoveToTrash: () => void;
+}): ContextMenuItem[] {
+  return [
+    { label: "导出图片", icon: ImageDown, disabled: locked, onSelect: onExportImage },
+    ...(deleted
+      ? [{ label: "恢复笔记", icon: Undo2, disabled: locked, onSelect: onRestore }]
+      : [
+          {
+            label: isFavorite ? "取消收藏" : "收藏笔记",
+            icon: Star,
+            disabled: locked,
+            onSelect: onToggleFavorite,
+          },
+          {
+            label: "移入回收站",
+            icon: Trash2,
+            separator: true,
+            danger: true,
+            disabled: locked,
+            onSelect: onMoveToTrash,
+          },
+        ]),
+  ];
+}
 
 function clipboardError(action: "copy" | "paste") {
   return new Error(

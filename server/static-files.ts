@@ -17,6 +17,7 @@ const MIME_TYPES: Record<string, string> = {
 };
 
 const DEV_PWA_ASSETS = new Set([
+  "sw.js",
   "manifest.webmanifest",
   "icon-192.png",
   "icon-512.png",
@@ -156,6 +157,7 @@ async function resolveStaticEntry(
 
   const basename = relativePath.toLowerCase();
   const mutablePwaAsset =
+    basename === "sw.js" ||
     basename === "manifest.webmanifest" ||
     /^(?:favicon\.png|apple-touch-icon\.png|icon-(?:192|512|maskable-(?:512|1024))\.png)$/u.test(
       basename,

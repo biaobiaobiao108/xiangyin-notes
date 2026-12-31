@@ -21,6 +21,7 @@ export function registerMcpNotebookTools(
   server.registerTool(
     "list_notebooks",
     {
+      annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
       title: "列出笔记本",
       description: "列出笔记本；count 不含回收站，totalCount 包含回收站，可用于删除确认。",
       inputSchema: z.object({}).strict(),
@@ -38,6 +39,7 @@ export function registerMcpNotebookTools(
   server.registerTool(
     "update_notebook",
     {
+      annotations: { openWorldHint: false },
       title: "更新笔记本",
       description: "按 ID 或名称修改笔记本名称、颜色或图标。",
       inputSchema: z
@@ -109,6 +111,7 @@ export function registerMcpNotebookTools(
   server.registerTool(
     "delete_notebook",
     {
+      annotations: { destructiveHint: true, openWorldHint: false },
       title: "删除笔记本（笔记转入收件箱）",
       description:
         "删除笔记本，将所有笔记移入收件箱并使旧版本失效；dryRun 预览，正式执行需 confirm=true。",

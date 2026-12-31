@@ -35,6 +35,7 @@ export function registerMcpNoteTools(
   server.registerTool(
     "semantic_search_notes",
     {
+      annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
       title: "语义搜索笔记",
       description:
         "用自然语言搜索笔记。按相关性排序，返回 semanticScore（向量相似度）、semanticSnippet（原文摘要）、semanticEvidenceType（direct 直接答案、related 相关原文、heading 仅章节定位）、可选 semanticEvidence（主要原文锚点）和 semanticRelatedEvidence（其他引文及锚点），以及 incomplete、pending、failed、truncated、degraded、degradedReason、rerankStatus、lexicalStatus。混合搜索的 total 为通过本次候选筛选的去重笔记数，可以少于请求条数；旧索引为向量达标笔记数。最多返回 10 条，无分页，不含回收站和随记。查询会发送至远程嵌入服务和已配置的重排服务，并按用户限流。",
@@ -106,6 +107,7 @@ export function registerMcpNoteTools(
   server.registerTool(
     "search_notes",
     {
+      annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
       title: "搜索笔记",
       description:
         "搜索标题或正文，按笔记本、多标签和视图筛选；返回有界摘要及命中线索，支持分页和排序。",
@@ -185,6 +187,7 @@ export function registerMcpNoteTools(
   server.registerTool(
     "get_note",
     {
+      annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
       title: "读取笔记",
       description:
         "按 ID 或精确标题读取；标题匹配忽略 ASCII 大小写并裁剪查询参数首尾空白，仅改变查询大小写或空白不能消歧。模糊查找用 search_notes，长笔记局部读取用 get_note_section；只取版本用 includeContent=false。统计字段 wordCount（阅读词数：汉字/emoji 单计、连续字母数字连计、不含标点）与 textCharacterCount（正文非空白字素数，含标点）均不含 Markdown 语法与链接地址，非源码长度。歧义最多返回 5 个候选，matchCount 上限 6、可能为总数下限；truncated 表示候选未列全。",
@@ -250,6 +253,7 @@ export function registerMcpNoteTools(
   server.registerTool(
     "get_notes_batch",
     {
+      annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
       title: "批量读取笔记",
       description: "批量读取正文，保留总字符预算；各篇分别读取，不构成同一时刻的一致快照。",
       inputSchema: z
@@ -410,6 +414,7 @@ export function registerMcpNoteTools(
   server.registerTool(
     "update_note",
     {
+      annotations: { destructiveHint: true, openWorldHint: false },
       title: "更新笔记",
       description:
         "修改标题或覆盖完整正文；所有写入的版本参数统一 expectedVersion，不接受 version/baseVersion 别名；全文覆盖必须提供 expectedVersion，局部修改优先用片段或章节工具。 图片仅接受 HTTPS 地址或当前用户可用于该笔记的已上传附件，MCP 不上传图片。",

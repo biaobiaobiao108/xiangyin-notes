@@ -8,11 +8,7 @@ const TS_BUDGET = 500;
 const TSX_BUDGET = 700;
 
 // 拆分候选：职责混杂、已确认拆分点，登记上限只许缩小，缩小到预算内即从表中删除。
-const candidates = new Map<string, number>([
-  ["app/editor.tsx", 977],
-  ["app/services/note-save-engine.ts", 703],
-  ["server/routes/auth.ts", 517],
-]);
+const candidates = new Map<string, number>([["server/routes/auth.ts", 517]]);
 
 // 豁免项：单个算法或单个组件整体，拆开只会增加跨文件传参。登记时须写明理由，
 // 文件降至预算内或职责变化后从表中删除。

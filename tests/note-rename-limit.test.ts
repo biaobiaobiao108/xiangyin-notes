@@ -98,6 +98,7 @@ test("renames a target without rewriting a large incoming link source", async ()
     const login = await handleRequest(
       new Request("http://rename.test/api/auth/login", {
         method: "POST",
+        headers: { Origin: "http://rename.test" },
         body: JSON.stringify({
           username: environment.XIANGYING_USERNAME,
           password: environment.XIANGYING_PASSWORD,
@@ -111,7 +112,7 @@ test("renames a target without rewriting a large incoming link source", async ()
       handleRequest(
         new Request(`http://rename.test/api/notes/${targetId}`, {
           method: "PATCH",
-          headers: { Cookie: cookie },
+          headers: { Cookie: cookie, Origin: "http://rename.test" },
           body: JSON.stringify({ version: target.version, ...payload }),
         }),
         { database, environment },

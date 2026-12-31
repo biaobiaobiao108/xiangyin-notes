@@ -78,6 +78,7 @@ export function registerMcpKanbanTools(
   server.registerTool(
     "manage_kanban_card",
     {
+      annotations: { destructiveHint: true, openWorldHint: false },
       title: "管理看板卡片",
       description:
         "加入笔记、跨列移动或列内排序、移出看板。重复加入返回现有卡片和 created=false；移出只解除看板关联。",

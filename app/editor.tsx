@@ -1,56 +1,36 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { applySavedTaskToggle } from "./editor/task-navigation";
-import { EditorContent } from "@tiptap/react";
-import type { Editor, JSONContent } from "@tiptap/core";
+import type { Editor } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { ImageDown, Star, Trash2, Undo2 } from "lucide-react";
-import {
-  type ImageAssetSummary,
-  type Note,
-  type NoteSummary,
-  type RegisterTaskToggle,
-  type SemanticCitation,
-  type SemanticNavigation,
-} from "../shared/types";
+import type { NoteSummary } from "../shared/types";
 import { dispatchKeyboardContextMenu } from "./context-menu";
-import {
-  countEditorText,
-  getOutlineStructureKey,
-  type EditorStats,
-  type OutlineItem,
-} from "./editor-metrics";
+import { saveStateLabel } from "./services/note-save-model";
+import { countEditorText, getOutlineStructureKey, type EditorStats } from "./editor-metrics";
 import { type EditorTextBlockStatsCache, type EditorTextStatsSnapshot } from "./editor-text-stats";
 import { EditorHeader } from "./editor/editor-header";
+import type { NoteEditorProps } from "./editor/note-editor-props";
 import { EditorSwitchOverlay, EditorUploadNotice } from "./editor/editor-overlays";
-import type { SaveState } from "./services/note-save-model";
-import {
-  bottomScrollTop,
-  computeElementScrollTop,
-  resolveNoteNavigation,
-} from "./editor/document-navigation";
+import { bottomScrollTop, resolveNoteNavigation } from "./editor/document-navigation";
 import { FloatingScrollbar } from "./floating-scrollbar";
-import { cancelScrollIntent, hasScrollIntent, startScrollIntent } from "./ui/scroll-intent";
+import { cancelScrollIntent, startScrollIntent } from "./ui/scroll-intent";
 import { EditorFloatingTools } from "./editor/editor-panels";
 import { BacklinksDialog } from "./editor/backlinks-panel";
-import { WikiLinkTitles } from "./editor/wiki-link-node";
-import { type WikiLinkTitleSearch } from "./editor/wiki-link-suggestion";
-import { TableScrollbars } from "./editor/table-scrollbars";
 import { CardOutline } from "./editor/card-outline";
 import { MobileEditorFooter, MobileEditorOutline } from "./editor/mobile-editor-controls";
 import { syncEditorActiveOutline, type OutlineScrollAnchor } from "./editor/outline-headings";
 import { useEditorOutlineNavigation } from "./editor/use-editor-outline-navigation";
+import {
+  useEditorScrollCallbacks,
+  useEditorScrollEffects,
+} from "./editor/use-editor-scroll-effects";
 import { prepareMarkdownForEditor } from "./editor/prepare-markdown";
-import { BlockDragHandle } from "./editor/block-drag-handle";
-import { useEditorContextMenu } from "./editor/use-editor-context-menu";
+import { EditorDocumentSurface } from "./editor/editor-document-surface";
+import { noteContextActions, useEditorContextMenu } from "./editor/use-editor-context-menu";
 import { useEditorAnnotations } from "./editor/annotation-overlay";
 import { useScrollEdges } from "./ui/use-scroll-edges";
 import { AutoReadingHUD } from "./editor/auto-reading-hud";
 import { useEditorSearch } from "./editor/use-editor-search";
-import {
-  findSemanticEvidenceTarget,
-  findSemanticNavigationMatch,
-} from "./editor/semantic-navigation";
-import { searchHighlightPluginKey } from "./editor-search";
+import { SemanticCitations, useSemanticNavigation } from "./editor/use-semantic-navigation";
 import { useEditorImageUpload } from "./editor/use-editor-image-upload";
 import { useEditorNoteLifecycle } from "./editor/use-editor-note-lifecycle";
 import { useNoteEditorInstance } from "./editor/use-note-editor-instance";
@@ -121,73 +101,7 @@ export function NoteEditor({
   onCloseSplit,
   isActivePane,
   onActivatePane,
-}: {
-  note: Note;
-  contentMarkdown?: string;
-  searchQuery?: string;
-  searchNavigationToken?: number;
-  semanticNavigation?: SemanticNavigation | null;
-  replaceRequest?: { noteId: string; token: number; query: string } | null;
-  onReplaceRequestHandled?: (token: number) => void;
-  taskNavigation?: { noteId: string; ordinal: number; text: string; token: number } | null;
-  onTaskNavigationMissing?: () => void;
-  saveState: SaveState;
-  isLoading?: boolean;
-  loadingLabel?: string;
-  reloadToken?: number;
-  focusRequested?: boolean;
-  trashBusy?: boolean;
-  onFocusHandled?: () => void;
-  onChange: (noteId: string, patch: { title?: string; contentMarkdown?: string }) => void;
-  onSaveNow: () => void;
-  onReloadNote: () => void;
-  onExportImage: () => void;
-  onToggleFavorite: () => void;
-  onMoveToTrash: () => void;
-  onRestore: () => void;
-  onPermanentDelete?: () => void;
-  onOpenList?: () => void;
-  onBackToCards?: () => void;
-  onBackToKanban?: () => void;
-  onUploadImage?: (
-    file: File,
-    dimensions: { width: number; height: number },
-  ) => Promise<{ asset: ImageAssetSummary }>;
-  onDeferImage: (noteId: string, image: JSONContent) => void;
-  onBackgroundImageError: (filename: string) => void;
-  deferredImages?: readonly JSONContent[];
-  insertDeferredImages: (noteId: string, insert: (images: JSONContent[]) => boolean) => void;
-  isMobileViewport?: boolean;
-  mobileBackLabel?: string;
-  focusMode?: boolean;
-  autoReadingMode?: boolean;
-  onToggleAutoReadingMode?: () => void;
-  onExitAutoReadingMode?: () => void;
-  onClearSearch?: () => void;
-  typewriterMode?: boolean;
-  outlineOpen: boolean;
-  outlineItems: OutlineItem[];
-  activeOutlineId?: string | null;
-  onToggleOutline: () => void;
-  onCloseOutline: () => void;
-  onDismissOutline: () => void;
-  onOutlineItemsChange: (items: OutlineItem[]) => void;
-  onOutlineActiveChange: (id: string | null) => void;
-  onOutlineNavigationReady: (navigate: ((id: string) => void) | null) => void;
-  availableNotes?: NoteSummary[];
-  onNavigateWikiLink?: (id: string) => void;
-  onCreateAndLinkNote?: (title: string) => Promise<{ id: string; title: string } | null>;
-  onSearchWikiLinkTitles?: WikiLinkTitleSearch;
-  onNavigateToNote?: (id: string) => void;
-  onMarkdownReaderChange?: (reader: ((noteId: string) => string | null) | null) => void;
-  registerTaskToggle?: RegisterTaskToggle;
-  onMarkdownDirtyChange?: (noteId: string, isDirty: boolean) => void;
-  onToggleSplit?: () => void;
-  isSplitActive?: boolean;
-  onCloseSplit?: () => void;
-  isActivePane?: boolean;
-  onActivatePane?: () => void;
-}) {
+}: NoteEditorProps) {
   const editorScrollRef = useRef<HTMLDivElement>(null);
   const documentRef = useRef<HTMLDivElement>(null);
   const titleInputRef = useRef<HTMLTextAreaElement>(null);
@@ -326,43 +240,14 @@ export function NoteEditor({
     });
   }, [note.id, onMarkdownDirtyChangeRef, registerTaskToggle, resetMarkdownDirtyState]);
 
-  const beginExternalScroll = useCallback(() => {
-    cancelOutlineSmoothScroll();
-    if (typewriterAnimRef.current !== null) cancelTypewriterAnimation();
-  }, [cancelOutlineSmoothScroll, cancelTypewriterAnimation]);
-
-  const scrollToEditorMatch = useCallback(
-    (behavior: ScrollBehavior) => {
-      const container = editorScrollRef.current;
-      if (!container || !editor || editor.isDestroyed) return;
-      beginExternalScroll();
-      startScrollIntent({
-        container,
-        content: documentRef.current,
-        behavior,
-        resolveTop: () => {
-          const element = editor.view.dom.querySelector<HTMLElement>(
-            ".editor-search-match--active",
-          );
-          return element && container.contains(element)
-            ? computeElementScrollTop(container, element)
-            : null;
-        },
-      });
-    },
-    [beginExternalScroll, editor],
-  );
-
-  const scrollToEditorTop = useCallback(
-    (behavior: ScrollBehavior) => {
-      const container = editorScrollRef.current;
-      if (!container) return;
-      beginExternalScroll();
-      cancelScrollIntent(container);
-      container.scrollTo({ top: 0, behavior });
-    },
-    [beginExternalScroll],
-  );
+  const { beginExternalScroll, scrollToEditorMatch, scrollToEditorTop } = useEditorScrollCallbacks({
+    editor,
+    editorScrollRef,
+    documentRef,
+    cancelOutlineSmoothScroll,
+    typewriterAnimRef,
+    cancelTypewriterAnimation,
+  });
 
   const search = useEditorSearch({
     editor,
@@ -476,138 +361,30 @@ export function NoteEditor({
   const loadingLocked = isLoading || deferredLoading;
   const editorLocked = loadingLocked || trashBusy || autoReadingMode;
 
-  useEffect(() => {
-    const container = editorScrollRef.current;
-    return () => {
-      if (container) cancelScrollIntent(container);
-    };
-  }, [editorScrollRef, note.id, reloadToken]);
+  useEditorScrollEffects({
+    editor,
+    editorScrollRef,
+    documentRef,
+    noteId: note.id,
+    reloadToken,
+    autoReadingMode,
+    typewriterMode,
+    beginExternalScroll,
+    alignTypewriterRef,
+  });
 
-  useEffect(() => {
-    if (!autoReadingMode) return;
-    beginExternalScroll();
-    cancelScrollIntent(editorScrollRef.current);
-  }, [autoReadingMode, beginExternalScroll, editorScrollRef]);
-
-  useEffect(() => {
-    if (!editor || !typewriterMode) return;
-    const content = documentRef.current;
-    if (!content || typeof ResizeObserver === "undefined") return;
-    let frame: number | null = null;
-    const observer = new ResizeObserver(() => {
-      if (frame !== null) return;
-      frame = requestAnimationFrame(() => {
-        frame = null;
-        const container = editorScrollRef.current;
-        if (!container || editor.isDestroyed || hasScrollIntent(container)) return;
-        alignTypewriterRef.current(editor);
-      });
-    });
-    observer.observe(content);
-    return () => {
-      observer.disconnect();
-      if (frame !== null) cancelAnimationFrame(frame);
-    };
-  }, [alignTypewriterRef, editor, editorScrollRef, typewriterMode]);
-
-  const [selectedCitation, setSelectedCitation] = useState<{
-    navigation: SemanticNavigation;
-    citation: SemanticCitation;
-  }>();
-  const currentCitation =
-    selectedCitation?.navigation === semanticNavigation ? selectedCitation : undefined;
-  const citations =
-    semanticNavigation?.kind === "evidence" ? semanticNavigation.citations : undefined;
-
-  useEffect(() => {
-    if (!editor || isLoading || !semanticNavigation) return;
-    if (semanticNavigation.kind === "legacy" && semanticNavigation.version !== note.version) return;
-    const container = editorScrollRef.current;
-    if (!container) return;
-    let frame: number | null = null;
-    const resolveTarget = (doc: ProseMirrorNode) => {
-      if (semanticNavigation.kind === "evidence")
-        return findSemanticEvidenceTarget(
-          doc,
-          currentCitation?.citation.evidence ?? semanticNavigation.evidence,
-          wikiLinkTitles,
-        );
-      const match = findSemanticNavigationMatch(
-        doc,
-        semanticNavigation.snippet,
-        semanticNavigation.position,
-      );
-      return match ? { kind: "text" as const, from: match.from, to: match.to } : null;
-    };
-    const scheduleNavigation = (retry = true) => {
-      if (frame !== null) cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        frame = null;
-        if (editor.isDestroyed || !editor.isInitialized) return;
-        const doc = editor.state.doc;
-        const target = resolveTarget(doc);
-        if (!target) return;
-        if (target.kind === "text") {
-          editor.view.dispatch(
-            editor.state.tr.setMeta(searchHighlightPluginKey, {
-              type: "semanticRange",
-              match: target,
-            }),
-          );
-        }
-        // A newly mounted editor can append its trailing paragraph on this transaction.
-        if (editor.state.doc !== doc) {
-          if (retry) scheduleNavigation(false);
-          return;
-        }
-        beginExternalScroll();
-        startScrollIntent({
-          container,
-          content: documentRef.current,
-          resolveTop: () => {
-            if (editor.isDestroyed || editor.state.doc !== doc) return null;
-            if (target.kind === "block") {
-              const element = editor.view.nodeDOM(target.from);
-              return element instanceof HTMLElement
-                ? computeElementScrollTop(container, element)
-                : null;
-            }
-            const coordinates = editor.view.coordsAtPos(target.from);
-            return (
-              container.scrollTop +
-              coordinates.top -
-              container.getBoundingClientRect().top -
-              container.clientHeight / 3
-            );
-          },
-        });
-      });
-    };
-    const navigate = () => scheduleNavigation();
-    editor.on("mount", navigate);
-    editor.on("create", navigate);
-    navigate();
-    return () => {
-      editor.off("mount", navigate);
-      editor.off("create", navigate);
-      if (frame !== null) cancelAnimationFrame(frame);
-      cancelScrollIntent(container);
-      if (container.isConnected && !editor.isDestroyed)
-        editor.view.dispatch(
-          editor.state.tr.setMeta(searchHighlightPluginKey, { type: "query", query: "" }),
-        );
-    };
-  }, [
+  const { citations, currentCitation, selectCitation } = useSemanticNavigation({
     editor,
     isLoading,
-    note.id,
-    note.version,
+    noteId: note.id,
+    noteVersion: note.version,
     reloadToken,
     semanticNavigation,
-    currentCitation,
     wikiLinkTitles,
+    editorScrollRef,
+    documentRef,
     beginExternalScroll,
-  ]);
+  });
 
   const scrollToOutlineItem = useEditorOutlineNavigation({
     editor,
@@ -630,16 +407,7 @@ export function NoteEditor({
     return () => onOutlineNavigationReady(null);
   }, [onOutlineNavigationReady, scrollToOutlineItem]);
 
-  const saveLabel =
-    saveState === "saving"
-      ? "保存中"
-      : saveState === "conflict"
-        ? "检测到版本冲突，点击重新载入"
-        : saveState === "error"
-          ? "保存失败，点击重试"
-          : saveState === "missing"
-            ? "笔记已移除"
-            : "已保存";
+  const saveLabel = saveStateLabel(saveState);
   const annotations = useEditorAnnotations({
     editor,
     noteId: note.id,
@@ -661,27 +429,15 @@ export function NoteEditor({
     onAddAnnotation: annotations.openCreate,
     onEditAnnotation: annotations.startEdit,
     onDeleteAnnotation: annotations.deleteAnnotations,
-    noteActions: [
-      { label: "导出图片", icon: ImageDown, disabled: editorLocked, onSelect: onExportImage },
-      ...(note.deletedAt
-        ? [{ label: "恢复笔记", icon: Undo2, disabled: editorLocked, onSelect: onRestore }]
-        : [
-            {
-              label: note.isFavorite ? "取消收藏" : "收藏笔记",
-              icon: Star,
-              disabled: editorLocked,
-              onSelect: onToggleFavorite,
-            },
-            {
-              label: "移入回收站",
-              icon: Trash2,
-              separator: true,
-              danger: true,
-              disabled: editorLocked,
-              onSelect: onMoveToTrash,
-            },
-          ]),
-    ],
+    noteActions: noteContextActions({
+      deleted: Boolean(note.deletedAt),
+      isFavorite: note.isFavorite,
+      locked: editorLocked,
+      onExportImage,
+      onRestore,
+      onToggleFavorite,
+      onMoveToTrash,
+    }),
   });
   return (
     <section
@@ -743,24 +499,11 @@ export function NoteEditor({
         onReloadNote={onReloadNote}
       />
       {citations && semanticNavigation && !focusMode && !autoReadingMode && (
-        <div className="editor-semantic-citations" role="group" aria-label="搜索引文">
-          {citations.map((citation) => (
-            <button
-              key={citation.snippet}
-              type="button"
-              className="text-button"
-              aria-current={
-                (currentCitation?.citation ?? citations[0]) === citation ? "location" : undefined
-              }
-              onClick={() => setSelectedCitation({ navigation: semanticNavigation, citation })}
-            >
-              {citation.evidence.heading?.at(-1) ? (
-                <strong>{citation.evidence.heading.at(-1)} </strong>
-              ) : null}
-              {citation.snippet}
-            </button>
-          ))}
-        </div>
+        <SemanticCitations
+          citations={citations}
+          currentCitation={currentCitation}
+          onSelect={selectCitation}
+        />
       )}
       {imageUploadMessage && (
         <EditorUploadNotice
@@ -832,65 +575,21 @@ export function NoteEditor({
           }}
         >
           <div className="table-edge-controls-anchor" />
-          <div
-            className="editor-document editor-document--entering"
-            ref={documentRef}
-            onAnimationEnd={() =>
-              documentRef.current?.classList.remove("editor-document--entering")
-            }
-          >
-            {note.deletedAt && (
-              <div className="trashed-banner" role="status">
-                <span>此笔记已在回收站中，恢复后可继续编辑。</span>
-                <button
-                  className="text-button"
-                  type="button"
-                  onClick={onRestore}
-                  disabled={editorLocked || trashBusy}
-                >
-                  立即恢复
-                </button>
-              </div>
-            )}
-            <textarea
-              ref={titleInputRef}
-              className="note-title-input"
-              rows={1}
-              value={note.title}
-              maxLength={200}
-              readOnly={Boolean(note.deletedAt) || editorLocked}
-              onChange={(event) => onChange(note.id, { title: event.target.value })}
-              onBlur={() => {
-                const trimmed = note.title.trim();
-                if (trimmed !== note.title) onChange(note.id, { title: trimmed });
-              }}
-              onKeyDown={(event) => {
-                if (
-                  event.key === "Enter" &&
-                  !event.nativeEvent.isComposing &&
-                  event.keyCode !== 229
-                ) {
-                  event.preventDefault();
-                  editor?.commands.focus("start");
-                }
-              }}
-              aria-label="笔记标题"
-              placeholder="未命名笔记"
-            />
-            <h1 className="visually-hidden">{note.title.trim() || "未命名笔记"}</h1>
-            {/* 临时加载锁通过 inert 阻止交互，避免 Safari 因 contenteditable 变化重排整篇正文。 */}
-            <WikiLinkTitles.Provider value={wikiLinkTitles}>
-              <EditorContent editor={editor} inert={loadingLocked} />
-            </WikiLinkTitles.Provider>
-            <BlockDragHandle
-              editor={editor}
-              containerRef={documentRef}
-              scrollRef={editorScrollRef}
-              disabled={editorLocked || isMobileViewport || Boolean(note.deletedAt)}
-            />
-            <TableScrollbars rootRef={documentRef} />
-            {annotations.overlay}
-          </div>
+          <EditorDocumentSurface
+            note={note}
+            editor={editor}
+            documentRef={documentRef}
+            titleInputRef={titleInputRef}
+            editorScrollRef={editorScrollRef}
+            editorLocked={editorLocked}
+            loadingLocked={loadingLocked}
+            trashBusy={trashBusy}
+            isMobileViewport={isMobileViewport}
+            wikiLinkTitles={wikiLinkTitles}
+            annotationsOverlay={annotations.overlay}
+            onChange={onChange}
+            onRestore={onRestore}
+          />
         </div>
         <FloatingScrollbar
           scrollTargetRef={editorScrollRef}

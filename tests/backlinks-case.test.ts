@@ -18,7 +18,11 @@ for (const [title, mention] of [
       const response = await handleRequest(
         new Request(`http://xiangying.test${path}`, {
           method,
-          headers: { Cookie: cookie, "Content-Type": "application/json" },
+          headers: {
+            Cookie: cookie,
+            "Content-Type": "application/json",
+            Origin: "http://xiangying.test",
+          },
           body: payload === undefined ? undefined : JSON.stringify(payload),
         }),
         { database, environment, clientAddress: "backlinks-case" },

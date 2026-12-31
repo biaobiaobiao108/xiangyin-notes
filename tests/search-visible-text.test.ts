@@ -13,7 +13,9 @@ async function request(path: string, method = "GET", payload?: unknown) {
   const response = await handleRequest(
     new Request(`http://xiangying.test${path}`, {
       method,
-      headers: cookie ? { Cookie: cookie } : undefined,
+      headers: cookie
+        ? { Cookie: cookie, Origin: "http://xiangying.test" }
+        : { Origin: "http://xiangying.test" },
       body: payload === undefined ? undefined : JSON.stringify(payload),
     }),
     { database, environment, clientRoot: "dist/client", clientAddress: "search-visible-text" },
@@ -27,6 +29,7 @@ beforeEach(async () => {
   const response = await handleRequest(
     new Request("http://xiangying.test/api/auth/login", {
       method: "POST",
+      headers: { Origin: "http://xiangying.test" },
       body: JSON.stringify({
         username: environment.XIANGYING_USERNAME,
         password: environment.XIANGYING_PASSWORD,

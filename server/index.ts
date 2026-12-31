@@ -118,7 +118,7 @@ export function redactSensitivePath(pathname: string) {
   return segments.join("/");
 }
 
-function invalidCookieMutationOrigin(
+export function invalidCookieMutationOrigin(
   request: Request,
   environment: Record<string, string | undefined>,
   requestUrl: URL,
@@ -131,9 +131,11 @@ function invalidCookieMutationOrigin(
     return false;
 
   const fetchSite = request.headers.get("Sec-Fetch-Site");
-  if (fetchSite === "same-site" || fetchSite === "cross-site") return true;
+  if (fetchSite === "same-origin") return false;
+  if (fetchSite === "same-site" || fetchSite === "cross-site" || fetchSite === "none") return true;
   const origin = request.headers.get("Origin");
-  if (!origin) return false;
+  // 浏览器发写请求必带 Origin；两者皆缺的按不可信处理，非浏览器客户端不受 Cookie 写路径影响。
+  if (!origin) return true;
   const publicOrigin = getPublicOrigin(requestUrl, environment, request, clientAddress);
   if (environment.PUBLIC_URL?.trim()) {
     return origin !== publicOrigin;

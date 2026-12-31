@@ -114,7 +114,10 @@ export async function handleImportRoute(ctx: RouteContext): Promise<Response | n
     return jsonError(405, "METHOD_NOT_ALLOWED", "导入接口只支持 POST", { Allow: "POST" });
 
   const environment = options.environment ?? {};
-  const tokenError = requireApiToken(request, environment, "xiangying-import");
+  const tokenError = requireApiToken(request, environment, "xiangying-import", {
+    database: options.database,
+    clientAddress: options.clientAddress,
+  });
   if (tokenError) return tokenError;
   const rateLimitError = checkImportRateLimit(
     options.database,

@@ -2867,3 +2867,20 @@ test("rerank failure drops weak single-term lexical matches", async () => {
     await provider.stop(true);
   }
 });
+
+test("rerank loopback check matches the embedding endpoint rules", async () => {
+  const { rerankPassages } = await import("../server/semantic-hybrid");
+  // 127.0.0.2 是回环地址：此前重排判 invalid 而嵌入接受，现共用 isLoopbackHost。
+  const accepted = await rerankPassages(
+    { XIANGYING_RERANK_URL: "http://127.0.0.2:9/rerank" },
+    "query",
+    ["document"],
+  );
+  expect(accepted.status).not.toBe("invalid");
+  const rejected = await rerankPassages(
+    { XIANGYING_RERANK_URL: "http://198.51.100.9/rerank" },
+    "query",
+    ["document"],
+  );
+  expect(rejected.status).toBe("invalid");
+});

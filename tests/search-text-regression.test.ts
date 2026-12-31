@@ -21,6 +21,7 @@ async function fixture() {
   const login = await handleRequest(
     new Request("http://search-text.test/api/auth/login", {
       method: "POST",
+      headers: { Origin: "http://search-text.test" },
       body: JSON.stringify({
         username: environment.XIANGYING_USERNAME,
         password: environment.XIANGYING_PASSWORD,
@@ -41,7 +42,7 @@ async function fixture() {
       handleRequest(
         new Request(
           `http://search-text.test/api/notes?query=${encodeURIComponent(query)}&sort=relevance${includeMatch ? "&includeMatch=1" : ""}`,
-          { headers: { Cookie: cookie } },
+          { headers: { Cookie: cookie, Origin: "http://search-text.test" } },
         ),
         { database, environment },
       ),

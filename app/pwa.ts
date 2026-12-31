@@ -40,6 +40,12 @@ function emit(partial: Partial<PwaState>) {
 
 export function initializePwa() {
   if (typeof window === "undefined") return;
+  // 只注册最小 Service Worker（不缓存）以满足安装条件；开发构建不注册。
+  if (process.env.NODE_ENV === "production" && "serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/sw.js").catch((error: unknown) => {
+      console.warn("注册 Service Worker 失败", error);
+    });
+  }
   emit({ standalone: isStandalone(), showIosInstallHint: isIos() && !isStandalone() });
   window.addEventListener("beforeinstallprompt", (event) => {
     if (isStandalone()) return;

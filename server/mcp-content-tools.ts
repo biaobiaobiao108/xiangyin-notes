@@ -33,6 +33,7 @@ export function registerMcpContentTools(
   server.registerTool(
     "ensure_notebook",
     {
+      annotations: { openWorldHint: false },
       title: "确保笔记本存在",
       description: "按名称幂等获取或创建笔记本；已有笔记本不修改颜色和图标，返回 created 标记。",
       inputSchema: z
@@ -65,6 +66,7 @@ export function registerMcpContentTools(
   server.registerTool(
     "save_note",
     {
+      annotations: { destructiveHint: true, openWorldHint: false },
       title: "保存笔记",
       description:
         "一次定位或创建笔记本并保存。mode 默认 create，同笔记本已有同标题报 NOTE_EXISTS（除非 allowDuplicateTitle=true）；create 模式省略笔记本放入收件箱；upsert 必须指定笔记本，按标题匹配，更新需 expectedVersion，多篇拒绝。可传 kanbanStatus 在新建时直接加入看板。标题匹配忽略 ASCII 大小写，裁剪查询参数首尾空白。图片仅接受 HTTPS 地址或当前用户可用于该笔记的已上传附件，MCP 不上传图片。",
@@ -239,6 +241,7 @@ export function registerMcpContentTools(
   server.registerTool(
     "get_note_outline",
     {
+      annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
       title: "读取笔记大纲",
       description:
         "读取 Markdown 文档级标题结构和 version；sectionId 在正文修改后失效，不返回正文。仅定位章节时可用 includeStats=false。",
@@ -271,6 +274,7 @@ export function registerMcpContentTools(
   server.registerTool(
     "get_note_section",
     {
+      annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
       title: "读取笔记章节",
       description:
         "按 sectionId 或精确 heading 读取章节，包含标题和子章节；重复标题用 occurrence 指定。局部编辑时可用 includeStats=false。",
@@ -299,6 +303,7 @@ export function registerMcpContentTools(
   server.registerTool(
     "replace_note_section",
     {
+      annotations: { destructiveHint: true, openWorldHint: false },
       title: "替换笔记章节",
       description:
         "替换整个章节（包括标题及子章节），保留其他正文；重复标题需 occurrence，建议将读取的 version 作为 expectedVersion。仅需保存结果和新版本时可用 includeStats=false。图片仅接受 HTTPS 地址或当前用户可用于该笔记的已上传附件，MCP 不上传图片。",

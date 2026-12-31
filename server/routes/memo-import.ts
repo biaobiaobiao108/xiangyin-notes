@@ -85,7 +85,10 @@ export async function handleMemoImportRoute(ctx: RouteContext): Promise<Response
   if (method !== "POST")
     return jsonError(405, "METHOD_NOT_ALLOWED", "快捷指令写入只支持 POST", { Allow: "POST" });
   const environment = options.environment ?? {};
-  const tokenError = requireApiToken(request, environment, "xiangying-memo-import");
+  const tokenError = requireApiToken(request, environment, "xiangying-memo-import", {
+    database: options.database,
+    clientAddress: options.clientAddress,
+  });
   if (tokenError) return tokenError;
   const credentials = getAuthCredentials(environment);
   if (!credentials)

@@ -34,6 +34,14 @@ export type SaveField = (typeof ALL_SAVE_FIELDS)[number];
 
 export type SaveState = "idle" | "saving" | "saved" | "conflict" | "missing" | "error";
 
+export function saveStateLabel(state: SaveState) {
+  if (state === "saving") return "保存中";
+  if (state === "conflict") return "检测到版本冲突，点击重新载入";
+  if (state === "error") return "保存失败，点击重试";
+  if (state === "missing") return "笔记已移除";
+  return "已保存";
+}
+
 type TimerHandle = unknown;
 
 export type NoteSaveTimers = {

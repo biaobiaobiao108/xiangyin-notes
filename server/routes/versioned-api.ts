@@ -30,7 +30,10 @@ export async function handleVersionedApiRoute(ctx: RouteContext): Promise<Respon
   if (segments[1] !== "notes" || (segments.length !== 2 && segments.length !== 3))
     return jsonError(404, "NOT_FOUND", "接口不存在");
 
-  const tokenError = requireApiToken(request, options.environment ?? {});
+  const tokenError = requireApiToken(request, options.environment ?? {}, "xiangying-api", {
+    database: options.database,
+    clientAddress: options.clientAddress,
+  });
   if (tokenError) return tokenError;
   if (method !== "GET")
     return jsonError(405, "METHOD_NOT_ALLOWED", "只读接口只支持 GET", { Allow: "GET" });

@@ -258,7 +258,7 @@ SQLite 文件映射默认关闭。Linux 本地数据卷可设置 `XIANGYING_SQLI
   docker run --rm \
     -v xiangying-notes-data:/data:ro \
     -v "$PWD/backups:/backup" \
-    busybox:latest sh -ec '
+    busybox@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5 sh -ec '
       test -s /data/xiangying-notes.sqlite
       archive="/backup/xiangying-notes-$(date +%Y%m%d-%H%M%S).tar.gz"
       test ! -e "$archive"
@@ -285,7 +285,7 @@ SQLite 文件映射默认关闭。Linux 本地数据卷可设置 `XIANGYING_SQLI
   docker run --rm \
     -v "$volume:/data" \
     -v "$PWD/backups:/backup:ro" \
-    busybox:latest sh -ec '
+    busybox@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5 sh -ec '
       tar -xzf "/backup/$1" -C /data
       test -s /data/xiangying-notes.sqlite
       if test -e /data/attachments; then test -d /data/attachments; fi

@@ -21,6 +21,7 @@ export function registerMcpNoteEditTools(
   server.registerTool(
     "replace_in_note",
     {
+      annotations: { destructiveHint: true, openWorldHint: false },
       title: "替换笔记片段",
       description:
         "替换精确片段；歧义需 occurrence 或 replaceAll。applyToLatest 将替换应用到最新正文，写入仍使用乐观锁。 图片仅接受 HTTPS 地址或当前用户可用于该笔记的已上传附件，MCP 不上传图片。",
@@ -208,6 +209,7 @@ export function registerMcpNoteEditTools(
   server.registerTool(
     "append_to_note",
     {
+      annotations: { destructiveHint: true, openWorldHint: false },
       title: "追加到笔记",
       description:
         "追加 Markdown；末尾独立标签行保留在新增内容之后。需要换行时在新增文本中包含换行。 图片仅接受 HTTPS 地址或当前用户可用于该笔记的已上传附件，MCP 不上传图片。",

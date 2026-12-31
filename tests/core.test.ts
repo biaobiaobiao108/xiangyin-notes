@@ -473,3 +473,71 @@ describe("markdown and search helpers", () => {
     expect(oversized).toBeNull();
   });
 });
+
+describe("api token failure rate limit", () => {
+  test("blocks repeated wrong tokens from one address but not correct tokens from another", async () => {
+    const { openDatabase } = await import("../server/db");
+    const { handleRequest } = await import("../server/index");
+    const database = await openDatabase(":memory:");
+    const env = {
+      NODE_ENV: "production",
+      XIANGYING_USERNAME: "owner",
+      XIANGYING_PASSWORD: "a long passphrase 1234",
+      XIANGYING_API_TOKEN: "t".repeat(32),
+    };
+    const wrong = (clientAddress: string) =>
+      handleRequest(
+        new Request("http://x.test/api/v1/notes", {
+          headers: { Authorization: "Bearer wrong-token-that-is-long-enough-1234" },
+        }),
+        { database, environment: env, clientAddress },
+      );
+    try {
+      let last = await wrong("203.0.113.9");
+      for (let index = 0; index < 29; index++) last = await wrong("203.0.113.9");
+      expect(last.status).toBe(401);
+      const blocked = await wrong("203.0.113.9");
+      expect(blocked.status).toBe(429);
+      expect(blocked.headers.get("Retry-After")).toBeTruthy();
+
+      const otherAddress = await wrong("203.0.113.10");
+      expect(otherAddress.status).toBe(401);
+      const correct = await handleRequest(
+        new Request("http://x.test/api/v1/notes", {
+          headers: { Authorization: `Bearer ${"t".repeat(32)}` },
+        }),
+        { database, environment: env, clientAddress: "203.0.113.9" },
+      );
+      expect(correct.status).toBe(200);
+    } finally {
+      database.close();
+    }
+  });
+});
+
+describe("cookie mutation origin", () => {
+  test("rejects writes with no Origin and no Sec-Fetch-Site, allows same-origin fetch metadata", async () => {
+    const { invalidCookieMutationOrigin } = await import("../server/index");
+    const url = new URL("http://x.test/api/notes");
+    const bare = new Request("http://x.test/api/notes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+    expect(invalidCookieMutationOrigin(bare, {}, url)).toBe(true);
+    const sameOrigin = new Request("http://x.test/api/notes", {
+      method: "POST",
+      headers: { "Sec-Fetch-Site": "same-origin", "Content-Type": "application/json" },
+      body: "{}",
+    });
+    expect(invalidCookieMutationOrigin(sameOrigin, {}, url)).toBe(false);
+    const withOrigin = new Request("http://x.test/api/notes", {
+      method: "POST",
+      headers: { Origin: "http://x.test", "Content-Type": "application/json" },
+      body: "{}",
+    });
+    expect(invalidCookieMutationOrigin(withOrigin, {}, url)).toBe(false);
+    const get = new Request("http://x.test/api/notes");
+    expect(invalidCookieMutationOrigin(get, {}, url)).toBe(false);
+  });
+});

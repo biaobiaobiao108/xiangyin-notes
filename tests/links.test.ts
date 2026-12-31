@@ -31,6 +31,7 @@ afterEach(async () => {
 
 async function request(path: string, init: RequestInit = {}, cookie?: string) {
   const headers = new Headers(init.headers);
+  if (!headers.has("Origin")) headers.set("Origin", "http://xiangying.test");
   if (cookie) headers.set("Cookie", cookie);
   const response = await handleRequest(
     new Request(`http://xiangying.test${path}`, { ...init, headers }),

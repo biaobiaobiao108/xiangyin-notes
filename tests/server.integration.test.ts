@@ -81,6 +81,7 @@ async function request(
   targetClientRoot = "dist/client",
 ) {
   const headers = new Headers(init.headers);
+  if (!headers.has("Origin")) headers.set("Origin", origin);
   if (cookie) headers.set("Cookie", cookie);
   const response = await handleRequest(new Request(`${origin}${path}`, { ...init, headers }), {
     database,
@@ -953,7 +954,8 @@ describe("Bun Server API", () => {
     }
   });
 
-  test("no longer serves a service worker in development or production", async () => {
+  test("serves the minimal install service worker without immutable caching", async () => {
+    await Bun.write(join(staticRoot, "sw.js"), await Bun.file("app/sw.js").text());
     for (const NODE_ENV of ["development", "production"]) {
       const response = await handleRequest(new Request("http://xiangying.test/sw.js"), {
         database,
@@ -961,7 +963,10 @@ describe("Bun Server API", () => {
         clientRoot: staticRoot,
         assetRoot,
       });
-      expect(response.status).toBe(404);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("Content-Type")).toContain("javascript");
+      expect(response.headers.get("Cache-Control")).toBe("no-cache");
+      expect(await response.text()).toContain("fetch(event.request)");
     }
   });
 
@@ -1895,6 +1900,31 @@ describe("Bun Server API", () => {
     expect(notebookSearch.body?.notes.map((item: { id: string }) => item.id)).toEqual(
       expect.arrayContaining([favorite.body?.note.id, notebookNote.body?.note.id]),
     );
+  });
+
+  test("rate limits repeated asset uploads after the per-user budget", async () => {
+    const login = await request("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ username: "owner", password: environment.XIANGYING_PASSWORD }),
+    });
+    const { ASSET_UPLOAD_MAX_REQUESTS } = await import("../server/routes/assets");
+    let lastStatus = 0;
+    for (let index = 0; index < ASSET_UPLOAD_MAX_REQUESTS; index++) {
+      const uploaded = await request(
+        "/api/assets",
+        { method: "POST", body: imageForm("rate.png") },
+        login.cookie,
+      );
+      lastStatus = uploaded.response.status;
+    }
+    expect(lastStatus).toBe(201);
+    const blocked = await request(
+      "/api/assets",
+      { method: "POST", body: imageForm("rate.png") },
+      login.cookie,
+    );
+    expect(blocked.response.status).toBe(429);
+    expect(blocked.body?.error.code).toBe("TOO_MANY_ASSET_UPLOADS");
   });
 
   test("uploads isolated image assets, returns thumbnails, and cleans files on permanent deletion", async () => {

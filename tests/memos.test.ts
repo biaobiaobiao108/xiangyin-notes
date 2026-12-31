@@ -37,6 +37,7 @@ async function request(
   realtime?: RealtimeHub,
 ) {
   const headers = new Headers(init.headers);
+  if (!headers.has("Origin")) headers.set("Origin", "http://xiangying.test");
   if (cookie) headers.set("Cookie", cookie);
   const response = await handleRequest(
     new Request(`http://xiangying.test${path}`, { ...init, headers }),

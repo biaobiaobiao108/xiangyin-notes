@@ -173,7 +173,7 @@ export function useStructured(config: SemanticConfig) {
   return config.storage === STRUCTURED_STORAGE;
 }
 
-function isLoopbackHost(hostname: string) {
+export function isLoopbackHost(hostname: string) {
   const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
   return (
     host === "localhost" ||

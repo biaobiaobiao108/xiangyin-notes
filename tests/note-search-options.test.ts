@@ -22,6 +22,7 @@ async function fixture() {
   const login = await handleRequest(
     new Request("http://search.test/api/auth/login", {
       method: "POST",
+      headers: { Origin: "http://search.test" },
       body: JSON.stringify({
         username: environment.XIANGYING_USERNAME,
         password: environment.XIANGYING_PASSWORD,
@@ -36,14 +37,16 @@ async function fixture() {
       createNote(database, user.id, inbox.id, title, content),
     list: (params: string) =>
       handleRequest(
-        new Request(`http://search.test/api/notes?${params}`, { headers: { Cookie: cookie } }),
+        new Request(`http://search.test/api/notes?${params}`, {
+          headers: { Cookie: cookie, Origin: "http://search.test" },
+        }),
         { database, environment },
       ),
     update: (noteId: string, payload: unknown) =>
       handleRequest(
         new Request(`http://search.test/api/notes/${noteId}`, {
           method: "PATCH",
-          headers: { Cookie: cookie },
+          headers: { Cookie: cookie, Origin: "http://search.test" },
           body: JSON.stringify(payload),
         }),
         { database, environment },

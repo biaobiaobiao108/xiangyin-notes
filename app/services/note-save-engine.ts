@@ -1,6 +1,10 @@
 import { ApiError } from "../api";
-import type { Note, NoteSummary, Notebook, TaskSummary } from "../../shared/types";
-import { mergeTaskToggleIntoDraft } from "../../shared/tasks";
+import {
+  runDeleteNotebookAndMoveNotes,
+  runMoveNoteToNotebook,
+  runToggleNoteTask,
+} from "./note-save-mutations";
+import type { Note, Notebook, TaskSummary } from "../../shared/types";
 import {
   ALL_SAVE_FIELDS,
   toNoteDraft,
@@ -46,17 +50,17 @@ export class NoteSaveEngine {
   readonly failedSaves = new Map<string, unknown>();
 
   private readonly userId: string | null;
-  private readonly api: NoteSaveApi;
+  readonly api: NoteSaveApi;
   private readonly storage: NoteSaveDraftStorage;
-  private readonly host: NoteSaveHost;
+  readonly host: NoteSaveHost;
   private readonly timers: NoteSaveTimers;
   private readonly isOnline: () => boolean;
   private readonly saveTimers = new Map<string, TimerHandle>();
   private readonly draftRecoveryTimers = new Map<string, TimerHandle>();
-  private readonly pendingFields = new Map<string, Set<SaveField>>();
+  readonly pendingFields = new Map<string, Set<SaveField>>();
   private readonly inFlightSaves = new Map<string, Promise<number | undefined>>();
-  private readonly unconfirmedSaves = new Map<string, SaveAttempt>();
-  private readonly noteMutations = new Map<string, Promise<unknown>>();
+  readonly unconfirmedSaves = new Map<string, SaveAttempt>();
+  readonly noteMutations = new Map<string, Promise<unknown>>();
   private readonly listeners = new Set<() => void>();
   private saveState: SaveState = "idle";
   private draftRecoveryWarningShown = false;
@@ -118,7 +122,7 @@ export class NoteSaveEngine {
     this.emit();
   }
 
-  private writeRecovery(draft: NoteDraft) {
+  writeRecovery(draft: NoteDraft) {
     const result = this.storage.write(this.userId, draft);
     if (!this.userId) return;
     const reportFailure = () => {
@@ -133,7 +137,7 @@ export class NoteSaveEngine {
       }, reportFailure);
   }
 
-  private recordSaveFailure(noteId: string, reason: unknown) {
+  recordSaveFailure(noteId: string, reason: unknown) {
     const previous = this.failedSaves.get(noteId);
     this.failedSaves.set(noteId, reason);
     const state = noteSaveFailureState(reason);
@@ -452,7 +456,7 @@ export class NoteSaveEngine {
     return this.runSave(pendingDraft.id, keepalive);
   };
 
-  private getOpenNote(id: string) {
+  getOpenNote(id: string) {
     const primary = this.host.getSelectedNote();
     if (primary?.id === id) return primary;
     const split = this.host.getSplitSelectedNote?.();
@@ -469,228 +473,16 @@ export class NoteSaveEngine {
     await this.saveImmediately({ ...draft, isFavorite }, false, ["isFavorite"]);
   };
 
-  moveNoteToNotebook = async (id: string, notebookId: string) => {
-    const currentNote = () =>
-      this.getOpenNote(id) ?? this.host.getNotes().find((note) => note.id === id);
-    const fallback = currentNote() ?? (await this.api.getNoteSummary(id)).note;
-    if (this.host.getActiveNoteId() === id || this.host.getSplitNoteId?.() === id)
-      this.host.flushEditorDraft();
-    const savedVersion = await this.runSave(id);
+  moveNoteToNotebook = async (id: string, notebookId: string) =>
+    runMoveNoteToNotebook(this, id, notebookId);
 
-    const current = currentNote() ?? fallback;
-    const version = savedVersion ?? current.version;
-    if (current.deletedAt !== null || this.host.getTrashOperations().has(id))
-      throw new ApiError(409, "NOTE_MOVE_UNAVAILABLE", "这篇笔记当前无法移动");
-    if (current.notebookId === notebookId) return false;
-
-    const task = this.api
-      .updateNote(id, { version, notebookId }, { response: "summary" })
-      .then(async ({ note }) => {
-        await Promise.all([
-          this.host.getActiveNoteId() === id ? this.host.getNoteOpening() : null,
-          this.host.getSplitNoteId?.() === id ? this.host.getSplitNoteOpening?.() : null,
-        ]);
-        const summary = "contentMarkdown" in note ? toNoteSummary(note) : note;
-        const draft = this.pendingSaves.get(id);
-        const localDraft = draft?.version === version ? draft : undefined;
-        if (localDraft) {
-          this.pendingSaves.set(id, {
-            ...localDraft,
-            notebookId: summary.notebookId,
-            version: summary.version,
-          });
-        }
-        const fields = this.pendingFields.get(id);
-        const applySummary = <T extends NoteSummary>(local: T): T =>
-          local.id === id && local.version < summary.version
-            ? {
-                ...local,
-                ...summary,
-                ...(localDraft && fields?.has("title") ? { title: localDraft.title } : {}),
-                ...(localDraft && fields?.has("isFavorite")
-                  ? { isFavorite: localDraft.isFavorite }
-                  : {}),
-              }
-            : local;
-        const selected = this.host.getSelectedNote();
-        if (selected?.id === id && this.host.getActiveNoteId() === id) {
-          this.host.setSelectedNote(applySummary(selected));
-          this.host.patchCachedNote?.(id, summary);
-        }
-        const split = this.host.getSplitSelectedNote?.();
-        if (split?.id === id && this.host.getSplitNoteId?.() === id) {
-          this.host.setSplitSelectedNote?.(applySummary(split));
-          this.host.patchCachedNote?.(id, summary);
-        }
-        this.host.replaceList(this.host.getNotes().map(applySummary));
-      });
-    this.noteMutations.set(id, task);
-    try {
-      await task;
-      return true;
-    } finally {
-      if (this.noteMutations.get(id) === task) this.noteMutations.delete(id);
-    }
-  };
-
-  toggleNoteTask = async (task: TaskSummary) => {
-    const id = task.noteId;
-    const previousMutation = this.noteMutations.get(id);
-    const mutation = (async () => {
-      if (previousMutation) await previousMutation.catch(() => undefined);
-      const { note } = await this.api.toggleTask({
-        noteId: id,
-        version: task.version,
-        ordinal: task.ordinal,
-        text: task.text,
-        completed: task.done,
-      });
-      await Promise.all([
-        this.host.getActiveNoteId() === id ? this.host.getNoteOpening() : null,
-        this.host.getSplitNoteId?.() === id ? this.host.getSplitNoteOpening?.() : null,
-      ]);
-      this.host.flushEditorDraft();
-      const draft = this.pendingSaves.get(id);
-      const fields = this.pendingFields.get(id);
-      let next: Note = note;
-      if (draft) {
-        const contentMarkdown =
-          draft.version !== task.version
-            ? null
-            : fields?.has("contentMarkdown") || !fields
-              ? mergeTaskToggleIntoDraft(note.contentMarkdown, draft.contentMarkdown, task.ordinal)
-              : note.contentMarkdown;
-        if (contentMarkdown === null) {
-          this.writeRecovery(draft);
-          this.recordSaveFailure(
-            id,
-            new ApiError(409, "VERSION_CONFLICT", "任务已更新，本地编辑与服务器版本冲突"),
-          );
-          return note.version;
-        }
-        const rebased = { ...draft, version: note.version, contentMarkdown };
-        this.unconfirmedSaves.delete(id);
-        this.pendingSaves.set(id, rebased);
-        this.writeRecovery(rebased);
-        next = { ...note, ...rebased };
-      }
-      const summary = toNoteSummary(next);
-      this.host.cacheNote?.(note);
-      this.host.replaceList(
-        this.host
-          .getNotes()
-          .map((item) =>
-            item.id === id && item.version < note.version ? { ...item, ...summary } : item,
-          ),
-      );
-      let changedEditorContent: Note | undefined;
-      const selected = this.host.getSelectedNote();
-      if (
-        this.host.getActiveNoteId() === id &&
-        selected?.id === id &&
-        selected.version <= note.version
-      ) {
-        if (selected.contentMarkdown !== next.contentMarkdown) changedEditorContent = selected;
-        this.host.setSelectedNote(next);
-      }
-      const split = this.host.getSplitSelectedNote?.();
-      if (
-        this.host.setSplitSelectedNote &&
-        this.host.getSplitNoteId?.() === id &&
-        split?.id === id &&
-        split.version <= note.version
-      ) {
-        if (split.contentMarkdown !== next.contentMarkdown) changedEditorContent = split;
-        this.host.setSplitSelectedNote(next);
-      }
-      if (changedEditorContent) {
-        this.host.onTaskContentChanged?.(
-          task,
-          changedEditorContent.version === task.version &&
-            (!draft || changedEditorContent.contentMarkdown === draft.contentMarkdown),
-        );
-      }
-      return note.version;
-    })();
-    this.noteMutations.set(id, mutation);
-    try {
-      return await mutation;
-    } finally {
-      if (this.noteMutations.get(id) === mutation) this.noteMutations.delete(id);
-    }
-  };
+  toggleNoteTask = async (task: TaskSummary) => runToggleNoteTask(this, task);
 
   deleteNotebookAndMoveNotes = async (
     notebookId: string,
     expectedNoteCount: number | undefined,
     inbox: Notebook,
-  ) => {
-    while (true) {
-      this.host.flushEditorDraft();
-      const drafts = [...this.pendingSaves.values()].filter(
-        (draft) => draft.notebookId === notebookId,
-      );
-      if (drafts.length === 0) break;
-      await Promise.all(drafts.map((draft) => this.runSave(draft.id)));
-    }
-    const trackedIds = [
-      ...new Set(
-        [this.host.getSelectedNote(), this.host.getSplitSelectedNote?.()]
-          .filter((note): note is Note => note?.notebookId === notebookId)
-          .map((note) => note.id),
-      ),
-    ];
-    const previousMutations = trackedIds.map((id) => this.noteMutations.get(id));
-    const mutation = (async () => {
-      await Promise.all(previousMutations.map((previous) => previous?.catch(() => undefined)));
-      const { movedNotes } = await this.api.deleteNotebook(
-        notebookId,
-        expectedNoteCount,
-        trackedIds,
-      );
-      this.host.flushEditorDraft();
-      for (const move of movedNotes ?? []) {
-        const matchesMove = (note: Note | NoteDraft | undefined | null) =>
-          note?.id === move.id &&
-          note.notebookId === notebookId &&
-          note.version === move.previousVersion;
-        const patch = {
-          notebookId: inbox.id,
-          notebookName: inbox.name,
-          version: move.version,
-        };
-        const draft = this.pendingSaves.get(move.id);
-        if (draft && matchesMove(draft)) {
-          const rebased = { ...draft, notebookId: inbox.id, version: move.version };
-          this.pendingSaves.set(move.id, rebased);
-          this.writeRecovery(rebased);
-        }
-        const primary = this.host.getSelectedNote();
-        if (primary && this.host.getActiveNoteId() === move.id && matchesMove(primary)) {
-          this.host.setSelectedNote({ ...primary, ...patch });
-          this.host.patchCachedNote?.(move.id, patch);
-        }
-        const secondary = this.host.getSplitSelectedNote?.();
-        if (
-          this.host.setSplitSelectedNote &&
-          secondary &&
-          this.host.getSplitNoteId?.() === move.id &&
-          matchesMove(secondary)
-        ) {
-          this.host.setSplitSelectedNote({ ...secondary, ...patch });
-          this.host.patchCachedNote?.(move.id, patch);
-        }
-      }
-    })();
-    for (const id of trackedIds) this.noteMutations.set(id, mutation);
-    try {
-      await mutation;
-    } finally {
-      for (const id of trackedIds) {
-        if (this.noteMutations.get(id) === mutation) this.noteMutations.delete(id);
-      }
-    }
-  };
+  ) => runDeleteNotebookAndMoveNotes(this, notebookId, expectedNoteCount, inbox);
 
   dispose = () => {
     for (const draft of this.pendingSaves.values()) this.writeRecovery(draft);

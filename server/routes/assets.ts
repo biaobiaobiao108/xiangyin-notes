@@ -1,5 +1,5 @@
 import type { Dirent } from "node:fs";
-import { lstat, mkdir, open, readdir, rename, unlink } from "node:fs/promises";
+import { lstat, mkdir, readdir, rename, unlink } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
   all,
@@ -23,14 +23,21 @@ import {
 } from "../images";
 
 import { unreferencedAssetIds } from "../note-assets";
+import { checkAssetUploadRateLimit, consumeAssetUploadBytes } from "../asset-upload-limits";
+import { removeAssetFiles, retryPendingAssetDeletions } from "../asset-deletion";
+
+export { removeAssetFiles, retryPendingAssetDeletions } from "../asset-deletion";
 
 type RuntimeEnvironment = Record<string, string | undefined>;
 
 export const ORPHAN_ASSET_TTL_SECONDS = 24 * 60 * 60;
 export const ORPHAN_ASSET_CLEANUP_INTERVAL_SECONDS = 60 * 60;
 export const IMAGE_UPLOAD_MAX_BODY_BYTES = IMAGE_MAX_BYTES + 256 * 1024;
-const PENDING_ASSET_DELETE_DIRECTORY = ".pending-delete";
-const PENDING_ASSET_DELETE_BATCH_SIZE = 100;
+export {
+  ASSET_UPLOAD_HOURLY_MAX_BYTES,
+  ASSET_UPLOAD_MAX_REQUESTS,
+  ASSET_UPLOAD_WINDOW_SECONDS,
+} from "../asset-upload-limits";
 const UUID_PATTERN = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const ASSET_OWNER_DIRECTORY = new RegExp(`^${UUID_PATTERN}$`, "u");
 const ASSET_FILE_NAME = new RegExp(`^${UUID_PATTERN}\\.(?:jpg|png|webp|gif)$`, "u");
@@ -42,7 +49,7 @@ const TEMPORARY_ASSET_FILE_NAME = new RegExp(
 // suppress another's (tests and any multi-database process would share it).
 const nextOrphanAssetCleanupAt = new WeakMap<SqliteDatabase, number>();
 const activeOrphanAssetCleanup = new WeakMap<SqliteDatabase, Promise<void>>();
-const exportedAssets = new Map<string, number>();
+export const exportedAssets = new Map<string, number>();
 
 export function retainExportAssets(assetRoot: string, storagePaths: string[]) {
   const paths = [
@@ -119,97 +126,6 @@ export function assetPathsForTrash(database: SqliteDatabase, userId: string) {
     userId,
     userId,
   ).map((asset) => asset.storage_path);
-}
-
-function pendingAssetDeletePath(assetRoot: string, storagePath: string) {
-  const marker = Buffer.from(storagePath, "utf8").toString("base64url");
-  return join(resolve(assetRoot), PENDING_ASSET_DELETE_DIRECTORY, marker);
-}
-
-async function queueAssetDelete(assetRoot: string, storagePath: string) {
-  const markerPath = pendingAssetDeletePath(assetRoot, storagePath);
-  await mkdir(dirname(markerPath), { recursive: true });
-  const marker = await open(markerPath, "a");
-  await marker.close();
-  return markerPath;
-}
-
-async function unlinkAssetAndMarker(filePath: string, markerPath: string) {
-  try {
-    await Bun.file(filePath).unlink();
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") return false;
-  }
-  await unlink(markerPath).catch(() => undefined);
-  return true;
-}
-
-export async function removeAssetFiles(assetRoot: string, storagePaths: string[]) {
-  for (const storagePath of storagePaths) {
-    const filePath = assetFilePath(assetRoot, storagePath);
-    if (!filePath) {
-      console.warn("[assets] refused to delete an unsafe storage path", storagePath);
-      continue;
-    }
-    let markerPath: string | null = null;
-    try {
-      markerPath = await queueAssetDelete(assetRoot, storagePath);
-    } catch (error) {
-      console.warn("[assets] failed to queue asset deletion", filePath, error);
-    }
-    if (exportedAssets.has(filePath)) continue;
-    try {
-      await Bun.file(filePath).unlink();
-      if (markerPath) await unlink(markerPath).catch(() => undefined);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-        if (markerPath) await unlink(markerPath).catch(() => undefined);
-      } else {
-        console.warn("[assets] failed to delete asset file", filePath, error);
-      }
-    }
-  }
-}
-
-export async function retryPendingAssetDeletions(
-  assetRoot: string,
-  limit = PENDING_ASSET_DELETE_BATCH_SIZE,
-) {
-  const queueRoot = join(resolve(assetRoot), PENDING_ASSET_DELETE_DIRECTORY);
-  let markers: Dirent[];
-  try {
-    markers = await readdir(queueRoot, { withFileTypes: true });
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT")
-      console.warn("[assets] failed to read pending deletion queue", queueRoot, error);
-    return;
-  }
-
-  let processed = 0;
-  const maxProcessed = Number.isSafeInteger(limit)
-    ? Math.max(0, Math.min(limit, PENDING_ASSET_DELETE_BATCH_SIZE))
-    : PENDING_ASSET_DELETE_BATCH_SIZE;
-  for (const marker of markers) {
-    if (processed >= maxProcessed) break;
-    if (!marker.isFile() || !/^[A-Za-z0-9_-]+$/u.test(marker.name)) continue;
-    processed += 1;
-    const storagePath = Buffer.from(marker.name, "base64url").toString("utf8");
-    if (!storagePath || Buffer.from(storagePath, "utf8").toString("base64url") !== marker.name) {
-      await unlink(join(queueRoot, marker.name)).catch(() => undefined);
-      continue;
-    }
-    const filePath = assetFilePath(assetRoot, storagePath);
-    const markerPath = join(queueRoot, marker.name);
-    if (!filePath) {
-      console.warn("[assets] removed an unsafe path from the pending deletion queue", marker.name);
-      await unlink(markerPath).catch(() => undefined);
-      continue;
-    }
-    if (exportedAssets.has(filePath)) continue;
-    if (!(await unlinkAssetAndMarker(filePath, markerPath))) {
-      console.warn("[assets] pending asset deletion will be retried", filePath);
-    }
-  }
 }
 
 /** Sweep old filesystem-only uploads and recover interrupted uploads with a committed database row. */
@@ -359,6 +275,11 @@ export async function uploadImageAsset(
   const inspection = inspectImage(bytes);
   if (!inspection || !IMAGE_ALLOWED_MIME_TYPES.has(inspection.mimeType))
     return jsonError(415, "UNSUPPORTED_IMAGE", "只支持 JPEG、PNG、WebP 和 GIF 图片");
+  const overBytes = consumeAssetUploadBytes(database, user.id, bytes.byteLength);
+  if (overBytes)
+    return jsonError(429, "TOO_MANY_ASSET_UPLOADS", "图片上传体积超过每小时上限，请稍后再试", {
+      "Retry-After": String(overBytes.retryAfter),
+    });
 
   const id = crypto.randomUUID();
   const storagePath = `${user.id}/${id}${extensionForMimeType(inspection.mimeType)}`;
@@ -485,6 +406,8 @@ export async function handleAssetsRoute(
   if (resource !== "assets") return null;
 
   if (!id && method === "POST") {
+    const limited = checkAssetUploadRateLimit(database, user);
+    if (limited) return limited;
     return await uploadImageAsset(request, database, user, assetRoot);
   }
 

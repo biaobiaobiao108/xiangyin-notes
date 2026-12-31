@@ -161,10 +161,10 @@ jobs:
             | jq -e --arg url "$asset_url" '.note.contentMarkdown == ("persisted across restart\n\n![restore](" + $url + ")")' >/dev/null
           # Back up a stopped volume and restore it into a fresh volume, as documented.
           docker stop "$container_name" >/dev/null
-          docker run --rm --volume "$volume_name:/data:ro" busybox:latest \
+          docker run --rm --volume "$volume_name:/data:ro" busybox@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5 \
             tar -czf - -C /data . > "$backup_file"
           docker volume create "$restore_volume" >/dev/null
-          docker run --rm --interactive --volume "$restore_volume:/data" busybox:latest \
+          docker run --rm --interactive --volume "$restore_volume:/data" busybox@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5 \
             tar -xzf - -C /data < "$backup_file"
           docker rm "$container_name" >/dev/null
           docker run --detach --name "$container_name" --publish 127.0.0.1:3030:3030 \

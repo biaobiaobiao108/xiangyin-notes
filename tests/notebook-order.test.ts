@@ -21,6 +21,7 @@ afterEach(async () => {
 
 async function api(path: string, init: RequestInit = {}, cookie?: string) {
   const headers = new Headers(init.headers);
+  if (!headers.has("Origin")) headers.set("Origin", "http://localhost");
   if (cookie) headers.set("Cookie", cookie);
   if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   return handleRequest(new Request(`http://localhost${path}`, { ...init, headers }), {

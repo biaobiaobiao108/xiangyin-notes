@@ -12,6 +12,7 @@ let cookie: string;
 const environment = { XIANGYING_USERNAME: "review", XIANGYING_PASSWORD: "review-password-123" };
 async function request(path: string, method = "GET", body?: unknown) {
   const headers = new Headers();
+  headers.set("Origin", "http://localhost");
   if (cookie) headers.set("Cookie", cookie);
   if (body !== undefined) headers.set("Content-Type", "application/json");
   const requestBody = body instanceof ReadableStream ? body : JSON.stringify(body);

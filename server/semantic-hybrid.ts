@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { waitForShared } from "./semantic-cache";
+import { isLoopbackHost } from "./semantic-config";
 
 export const SEMANTIC_PASSAGE_POOL = 48;
 const RERANK_CACHE_LIMIT = 256;
@@ -223,8 +224,7 @@ export async function rerankPassages(
       url.password ||
       url.hash ||
       url.search ||
-      (url.protocol !== "https:" &&
-        !(url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)))
+      (url.protocol !== "https:" && !(url.protocol === "http:" && isLoopbackHost(url.hostname)))
     )
       return { status: "invalid" };
     const headers = new Headers({ "Content-Type": "application/json" });

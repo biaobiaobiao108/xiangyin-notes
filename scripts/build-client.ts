@@ -47,6 +47,7 @@ for (const file of [
   "icon-maskable-512.png",
   "icon-maskable-1024.png",
   "apple-touch-icon.png",
+  "sw.js",
 ]) {
   await Bun.write(`./dist/client/${file}`, Bun.file(`./app/${file}`));
 }
