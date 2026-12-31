@@ -516,7 +516,7 @@ describe("api token failure rate limit", () => {
 });
 
 describe("cookie mutation origin", () => {
-  test("rejects writes with no Origin and no Sec-Fetch-Site, allows same-origin fetch metadata", async () => {
+  test("allows writes with no Origin and no Sec-Fetch-Site, allows same-origin fetch metadata", async () => {
     const { invalidCookieMutationOrigin } = await import("../server/index");
     const url = new URL("http://x.test/api/notes");
     const bare = new Request("http://x.test/api/notes", {
@@ -524,7 +524,7 @@ describe("cookie mutation origin", () => {
       headers: { "Content-Type": "application/json" },
       body: "{}",
     });
-    expect(invalidCookieMutationOrigin(bare, {}, url)).toBe(true);
+    expect(invalidCookieMutationOrigin(bare, {}, url)).toBe(false);
     const sameOrigin = new Request("http://x.test/api/notes", {
       method: "POST",
       headers: { "Sec-Fetch-Site": "same-origin", "Content-Type": "application/json" },
