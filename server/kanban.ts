@@ -66,6 +66,17 @@ function decodeKanbanCursor(value: string | null): KanbanCursor | null | false {
   }
 }
 
+const KANBAN_SELECT = `
+  SELECT
+    k.note_id AS card_note_id,
+    k.user_id AS card_user_id,
+    k.status AS card_status,
+    k.sort_order AS card_sort_order,
+    k.created_at AS card_created_at,
+    k.updated_at AS card_updated_at,
+    ${NOTE_LIST_SELECT}
+`;
+
 const KANBAN_FROM = `
   kanban_cards k
   JOIN notes n ON n.id = k.note_id AND n.user_id = k.user_id
@@ -93,14 +104,7 @@ function getKanbanCard(
   const row = first<KanbanCardRow>(
     database,
     `
-      SELECT
-        k.note_id AS card_note_id,
-        k.user_id AS card_user_id,
-        k.status AS card_status,
-        k.sort_order AS card_sort_order,
-        k.created_at AS card_created_at,
-        k.updated_at AS card_updated_at,
-        ${NOTE_LIST_SELECT}
+      ${KANBAN_SELECT}
       FROM ${KANBAN_FROM}
       WHERE k.user_id = ? AND k.note_id = ? AND k.status != 'archived' AND n.deleted_at IS NULL
     `,
@@ -108,6 +112,10 @@ function getKanbanCard(
     noteId,
   );
   return row ? toKanbanCard(row) : null;
+}
+
+function validSortOrder(value: unknown) {
+  return typeof value === "number" && Math.abs(value) <= Number.MAX_SAFE_INTEGER;
 }
 
 export function insertKanbanCard(
@@ -132,13 +140,31 @@ export function insertKanbanCard(
         created_at = excluded.created_at,
         updated_at = MAX(excluded.updated_at, kanban_cards.updated_at + 1)
       WHERE kanban_cards.user_id = excluded.user_id AND kanban_cards.status = 'archived'
-      RETURNING updated_at
+      RETURNING updated_at, sort_order
     `,
     )
     .get(noteId, userId, status, sortOrder ?? null, userId, status, updatedAt, updatedAt) as {
     updated_at: number;
+    sort_order: number;
   } | null;
-  return inserted ? { noteId, status, updatedAt: inserted.updated_at } : null;
+  if (!inserted) return null;
+  // 旧版允许任意有限浮点数，极大值加 1000 可能仍等于原值。
+  if (sortOrder === undefined && !validSortOrder(inserted.sort_order)) {
+    const cards = all<OrderedCard>(
+      database,
+      `
+      SELECT note_id, sort_order, updated_at FROM kanban_cards
+      WHERE user_id = ? AND status = ?
+      ORDER BY note_id = ?, sort_order ASC, updated_at DESC, note_id ASC
+    `,
+      userId,
+      status,
+      noteId,
+    );
+    orderKanbanColumn(database, userId, status, cards);
+    return { noteId, status, updatedAt: getKanbanCard(database, userId, noteId)!.updatedAt };
+  }
+  return { noteId, status, updatedAt: inserted.updated_at };
 }
 
 type OrderedCard = { note_id: string; sort_order: number; updated_at: number };
@@ -233,7 +259,7 @@ function moveKanbanCard(
           : anchor.sort_order - 1000
         : (previous?.sort_order ?? 0) + 1000;
       if (
-        Number.isFinite(sortOrder) &&
+        validSortOrder(sortOrder) &&
         (!previous || sortOrder > previous.sort_order) &&
         (!anchor || sortOrder < anchor.sort_order)
       )
@@ -341,14 +367,7 @@ export function listKanbanCards(database: SqliteDatabase, userId: string, input:
   const rows = all<KanbanCardRow>(
     database,
     `
-      SELECT
-        k.note_id AS card_note_id,
-        k.user_id AS card_user_id,
-        k.status AS card_status,
-        k.sort_order AS card_sort_order,
-        k.created_at AS card_created_at,
-        k.updated_at AS card_updated_at,
-        ${NOTE_LIST_SELECT}
+      ${KANBAN_SELECT}
       FROM ${KANBAN_FROM}
       WHERE ${queryConditions.join(" AND ")}
       ORDER BY k.sort_order ASC, k.updated_at DESC, k.note_id ASC
@@ -402,14 +421,10 @@ export function addKanbanCard(
         userId,
       );
       if (!note) return operationError("NOT_FOUND", "笔记不存在或已删除");
-      const requestedOrder = body?.sortOrder;
-      if (
-        requestedOrder !== undefined &&
-        (typeof requestedOrder !== "number" || !Number.isFinite(requestedOrder))
-      ) {
+      const sortOrder = body?.sortOrder;
+      if (sortOrder !== undefined && !validSortOrder(sortOrder)) {
         return operationError("INVALID_ARGUMENT", "排序值无效");
       }
-      const sortOrder = requestedOrder;
       const inserted = insertKanbanCard(database, userId, noteId, status, sortOrder);
       const card = getKanbanCard(database, userId, noteId);
       if (!card) return operationError("NOT_FOUND", "看板卡片不存在");
@@ -446,7 +461,7 @@ export function updateKanbanCard(
   )
     return operationError("INVALID_ARGUMENT", "请指定另一张卡片作为排序参照");
   const sortOrder = body?.sortOrder;
-  if (sortOrder !== undefined && (typeof sortOrder !== "number" || !Number.isFinite(sortOrder)))
+  if (sortOrder !== undefined && !validSortOrder(sortOrder))
     return operationError("INVALID_ARGUMENT", "排序值无效");
 
   return moveKanbanCard(database, userId, noteId, expected, {

@@ -51,6 +51,48 @@ async function login() {
 }
 
 describe("Kanban API", () => {
+  test("rejects unsafe orders and appends after legacy extreme positions", async () => {
+    const cookie = await login();
+    const create = async (title: string, kanbanStatus?: string) => {
+      const response = await api(
+        "/api/notes",
+        { method: "POST", body: JSON.stringify({ title, kanbanStatus }) },
+        cookie,
+      );
+      expect(response.status).toBe(201);
+      return (await response.json()).note.id as string;
+    };
+    const a = await create("A", "doing");
+    const b = await create("B");
+    const add = (sortOrder?: number) =>
+      api(
+        "/api/kanban/cards",
+        { method: "POST", body: JSON.stringify({ noteId: b, status: "doing", sortOrder }) },
+        cookie,
+      );
+    expect((await add(1e20)).status).toBe(400);
+    database.query("UPDATE kanban_cards SET sort_order=1e20 WHERE note_id=?").run(a);
+    const response = await add();
+    expect(response.status).toBe(201);
+    const { card } = await response.json();
+    const patch = await api(
+      `/api/kanban/cards/${b}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ sortOrder: -1e20, expectedUpdatedAt: card.updatedAt }),
+      },
+      cookie,
+    );
+    expect(patch.status).toBe(400);
+    const c = await create("C", "doing");
+    const list = await api("/api/kanban/cards?status=doing", {}, cookie);
+    expect((await list.json()).cards).toMatchObject([
+      { noteId: a, sortOrder: 1000 },
+      { noteId: b, sortOrder: 2000, updatedAt: card.updatedAt },
+      { noteId: c, sortOrder: 3000 },
+    ]);
+  });
+
   test("resolves a requested neighbor after another client reorders the target column", async () => {
     const cookie = await login();
     const createCard = async (title: string, kanbanStatus: string) => {
