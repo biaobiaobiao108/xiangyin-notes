@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  authPasswordWarning,
   buildFtsQuery,
   constantTimeEqual,
   createOpaqueToken,
@@ -44,6 +45,10 @@ describe("security helpers", () => {
         XIANGYING_PASSWORD: "x",
       }),
     ).toEqual({ username: "owner", password: "x" });
+    // Short passwords remain accepted but are flagged for a startup warning.
+    expect(authPasswordWarning({ username: "owner", password: "x" })).toContain("弱口令提醒");
+    expect(authPasswordWarning({ username: "owner", password: "123456789012" })).toBeNull();
+    expect(authPasswordWarning(null)).toBeNull();
 
     const shortToken = "t".repeat(TOKEN_MIN_LENGTH - 1);
     const shortResult = requireApiToken(

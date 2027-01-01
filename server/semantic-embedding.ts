@@ -1,6 +1,13 @@
 import { z } from "zod";
+import { readBodyBytes } from "./http-body";
 import type { SemanticConfig } from "./semantic-config";
 import { squaredNorm } from "./semantic-vector";
+
+// Upper bound for an embedding response body. A single vector is capped at
+// 16384 dims by responseSchema; the batch path is capped by config at 32
+// inputs, so 32 MiB leaves wide headroom while stopping a misbehaving or
+// hostile endpoint from streaming an unbounded body into memory.
+export const EMBEDDING_RESPONSE_MAX_BYTES = 32 * 1024 * 1024;
 
 const responseSchema = z.object({
   data: z.array(
@@ -63,10 +70,17 @@ export async function embed(
     throw new EmbeddingHttpError(response.status, response.headers.get("Retry-After"));
   let body: unknown;
   try {
-    body = await response.json();
+    const raw = await readBodyBytes(response, EMBEDDING_RESPONSE_MAX_BYTES);
+    if (!raw.ok) throw new Error("嵌入端点响应超过大小上限");
+    body = JSON.parse(new TextDecoder().decode(raw.bytes)) as unknown;
   } catch (error) {
     requestSignal.throwIfAborted();
-    throw new Error("嵌入端点返回无效 JSON", { cause: error });
+    throw new Error(
+      error instanceof Error && error.message === "嵌入端点响应超过大小上限"
+        ? error.message
+        : "嵌入端点返回无效 JSON",
+      { cause: error },
+    );
   }
   const result = responseSchema.safeParse(body);
   const expected = typeof input === "string" ? 1 : input.length;

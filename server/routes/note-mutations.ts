@@ -24,6 +24,58 @@ import { normalizeSearchTitle } from "../search-text";
 import type { Lexer } from "marked";
 import { lexXiangyingMarkdown, type MarkdownTokens } from "../../shared/markdown-lexer";
 
+/**
+ * Bulk-clear tasks for a set of notes owned by the user, adjusting the
+ * per-notebook task counts in one aggregate statement. Used when notes are
+ * about to be deleted permanently (or on trash-empty): per-note sync would
+ * run queries per note even to remove an empty task list, which is exactly
+ * the slow path for tens of thousands of trashed notes. Notes are deleted
+ * by the caller in the same transaction; counts are adjusted here from the
+ * rows that actually exist. Passing noteIds=null targets all trashed notes.
+ * A count underflow means the denormalised counter was already corrupt;
+ * fail the transaction rather than persist a wrong count.
+ */
+export function clearTasksForNotes(
+  database: SqliteDatabase,
+  userId: string,
+  noteIds: readonly string[] | null,
+) {
+  const scope = noteIds
+    ? "note_id IN (SELECT value FROM json_each(?))"
+    : "note_id IN (SELECT id FROM notes WHERE user_id = ? AND deleted_at IS NOT NULL)";
+  const params: [string, string] = noteIds ? [userId, JSON.stringify(noteIds)] : [userId, userId];
+  const hasTasks = database
+    .query<{ found: number }, [string, string]>(
+      `SELECT EXISTS(SELECT 1 FROM note_tasks WHERE user_id = ? AND ${scope}) AS found`,
+    )
+    .get(...params);
+  if (!Number(hasTasks?.found)) return;
+  const deltas = database
+    .query<{ notebook_id: string; done: number; count: number }, [string, string]>(
+      `SELECT notebook_id, done, COUNT(*) AS count FROM note_tasks WHERE user_id = ? AND ${scope} GROUP BY notebook_id, done`,
+    )
+    .all(...params);
+  const decrement = database.query(
+    "UPDATE note_task_counts SET task_count = task_count - ? WHERE user_id = ? AND notebook_id = ? AND done = ? AND task_count > ?",
+  );
+  const currentCount = database.query<{ task_count: number }, [string, string, number]>(
+    "SELECT task_count FROM note_task_counts WHERE user_id = ? AND notebook_id = ? AND done = ?",
+  );
+  const deleteCount = database.query(
+    "DELETE FROM note_task_counts WHERE user_id = ? AND notebook_id = ? AND done = ?",
+  );
+  for (const delta of deltas) {
+    // task_count has a CHECK (> 0): a group drained to zero must delete its
+    // row instead of updating to 0, mirroring syncParsedTasks.
+    const existing = currentCount.get(userId, delta.notebook_id, delta.done);
+    if (!existing || existing.task_count < delta.count)
+      throw new Error("note-task-count-index-corrupt");
+    if (existing.task_count === delta.count) deleteCount.run(userId, delta.notebook_id, delta.done);
+    else decrement.run(delta.count, userId, delta.notebook_id, delta.done, delta.count);
+  }
+  database.query(`DELETE FROM note_tasks WHERE user_id = ? AND ${scope}`).run(...params);
+}
+
 export function syncNoteTasks(
   database: SqliteDatabase,
   userId: string,

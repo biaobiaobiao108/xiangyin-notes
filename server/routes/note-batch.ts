@@ -13,7 +13,7 @@ import {
 import { publishWorkspaceChange } from "../realtime";
 import { assetPathsForNotes, assetPathsForTrash, removeAssetFiles } from "./assets";
 import { extractMarkdownTasks, type MarkdownTask } from "../../shared/tasks";
-import { syncNoteTasks, syncParsedTasks } from "./note-mutations";
+import { clearTasksForNotes, syncParsedTasks } from "./note-mutations";
 import { maybeReclaimDatabaseSpace } from "../db";
 import { syncNoteContentShortSearchTerms, syncNoteTitleShortSearchTerms } from "../note-search";
 
@@ -113,15 +113,25 @@ function batchConflictResponse(error: BatchNoteConflictError) {
   );
 }
 
+// Streaming revision+count over trashed notes: iterate() avoids materialising
+// tens of thousands of rows just to hash [id, version] pairs for the
+// optimistic-concurrency revision the client echoes back on DELETE.
 function trashSnapshot(database: SqliteDatabase, userId: string) {
-  const rows = all<BatchNoteState>(
-    database,
-    "SELECT id, version, notebook_id, created_at, deleted_at, word_count FROM notes WHERE user_id = ? AND deleted_at IS NOT NULL ORDER BY id",
-    userId,
-  );
   const hash = new Bun.CryptoHasher("sha256");
-  for (const row of rows) hash.update(JSON.stringify([row.id, row.version]));
-  return { rows, revision: hash.digest("hex") };
+  let total = 0;
+  const rows = database
+    .query<{ id: string; version: number }, [string]>(
+      "SELECT id, version FROM notes WHERE user_id = ? AND deleted_at IS NOT NULL ORDER BY id",
+    )
+    .iterate(userId);
+  for (const row of rows) {
+    total += 1;
+    hash.update(row.id);
+    hash.update("\0");
+    hash.update(String(row.version));
+    hash.update("\0");
+  }
+  return { total, revision: hash.digest("hex") };
 }
 
 export async function handleNoteBatchRoute(
@@ -138,19 +148,17 @@ export async function handleNoteBatchRoute(
     url.pathname === "/api/trash" ||
     (resource === "notes" && id === "trash" && segments.length === 2);
   if (isTrash && method === "GET") {
-    const { rows, revision } = trashSnapshot(database, user.id);
-    return json({ total: rows.length, revision }, 200, { "Cache-Control": "no-store" });
+    const { total, revision } = trashSnapshot(database, user.id);
+    return json({ total, revision }, 200, { "Cache-Control": "no-store" });
   }
   if (isTrash && method === "DELETE") {
     const expected = request.headers.get("X-Trash-Revision");
     if (!expected) return jsonError(400, "MISSING_TRASH_REVISION", "请重新确认清空回收站");
     const emptyTrash = database.transaction(() => {
-      const { rows: trashedNotes, revision } = trashSnapshot(database, user.id);
+      const { total: deletedCount, revision } = trashSnapshot(database, user.id);
       if (revision !== expected) return null;
       const assetPaths = assetPathsForTrash(database, user.id);
-      for (const note of trashedNotes)
-        syncNoteTasks(database, user.id, note.id, note.notebook_id, note.created_at, "");
-      const deletedCount = trashedNotes.length;
+      clearTasksForNotes(database, user.id, null);
       database.query("DELETE FROM notes WHERE user_id = ? AND deleted_at IS NOT NULL").run(user.id);
       return { deletedCount, assetPaths };
     });
@@ -269,8 +277,7 @@ export async function handleNoteBatchRoute(
         assertBatchNoteStates(rows, entries, "permanent");
         const deletedIds = entries.map((entry) => entry.id);
         const assetPaths = assetPathsForNotes(database, user.id, deletedIds);
-        for (const note of rows)
-          syncNoteTasks(database, user.id, note.id, note.notebook_id, note.created_at, "");
+        clearTasksForNotes(database, user.id, deletedIds);
         const deleteNote = database.query(
           "DELETE FROM notes WHERE id = ? AND user_id = ? AND version = ? AND deleted_at IS NOT NULL",
         );

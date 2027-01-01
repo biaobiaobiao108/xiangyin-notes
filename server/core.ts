@@ -40,6 +40,20 @@ export type AuthCredentials = {
   password: string;
 };
 
+export const AUTH_PASSWORD_RECOMMENDED_MIN_LENGTH = 12;
+
+/**
+ * Non-empty passwords stay accepted for compatibility with existing
+ * deployments, but a short one is warned about once at startup. Login
+ * throttling and PBKDF2 iterations remain the hard controls; this is
+ * guidance, not a lockout.
+ */
+export function authPasswordWarning(credentials: AuthCredentials | null): string | null {
+  if (!credentials) return null;
+  if (credentials.password.length >= AUTH_PASSWORD_RECOMMENDED_MIN_LENGTH) return null;
+  return `XIANGYING_PASSWORD 长度只有 ${credentials.password.length} 个字符，建议至少 ${AUTH_PASSWORD_RECOMMENDED_MIN_LENGTH} 个字符（口令仍可登录，此为弱口令提醒）`;
+}
+
 export type UserRow = {
   id: string;
   username: string;

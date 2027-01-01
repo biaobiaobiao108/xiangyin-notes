@@ -11,7 +11,6 @@ import {
   json,
   jsonError,
   now,
-  PASSWORD_ITERATIONS,
   readJson,
   type RouteContext,
   SESSION_COOKIE,
@@ -32,6 +31,7 @@ import {
   resetLoginAttempt,
 } from "../login-rate-limit";
 import { syncNoteSearchIndexes } from "../note-search";
+import { syncEnvironmentPassword, type RealtimeSessionRevoker } from "../auth-password-sync";
 export {
   cleanupExpiredRateLimits,
   getLoginAttempt,
@@ -44,24 +44,12 @@ type RuntimeEnvironment = Record<string, string | undefined>;
 const LOGIN_USERNAME_MAX_LENGTH = 128;
 const MAX_SESSIONS_PER_USER = 50;
 
-type RealtimeSessionRevoker = {
-  revokeUser(userId: string): void;
-  revokeSession(tokenHash: string): void;
-};
-
-type CredentialCheck = {
-  signature: string;
-  task: Promise<string | null>;
-  revocationNotified: boolean;
-};
-
 type StoredPassword = UserRow & {
   password_hash: string;
   password_salt: string;
   password_iterations: number;
 };
 
-const credentialChecks = new WeakMap<SqliteDatabase, CredentialCheck>();
 const loginAttemptLocks = new WeakMap<SqliteDatabase, Map<string, Promise<void>>>();
 
 async function withLoginAttemptLock<T>(
@@ -86,77 +74,6 @@ async function withLoginAttemptLock<T>(
   } finally {
     release();
     if (locks.get(key) === current) locks.delete(key);
-  }
-}
-
-async function syncEnvironmentPassword(
-  database: SqliteDatabase,
-  credentials: AuthCredentials,
-  realtime?: RealtimeSessionRevoker,
-) {
-  const signature = await digestHex(`${credentials.username}\0${credentials.password}`);
-  const previous = credentialChecks.get(database);
-  if (previous?.signature === signature) {
-    const revokedUserId = await previous.task;
-    if (revokedUserId && realtime && !previous.revocationNotified) {
-      previous.revocationNotified = true;
-      realtime.revokeUser(revokedUserId);
-    }
-    return;
-  }
-
-  const task = (async () => {
-    await previous?.task.catch(() => undefined);
-    const existing = first<StoredPassword>(
-      database,
-      "SELECT id, username, password_hash, password_salt, password_iterations FROM users WHERE username = ?",
-      credentials.username,
-    );
-    if (!existing) return null;
-    const derived = await derivePassword(
-      credentials.password,
-      existing.password_salt,
-      existing.password_iterations,
-    );
-    const passwordMatches = constantTimeEqual(derived, existing.password_hash);
-    if (passwordMatches && existing.password_iterations >= PASSWORD_ITERATIONS) return null;
-
-    const replacement = await hashPassword(credentials.password);
-    return database
-      .transaction(() => {
-        const updated = database
-          .query(
-            "UPDATE users SET password_hash = ?, password_salt = ?, password_iterations = ? WHERE id = ? AND password_hash = ? AND password_salt = ? AND password_iterations = ?",
-          )
-          .run(
-            replacement.hash,
-            replacement.salt,
-            replacement.iterations,
-            existing.id,
-            existing.password_hash,
-            existing.password_salt,
-            existing.password_iterations,
-          );
-        if (!updated.changes) return null;
-        if (!passwordMatches) {
-          database.query("DELETE FROM sessions WHERE user_id = ?").run(existing.id);
-          return existing.id;
-        }
-        return null;
-      })
-      .immediate();
-  })();
-  const check = { signature, task, revocationNotified: false };
-  credentialChecks.set(database, check);
-  try {
-    const revokedUserId = await task;
-    if (revokedUserId && realtime && !check.revocationNotified) {
-      check.revocationNotified = true;
-      realtime.revokeUser(revokedUserId);
-    }
-  } catch (error) {
-    if (credentialChecks.get(database)?.task === task) credentialChecks.delete(database);
-    throw error;
   }
 }
 

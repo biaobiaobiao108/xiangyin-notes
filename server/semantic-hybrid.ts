@@ -1,10 +1,14 @@
 import { z } from "zod";
 import { waitForShared } from "./semantic-cache";
+import { readBodyBytes } from "./http-body";
 import { isLoopbackHost } from "./semantic-config";
 
 export const SEMANTIC_PASSAGE_POOL = 48;
 const RERANK_CACHE_LIMIT = 256;
 const RERANK_CACHE_TTL = 5 * 60_000;
+// Rerank responses carry one index+score per candidate document (pool <= 48);
+// 4 MiB is generous headroom and bounds a misbehaving endpoint's body.
+export const RERANK_RESPONSE_MAX_BYTES = 4 * 1024 * 1024;
 
 const WORDS = new Intl.Segmenter(undefined, { granularity: "word" });
 const FILLER = new Set([
@@ -250,7 +254,9 @@ export async function rerankPassages(
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
     if (!response.ok) return { status: "http_error", httpStatus: response.status };
-    const body: unknown = await response.json();
+    const raw = await readBodyBytes(response, RERANK_RESPONSE_MAX_BYTES);
+    if (!raw.ok) return { status: "invalid" };
+    const body: unknown = JSON.parse(new TextDecoder().decode(raw.bytes)) as unknown;
     const jina = protocol === "jina" ? jinaRanks.safeParse(body) : undefined;
     const tei = protocol === "tei" ? teiRanks.safeParse(body) : undefined;
     const ranked = tei?.success

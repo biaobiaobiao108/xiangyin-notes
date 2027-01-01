@@ -142,7 +142,7 @@ export function useEditorProps({
           return false;
         }
       },
-      handleDrop: (view: Editor["view"], event: DragEvent, _slice: unknown, moved: boolean) => {
+      handleDrop: (view: Editor["view"], event: DragEvent, _slice: unknown, moved: unknown) => {
         if (moved) return false;
         const files = Array.from(event.dataTransfer?.files ?? []);
         if (!files.length) return false;

@@ -4,6 +4,7 @@ import {
   jsonError,
   getPublicOrigin,
   isSecureRequest,
+  authPasswordWarning,
   type RouteContext,
   type ServerOptions,
 } from "./core";
@@ -278,6 +279,9 @@ if (import.meta.main) {
     if (Bun.env.NODE_ENV === "production")
       throw new Error("XIANGYING_USERNAME 和 XIANGYING_PASSWORD 未配置，服务无法启动。");
     console.warn("[config] 未配置登录凭据；登录页面会提示先设置环境变量。");
+  } else {
+    const passwordWarning = authPasswordWarning(credentials);
+    if (passwordWarning) console.warn(`[config] ${passwordWarning}`);
   }
   if (
     Bun.env.PUBLIC_URL?.trim().toLowerCase().startsWith("https://") &&

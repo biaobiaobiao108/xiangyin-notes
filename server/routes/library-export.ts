@@ -12,7 +12,10 @@ import {
   type UserRow,
 } from "../core";
 import { referencedAssetIds } from "../note-assets";
+import { notebookExportFolders, safeExportName } from "../export-names";
 import { assetFilePath, assetRootFromEnv, retainExportAssets } from "./assets";
+
+export { truncateExportName } from "../export-names";
 
 export const LIBRARY_EXPORT_MAX_ACTIVE_PER_USER = 2;
 const activeLibraryExports = new Map<string, number>();
@@ -46,41 +49,6 @@ type LibraryAsset = {
   byte_size: number;
   created_at: number;
 };
-
-export function truncateExportName(characters: string[]) {
-  const encoder = new TextEncoder();
-  let result = "";
-  let bytes = 0;
-  for (const character of characters) {
-    const size = encoder.encode(character).length;
-    if (bytes + size > 180) break;
-    result += character;
-    bytes += size;
-  }
-  return result;
-}
-
-function safeName(name: string) {
-  const characters = Array.from(name.trim().replace(/[\\/:*?"<>|\x00-\x1f]/gu, "_")).slice(0, 80);
-  let result = truncateExportName(characters);
-  result = result.replace(/[. ]+$/u, "");
-  return result || "未命名笔记";
-}
-
-function notebookFolders(notebooks: Array<{ id: string; name: string }>) {
-  const used = new Set<string>();
-  return new Map(
-    notebooks.map(({ id, name }) => {
-      let base = safeName(name).replace(/[. ]+$/u, "") || "未命名笔记本";
-      if (/^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/iu.test(base)) base = `_${base}`;
-      let folder = base;
-      let suffix = 2;
-      while (used.has(folder.normalize("NFC").toLowerCase())) folder = `${base} (${suffix++})`;
-      used.add(folder.normalize("NFC").toLowerCase());
-      return [id, `笔记/${folder}`] as const;
-    }),
-  );
-}
 
 function portableMarkdown(markdown: string, assetNames: Map<string, string>, assetPrefix: string) {
   if (!assetNames.size) return markdown;
@@ -328,7 +296,7 @@ export async function handleLibraryExport(ctx: RouteContext, user: UserRow): Pro
         missingAssets.push({ id: asset.id, reason: "unavailable-file" });
       }
     }
-    const folders = notebookFolders(snapshot.notebooks);
+    const folders = notebookExportFolders(snapshot.notebooks);
     const notes = snapshot.notes;
     if (notes.some((note) => !folders.has(note.notebook_id)))
       return browserExportError(
@@ -339,7 +307,7 @@ export async function handleLibraryExport(ctx: RouteContext, user: UserRow): Pro
       );
     const noteEntries = notes.map(({ content_markdown: _content, ...note }) => ({
       ...note,
-      file: `${folders.get(note.notebook_id)}/${note.id} ${safeName(note.title)}.md`,
+      file: `${folders.get(note.notebook_id)}/${note.id} ${safeExportName(note.title)}.md`,
     }));
     const memoMonths = new Map<string, Array<{ id: string; time: string; content: string }>>();
     const memoMetadata = snapshot.memos.map(({ content_markdown, ...memo }) => {

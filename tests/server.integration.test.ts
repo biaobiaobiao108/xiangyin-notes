@@ -3320,150 +3320,161 @@ describe("Bun Server API", () => {
     );
   });
 
-  test("empties all owned trash beyond the list limit without deleting active or other users' notes", async () => {
-    const login = await request("/api/auth/login", {
-      method: "POST",
-      body: JSON.stringify({ username: "owner", password: environment.XIANGYING_PASSWORD }),
-    });
-    const otherEnvironment: Record<string, string | undefined> = {
-      ...environment,
-      XIANGYING_USERNAME: "other",
-    };
-    const otherLogin = await request(
-      "/api/auth/login",
-      {
+  // Inserts and empties 33k notes; the setup alone (insert triggers per row)
+  // takes seconds on low-power hardware, so this case needs an explicit budget.
+  test(
+    "empties all owned trash beyond the list limit without deleting active or other users' notes",
+    { timeout: 60_000 },
+    async () => {
+      const login = await request("/api/auth/login", {
         method: "POST",
-        body: JSON.stringify({ username: "other", password: otherEnvironment.XIANGYING_PASSWORD }),
-      },
-      undefined,
-      otherEnvironment,
-    );
-    const inbox = database
-      .query("SELECT id FROM notebooks WHERE user_id = ? AND is_system = 1")
-      .get(login.body?.user.id) as { id: string };
-    const deletedIds = Array.from({ length: 33_000 }, () => crypto.randomUUID());
-    const insertNote = database.query(
-      "INSERT INTO notes (id, user_id, notebook_id, title, content_markdown, deleted_at, version, created_at, updated_at) VALUES (?, ?, ?, 'Trashed', 'trashneedle', 1, 1, 1, 1)",
-    );
-    database.transaction(() => {
-      for (const id of deletedIds) {
-        insertNote.run(id, login.body?.user.id, inbox.id);
-      }
-    })();
-    database
-      .query("UPDATE notes SET deleted_at = NULL WHERE id = ? AND user_id = ?")
-      .run(deletedIds[0], login.body?.user.id);
-    const active = await request(
-      "/api/notes",
-      {
-        method: "POST",
-        body: JSON.stringify({ title: "Active", contentMarkdown: "activeneedle" }),
-      },
-      login.cookie,
-    );
-    const other = await request(
-      "/api/notes",
-      {
-        method: "POST",
-        body: JSON.stringify({ title: "Other trash", contentMarkdown: "otherneedle" }),
-      },
-      otherLogin.cookie,
-      otherEnvironment,
-    );
-    await request(
-      `/api/notes/${deletedIds[0]}`,
-      { method: "PATCH", body: JSON.stringify({ version: 1, deleted: true }) },
-      login.cookie,
-    );
-    await request(
-      `/api/notes/${other.body?.note.id}`,
-      { method: "PATCH", body: JSON.stringify({ version: 1, deleted: true }) },
-      otherLogin.cookie,
-      otherEnvironment,
-    );
-    const beforeCounts = await request("/api/notebooks", {}, login.cookie);
-    const list = await request("/api/notes?view=trash", {}, login.cookie);
-    expect(list.body?.notes).toHaveLength(100);
-    expect(list.body?.total).toBe(deletedIds.length);
-    const imageAssetId = crypto.randomUUID();
-    const storagePath = `${login.body?.user.id}/${imageAssetId}.png`;
-    await mkdir(join(assetRoot, login.body?.user.id), { recursive: true });
-    await Bun.write(join(assetRoot, storagePath), "trash attachment");
-    database
-      .query(
-        "INSERT INTO image_assets (id, user_id, note_id, storage_path, original_name, mime_type, byte_size, width, height, document_order, created_at) VALUES (?, ?, ?, ?, 'trash.png', 'image/png', 16, 1, 1, NULL, 1)",
-      )
-      .run(imageAssetId, login.body?.user.id, deletedIds[1], storagePath);
-
-    const snapshot = await request("/api/trash", {}, login.cookie);
-    expect(snapshot.body?.total).toBe(deletedIds.length);
-    expect((await request("/api/trash", { method: "DELETE" }, login.cookie)).response.status).toBe(
-      400,
-    );
-    database.query("UPDATE notes SET version = version + 1 WHERE id = ?").run(deletedIds[0]);
-    const stale = await request(
-      "/api/trash",
-      { method: "DELETE", headers: { "X-Trash-Revision": snapshot.body?.revision } },
-      login.cookie,
-    );
-    expect(stale.response.status).toBe(409);
-    expect(stale.body?.error.code).toBe("VERSION_CONFLICT");
-    expect(await Bun.file(join(assetRoot, storagePath)).exists()).toBe(true);
-    const unauthorized = await request("/api/trash", { method: "DELETE" });
-    expect(unauthorized.response.status).toBe(401);
-    expect((await request("/api/notes?view=trash", {}, login.cookie)).body?.total).toBe(
-      deletedIds.length,
-    );
-
-    const emptied = await emptyTrash(login.cookie);
-    expect(emptied.response.status).toBe(200);
-    expect(emptied.body?.ok).toBe(true);
-    expect(emptied.body?.deletedCount).toBe(deletedIds.length);
-    expect(emptied.body).not.toHaveProperty("deletedIds");
-    expect(await Bun.file(join(assetRoot, storagePath)).exists()).toBe(false);
-    expect(database.query("SELECT id FROM image_assets WHERE id = ?").get(imageAssetId)).toBeNull();
-    expect((await request("/api/notes?view=trash", {}, login.cookie)).body).toEqual({
-      notes: [],
-      total: 0,
-    });
-    expect(
-      database.query("SELECT rowid FROM notes_fts WHERE notes_fts MATCH ?").all("trashneedle"),
-    ).toHaveLength(0);
-    const afterCounts = (await request("/api/notebooks", {}, login.cookie)).body
-      ?.notebooks as Array<{ id: string; count: number; totalCount: number }>;
-    const beforeNotebooks = beforeCounts.body?.notebooks as Array<{
-      id: string;
-      count: number;
-      totalCount: number;
-    }>;
-    expect(afterCounts.map(({ id, count }) => ({ id, count }))).toEqual(
-      beforeNotebooks.map(({ id, count }) => ({ id, count })),
-    );
-    for (const notebook of afterCounts) {
-      const before = beforeNotebooks.find((candidate) => candidate.id === notebook.id)!;
-      expect(notebook.totalCount).toBe(before.totalCount - deletedIds.length);
-    }
-    expect(
-      (await request(`/api/notes/${active.body?.note.id}`, {}, login.cookie)).response.status,
-    ).toBe(200);
-    expect(
-      (await request("/api/notes?view=all&query=activeneedle", {}, login.cookie)).body?.total,
-    ).toBe(1);
-    expect(
-      (
-        await request(
-          "/api/notes?view=trash&query=otherneedle",
-          {},
-          otherLogin.cookie,
-          otherEnvironment,
+        body: JSON.stringify({ username: "owner", password: environment.XIANGYING_PASSWORD }),
+      });
+      const otherEnvironment: Record<string, string | undefined> = {
+        ...environment,
+        XIANGYING_USERNAME: "other",
+      };
+      const otherLogin = await request(
+        "/api/auth/login",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            username: "other",
+            password: otherEnvironment.XIANGYING_PASSWORD,
+          }),
+        },
+        undefined,
+        otherEnvironment,
+      );
+      const inbox = database
+        .query("SELECT id FROM notebooks WHERE user_id = ? AND is_system = 1")
+        .get(login.body?.user.id) as { id: string };
+      const deletedIds = Array.from({ length: 33_000 }, () => crypto.randomUUID());
+      const insertNote = database.query(
+        "INSERT INTO notes (id, user_id, notebook_id, title, content_markdown, deleted_at, version, created_at, updated_at) VALUES (?, ?, ?, 'Trashed', 'trashneedle', 1, 1, 1, 1)",
+      );
+      database.transaction(() => {
+        for (const id of deletedIds) {
+          insertNote.run(id, login.body?.user.id, inbox.id);
+        }
+      })();
+      database
+        .query("UPDATE notes SET deleted_at = NULL WHERE id = ? AND user_id = ?")
+        .run(deletedIds[0], login.body?.user.id);
+      const active = await request(
+        "/api/notes",
+        {
+          method: "POST",
+          body: JSON.stringify({ title: "Active", contentMarkdown: "activeneedle" }),
+        },
+        login.cookie,
+      );
+      const other = await request(
+        "/api/notes",
+        {
+          method: "POST",
+          body: JSON.stringify({ title: "Other trash", contentMarkdown: "otherneedle" }),
+        },
+        otherLogin.cookie,
+        otherEnvironment,
+      );
+      await request(
+        `/api/notes/${deletedIds[0]}`,
+        { method: "PATCH", body: JSON.stringify({ version: 1, deleted: true }) },
+        login.cookie,
+      );
+      await request(
+        `/api/notes/${other.body?.note.id}`,
+        { method: "PATCH", body: JSON.stringify({ version: 1, deleted: true }) },
+        otherLogin.cookie,
+        otherEnvironment,
+      );
+      const beforeCounts = await request("/api/notebooks", {}, login.cookie);
+      const list = await request("/api/notes?view=trash", {}, login.cookie);
+      expect(list.body?.notes).toHaveLength(100);
+      expect(list.body?.total).toBe(deletedIds.length);
+      const imageAssetId = crypto.randomUUID();
+      const storagePath = `${login.body?.user.id}/${imageAssetId}.png`;
+      await mkdir(join(assetRoot, login.body?.user.id), { recursive: true });
+      await Bun.write(join(assetRoot, storagePath), "trash attachment");
+      database
+        .query(
+          "INSERT INTO image_assets (id, user_id, note_id, storage_path, original_name, mime_type, byte_size, width, height, document_order, created_at) VALUES (?, ?, ?, ?, 'trash.png', 'image/png', 16, 1, 1, NULL, 1)",
         )
-      ).body?.total,
-    ).toBe(1);
-    expect((await emptyTrash(login.cookie)).body).toEqual({
-      ok: true,
-      deletedCount: 0,
-    });
-  });
+        .run(imageAssetId, login.body?.user.id, deletedIds[1], storagePath);
+
+      const snapshot = await request("/api/trash", {}, login.cookie);
+      expect(snapshot.body?.total).toBe(deletedIds.length);
+      expect(
+        (await request("/api/trash", { method: "DELETE" }, login.cookie)).response.status,
+      ).toBe(400);
+      database.query("UPDATE notes SET version = version + 1 WHERE id = ?").run(deletedIds[0]);
+      const stale = await request(
+        "/api/trash",
+        { method: "DELETE", headers: { "X-Trash-Revision": snapshot.body?.revision } },
+        login.cookie,
+      );
+      expect(stale.response.status).toBe(409);
+      expect(stale.body?.error.code).toBe("VERSION_CONFLICT");
+      expect(await Bun.file(join(assetRoot, storagePath)).exists()).toBe(true);
+      const unauthorized = await request("/api/trash", { method: "DELETE" });
+      expect(unauthorized.response.status).toBe(401);
+      expect((await request("/api/notes?view=trash", {}, login.cookie)).body?.total).toBe(
+        deletedIds.length,
+      );
+
+      const emptied = await emptyTrash(login.cookie);
+      expect(emptied.response.status).toBe(200);
+      expect(emptied.body?.ok).toBe(true);
+      expect(emptied.body?.deletedCount).toBe(deletedIds.length);
+      expect(emptied.body).not.toHaveProperty("deletedIds");
+      expect(await Bun.file(join(assetRoot, storagePath)).exists()).toBe(false);
+      expect(
+        database.query("SELECT id FROM image_assets WHERE id = ?").get(imageAssetId),
+      ).toBeNull();
+      expect((await request("/api/notes?view=trash", {}, login.cookie)).body).toEqual({
+        notes: [],
+        total: 0,
+      });
+      expect(
+        database.query("SELECT rowid FROM notes_fts WHERE notes_fts MATCH ?").all("trashneedle"),
+      ).toHaveLength(0);
+      const afterCounts = (await request("/api/notebooks", {}, login.cookie)).body
+        ?.notebooks as Array<{ id: string; count: number; totalCount: number }>;
+      const beforeNotebooks = beforeCounts.body?.notebooks as Array<{
+        id: string;
+        count: number;
+        totalCount: number;
+      }>;
+      expect(afterCounts.map(({ id, count }) => ({ id, count }))).toEqual(
+        beforeNotebooks.map(({ id, count }) => ({ id, count })),
+      );
+      for (const notebook of afterCounts) {
+        const before = beforeNotebooks.find((candidate) => candidate.id === notebook.id)!;
+        expect(notebook.totalCount).toBe(before.totalCount - deletedIds.length);
+      }
+      expect(
+        (await request(`/api/notes/${active.body?.note.id}`, {}, login.cookie)).response.status,
+      ).toBe(200);
+      expect(
+        (await request("/api/notes?view=all&query=activeneedle", {}, login.cookie)).body?.total,
+      ).toBe(1);
+      expect(
+        (
+          await request(
+            "/api/notes?view=trash&query=otherneedle",
+            {},
+            otherLogin.cookie,
+            otherEnvironment,
+          )
+        ).body?.total,
+      ).toBe(1);
+      expect((await emptyTrash(login.cookie)).body).toEqual({
+        ok: true,
+        deletedCount: 0,
+      });
+    },
+  );
 
   test("rolls back notes and full-text entries together when emptying trash fails", async () => {
     const login = await request("/api/auth/login", {

@@ -20,7 +20,12 @@ export function jsonError(
 export type ReadBodyResult =
   { ok: true; bytes: Uint8Array } | { ok: false; reason: "invalid" | "too-large" };
 
-export async function readBodyBytes(request: Request, maxBytes: number): Promise<ReadBodyResult> {
+type BodySource = Pick<Request, "headers" | "body">;
+
+export async function readBodyBytes(
+  request: BodySource,
+  maxBytes: number,
+): Promise<ReadBodyResult> {
   const contentLengthHeader = request.headers.get("Content-Length");
   const contentLength = contentLengthHeader === null ? null : Number(contentLengthHeader);
   if (contentLength !== null) {
