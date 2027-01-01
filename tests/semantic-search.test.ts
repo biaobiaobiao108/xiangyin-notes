@@ -1459,15 +1459,26 @@ test("structured search builds beside the live index and reranks actual source p
       text: expect.stringContaining("更新后的内部手册"),
     });
     onRerank = () => {
+      database.query("UPDATE notes SET title = ? WHERE id = ?").run("修订版手册", guide);
+    };
+    const afterEdit = await semanticSearch(
+      database,
+      { ...env, XIANGYING_RERANK_TIMEOUT_MS: "752" },
+      "u",
+      { query },
+    );
+    expect(afterEdit).toMatchObject({ notes: [], total: 0 });
+    expect(await indexOneSemanticNote(database, structured, new Set(), embed)).toBe(true);
+    onRerank = () => {
       database.query("UPDATE notes SET deleted_at = 1 WHERE id = ?").run(guide);
     };
-    expect(
-      (
-        await semanticSearch(database, { ...env, XIANGYING_RERANK_TIMEOUT_MS: "751" }, "u", {
-          query,
-        })
-      ).notes?.some(({ id }) => id === guide),
-    ).toBe(false);
+    const afterDeletion = await semanticSearch(
+      database,
+      { ...env, XIANGYING_RERANK_TIMEOUT_MS: "751" },
+      "u",
+      { query },
+    );
+    expect(afterDeletion).toMatchObject({ notes: [], total: 0 });
     expect(
       database.query("SELECT 1 FROM semantic_structured_chunks WHERE note_id = ?").get(guide),
     ).toBeNull();

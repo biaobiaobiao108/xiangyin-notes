@@ -170,10 +170,12 @@ export async function structuredSearchResults({
     ),
   ];
   // 查询向量返回前，另一端可能已重建同一序号的段落。
-  const currentIndex = database.query<{ version: number }, [string, string]>(
-    "SELECT i.version FROM semantic_structured_index i JOIN notes n ON n.id=i.note_id AND n.semantic_revision=i.version WHERE i.note_id = ? AND i.config_hash = ?",
+  const currentIndex = database.query<{ version: number }, string[]>(
+    `SELECT i.version FROM semantic_structured_index i JOIN notes n ON n.id=i.note_id AND n.semantic_revision=i.version WHERE i.note_id = ? AND i.config_hash = ? AND ${visible}`,
   );
-  lexical = lexical.filter((hit) => currentIndex.get(hit.id, config.hash)?.version === hit.version);
+  const isCurrent = ({ id, version }: { id: string; version: number }) =>
+    currentIndex.get(id, config.hash, ...scopeParams)?.version === version;
+  lexical = lexical.filter(isCurrent);
   const candidates = fusePassages(dense, lexical, operationQuery ? 3 : 2, topicQuery);
   const lexicalNotes = new Set(lexical.map(({ id }) => id));
   const sentOrdinals = new Set(candidates.map(({ id, ordinal }) => `${id}:${ordinal}`));
@@ -309,7 +311,8 @@ export async function structuredSearchResults({
   const relevanceByPassage = new Map(
     modelCandidates.map((passage, index) => [passage, reranked?.get(index)]),
   );
-  const ordered = passages.map((passage) => ({
+  // 重排期间笔记可能被修改或移出当前范围，计数和排序都只使用仍有效的片段。
+  const ordered = passages.filter(isCurrent).map((passage) => ({
     ...passage,
     relevance: relevanceByPassage.get(passage),
   }));
