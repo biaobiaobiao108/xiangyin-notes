@@ -61,8 +61,10 @@ test("int8 search reads quantized structured vectors and caches the query", asyn
       pending: 0,
       failed: 0,
       incomplete: false,
+      reranked: false,
     });
-    expect(requests).toHaveLength(1);
+    // 标题与查询一致时直接定位，不发嵌入请求；查询缓存由非标题查询验证。
+    expect(requests).toHaveLength(0);
     requests.length = 0;
     const first = await semanticSearch(database, env, "u", { query: "苹果 香蕉" });
     expect(first.notes?.[0]?.id).toBe(note);
@@ -126,7 +128,7 @@ test("int8 search reads quantized structured vectors and caches the query", asyn
       failed: 1,
       incomplete: true,
     });
-    expect(requests).toHaveLength(1);
+    expect(requests).toHaveLength(0);
   } finally {
     database.close();
     await provider.stop(true);

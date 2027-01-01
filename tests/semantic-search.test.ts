@@ -2647,16 +2647,12 @@ test("hybrid title navigation coexists with lexical section evidence and survive
     expect(activateStructuredIndex(db, config)).toBe(true);
     const exact = createNote(db, "u", "b", "松柏养护", "待索引");
     const result = await semanticSearch(db, env, "u", { query: "松柏养护" });
-    // 先合并后截断：正文命中已满上限时同名备选只计入 total，不挤掉正文结果。
-    expect(result.notes?.map((n) => n.id)).not.toContain(exact);
-    expect(result.total).toBeGreaterThan(result.notes?.length ?? 0);
-    // limit: 1 时返回唯一的正文结果，而不是同名备选。
+    // 唯一标题命中直接定位，不走正文候选、嵌入和重排。
+    expect(result.notes?.map((n) => n.id)).toEqual([exact]);
+    expect(result.total).toBe(1);
     const limited = await semanticSearch(db, env, "u", { query: "松柏养护", limit: 1 });
     expect(limited.notes).toHaveLength(1);
-    expect(limited.notes?.[0]?.id).not.toBe(exact);
-    expect(result.notes?.find((n) => n.id === guide)?.semanticEvidence?.heading).toEqual([
-      "实际章节",
-    ]);
+    expect(limited.notes?.[0]?.id).toBe(exact);
     offline = true;
     beforeReply = async () => {
       db.query("UPDATE notes SET content_markdown=?,version=version+1 WHERE id=?").run(
@@ -2681,7 +2677,8 @@ test("hybrid title navigation coexists with lexical section evidence and survive
     const fallback = createNote(db, "u", "b", "离线导航", "待索引");
     const degraded = await semanticSearch(db, env, "u", { query: "离线导航" });
     expect(degraded.notes?.map((n) => n.id)).toContain(fallback);
-    expect(degraded.degraded).toBe(true);
+    // 标题直达不依赖嵌入服务，离线时也不降级。
+    expect(degraded.degraded).toBe(false);
   } finally {
     provider.stop(true);
     db.close();
@@ -2890,4 +2887,59 @@ test("rerank loopback check matches the embedding endpoint rules", async () => {
     ["document"],
   );
   expect(rejected.status).toBe("invalid");
+});
+
+test("unique exact title skips embedding and rerank requests", async () => {
+  const db = await openDatabase(":memory:");
+  let embedRequests = 0;
+  let rerankRequests = 0;
+  const provider = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(req) {
+      const url = new URL(req.url);
+      if (url.pathname === "/rerank") {
+        rerankRequests++;
+        return Response.json([{ index: 0, score: 1 }]);
+      }
+      embedRequests++;
+      return Response.json({ data: [{ index: 0, embedding: [1, 0] }] });
+    },
+  });
+  try {
+    db.exec(
+      "INSERT INTO users (id,username,password_hash,password_salt,created_at) VALUES ('u','u','h','s',1); INSERT INTO notebooks (id,user_id,name,created_at,updated_at) VALUES ('b','u','B',1,1)",
+    );
+    const env = {
+      XIANGYING_EMBEDDING_URL: new URL("/embeddings", provider.url).href,
+      XIANGYING_EMBEDDING_MODEL: "m",
+      XIANGYING_SEMANTIC_MODE: "hybrid",
+      XIANGYING_RERANK_URL: new URL("/rerank", provider.url).href,
+      XIANGYING_RERANK_PROTOCOL: "tei",
+      XIANGYING_EMBEDDING_QUERY_CACHE: "0",
+    };
+    const config = structuredSemanticConfig(semanticConfig(env)!);
+    const target = createNote(db, "u", "b", "直达标题", "## 章节\n\n正文内容");
+    const embed = async (input: string | string[]) =>
+      [input].flat().map(() => Float32Array.of(1, 0));
+    for (;;) {
+      if (!(await indexOneSemanticNote(db, config, new Set(), embed))) break;
+    }
+    expect(activateStructuredIndex(db, config)).toBe(true);
+    embedRequests = 0;
+    rerankRequests = 0;
+    const result = await semanticSearch(db, env, "u", { query: "直达标题" });
+    expect(result.notes?.map((n) => n.id)).toEqual([target]);
+    expect(result).toMatchObject({ reranked: false, rerankStatus: "disabled", degraded: false });
+    expect(embedRequests).toBe(0);
+    expect(rerankRequests).toBe(0);
+    // 同名两篇时不能短路，仍走完整链路。
+    createNote(db, "u", "b", "直达标题", "另一篇");
+    const ambiguous = await semanticSearch(db, env, "u", { query: "直达标题" });
+    expect(embedRequests).toBeGreaterThan(0);
+    expect(ambiguous.notes?.length).toBeGreaterThan(0);
+  } finally {
+    provider.stop(true);
+    db.close();
+  }
 });

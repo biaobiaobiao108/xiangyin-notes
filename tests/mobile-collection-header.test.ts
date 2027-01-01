@@ -53,11 +53,11 @@ test("offers manual retry for degraded results while healthy indexing keeps poll
     degraded: true,
     degradedReason: "embedding_timeout",
   };
-  expect(semanticSearchPollInterval(pending)).toBe(4_000);
-  expect(semanticSearchPollInterval({ ...pending, pending: 0, incomplete: true })).toBe(4_000);
+  expect(semanticSearchPollInterval(pending)).toBe(15_000);
+  expect(semanticSearchPollInterval({ ...pending, pending: 0, incomplete: true })).toBe(15_000);
   expect(semanticSearchPollInterval({ ...pending, pending: 0, incomplete: false })).toBe(false);
   // failed 是终态计数：仍有 pending 时必须继续刷新，只剩 failed 时才停。
-  expect(semanticSearchPollInterval({ ...pending, failed: 2 })).toBe(4_000);
+  expect(semanticSearchPollInterval({ ...pending, failed: 2 })).toBe(15_000);
   expect(semanticSearchPollInterval({ ...pending, pending: 0, failed: 2, incomplete: true })).toBe(
     false,
   );

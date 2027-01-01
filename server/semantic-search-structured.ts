@@ -13,7 +13,6 @@ import type { ScoredNote, SemanticSearchInput } from "./semantic-search";
 import {
   cachedRerankPassages,
   fusePassages,
-  passageTerms,
   passageTermTexts,
   removeQueryEcho,
   SEMANTIC_PASSAGE_POOL,
@@ -22,6 +21,7 @@ import {
 import { isAnswerQuery, isExplicitWindowQuery, isOperationQuery } from "./semantic-evidence";
 import { type StructuredPassageRow, structuredResultEvidence } from "./semantic-search-evidence";
 import { FIELD_QUERY } from "./semantic-evidence-policy";
+import type { structuredLexicalCandidates } from "./semantic-lexical-candidates";
 import { z } from "zod";
 import { evidenceMatchesTargets, subjectTargets } from "./semantic-subjects";
 import { structuredUnindexedLexicalFallback } from "./semantic-lexical-fallback";
@@ -69,35 +69,23 @@ export function isShortKeywordQuery(query: string) {
   );
 }
 
-export function structuredLexicalCandidates(
+export function exactTitleRow(
   database: SqliteDatabase,
-  config: SemanticConfig,
   userId: string,
   input: SemanticSearchInput,
   query: string,
-) {
+): (NoteRow & { tags_json: string }) | undefined {
+  if (isAnswerQuery(query) || isOperationQuery(query) || FIELD_QUERY.test(query)) return undefined;
   const { scopeParams, visible } = structuredSearchScope(userId, input);
-  const terms = passageTerms(query, true).slice(0, 32);
-  if (!terms.length) return [];
-  return database
-    .query<{ id: string; ordinal: number; version: number }, string[]>(
+  const exact = database
+    .query<NoteRow & { tags_json: string }, string[]>(
       `
-      WITH hits AS MATERIALIZED (
-        SELECT c.note_id AS id, c.ordinal, i.version, bm25(semantic_structured_fts) AS score
-        FROM semantic_structured_fts
-        JOIN semantic_structured_chunks c ON c.id = semantic_structured_fts.rowid
-        JOIN semantic_structured_index i ON i.note_id = c.note_id AND i.config_hash = ?
-        JOIN notes n ON n.id = i.note_id AND n.semantic_revision = i.version
-        WHERE semantic_structured_fts MATCH ? AND ${visible}
-        ORDER BY score, c.note_id, c.ordinal LIMIT 192
-      ), ranked AS (
-        SELECT *, ROW_NUMBER() OVER (PARTITION BY id ORDER BY score, ordinal) AS position FROM hits
-      )
-      SELECT id, ordinal, version FROM ranked WHERE position <= 3
-      ORDER BY position, score, id, ordinal LIMIT ${SEMANTIC_PASSAGE_POOL}
+      SELECT ${NOTE_LIST_SELECT}
+      FROM ${NOTE_FROM} WHERE ${visible} AND n.title_normalized = ? LIMIT 2
     `,
     )
-    .all(config.hash, terms.join(" OR "), ...scopeParams);
+    .all(...scopeParams, normalizeSearchTitle(query));
+  return exact.length === 1 ? exact[0] : undefined;
 }
 
 export function structuredSearchScope(userId: string, input: SemanticSearchInput) {
@@ -301,17 +289,20 @@ export async function structuredSearchResults({
     modelCandidates.some(({ crossLanguage }) => crossLanguage)
       ? { ...env, XIANGYING_RERANK_INSTRUCTION: CROSS_LANGUAGE_TOPIC_INSTRUCTION }
       : env;
-  const rerank = await cachedRerankPassages(
-    database,
-    rankEnv,
-    userId,
-    query,
-    modelCandidates.map(({ rerankText }) => rerankText),
-    input.signal,
-  ).catch((error: unknown) => {
-    if (input.signal?.aborted) return { status: "invalid" as const, scores: undefined };
-    throw error;
-  });
+  // 嵌入降级时只回退全文结果，不再为融合候选付重排费用和等待。
+  const rerank = degraded
+    ? { status: "disabled" as const, scores: undefined }
+    : await cachedRerankPassages(
+        database,
+        rankEnv,
+        userId,
+        query,
+        modelCandidates.map(({ rerankText }) => rerankText),
+        input.signal,
+      ).catch((error: unknown) => {
+        if (input.signal?.aborted) return { status: "invalid" as const, scores: undefined };
+        throw error;
+      });
   if (input.signal?.aborted)
     return { error: { code: "SEMANTIC_SEARCH_CANCELLED", message: "语义搜索已取消" } };
   const reranked = rerank.scores;
@@ -430,22 +421,12 @@ export async function structuredSearchResults({
   });
   let total = byNote.size;
   let returned = notes;
-  if (!isAnswerQuery(query) && !operationQuery && !FIELD_QUERY.test(query)) {
-    const exact = database
-      .query<NoteRow & { tags_json: string }, string[]>(
-        `
-        SELECT ${NOTE_LIST_SELECT}
-        FROM ${NOTE_FROM} WHERE ${visible} AND n.title_normalized = ? LIMIT 2
-      `,
-      )
-      .all(...scopeParams, normalizeSearchTitle(query));
-    if (exact.length === 1) {
-      const row = exact[0]!;
-      if (!byNote.has(row.id)) total++;
-      if (!notes.some((note) => note.id === row.id)) {
-        // 同名笔记是追加的导航备选：先合并再截断，不能挤掉已排序的正文结果。
-        returned = [...notes, toNote(row, parseIndexedTags(row.tags_json))];
-      }
+  const exactRow = exactTitleRow(database, userId, input, query);
+  if (exactRow) {
+    if (!byNote.has(exactRow.id)) total++;
+    if (!notes.some((note) => note.id === exactRow.id)) {
+      // 同名笔记是追加的导航备选：先合并再截断，不能挤掉已排序的正文结果。
+      returned = [...notes, toNote(exactRow, parseIndexedTags(exactRow.tags_json))];
     }
   }
   if (degraded && lexicalStatus === "success") {

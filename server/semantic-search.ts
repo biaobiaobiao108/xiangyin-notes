@@ -1,4 +1,4 @@
-import type { SqliteDatabase } from "./core";
+import { parseIndexedTags, toNote, type SqliteDatabase } from "./core";
 import {
   cachedQueryVector,
   type CachedVectorRow,
@@ -29,12 +29,15 @@ import {
 import { SEMANTIC_EVIDENCE_CANDIDATES, SEMANTIC_EVIDENCE_SCORE_GAP } from "./semantic-evidence";
 
 import {
+  exactTitleRow,
   rankScoredNotes,
-  structuredLexicalCandidates,
+  structuredSearchProgress,
+  structuredSearchScope,
   structuredSearchResults,
 } from "./semantic-search-structured";
 
 import { embed } from "./semantic-embedding";
+import { structuredLexicalCandidates } from "./semantic-lexical-candidates";
 import { SEMANTIC_PASSAGE_POOL } from "./semantic-hybrid";
 import { legacySearchResults } from "./semantic-search-legacy";
 
@@ -142,6 +145,28 @@ export async function semanticSearch(
     Math.min(requestedLimit ?? SEMANTIC_SEARCH_LIMIT, SEMANTIC_SEARCH_LIMIT),
   );
   const structured = useStructured(config);
+  // 唯一标题命中直接定位，不访问嵌入和重排服务。
+  if (structured) {
+    const exact = exactTitleRow(database, userId, input, query);
+    if (exact) {
+      const { pending, failed } = structuredSearchProgress(
+        database,
+        structuredSearchScope(userId, input),
+      );
+      return {
+        notes: [toNote(exact, parseIndexedTags(exact.tags_json))],
+        total: 1,
+        reranked: false,
+        rerankStatus: "disabled" as const,
+        lexicalStatus: "success" as const,
+        degraded: false,
+        incomplete: pending > 0 || failed > 0,
+        pending,
+        failed,
+        truncated: false,
+      };
+    }
+  }
   let vector!: Float32Array;
   let freshVector = false;
   let lexical: ReturnType<typeof structuredLexicalCandidates> = [];

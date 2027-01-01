@@ -3,7 +3,7 @@ import type { NoteSummary, NoteView, SemanticSearchResponse } from "../../../sha
 import { api, ApiError } from "../../api";
 import { queryKeys } from "../../core/query-keys";
 
-const SEMANTIC_SEARCH_REFRESH_MS = 4_000;
+const SEMANTIC_SEARCH_REFRESH_MS = 15_000;
 
 type NotesPage =
   | SemanticSearchResponse
