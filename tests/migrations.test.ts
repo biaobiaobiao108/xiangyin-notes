@@ -19,6 +19,28 @@ import { createNote } from "../server/routes/note-mutations";
 import { patchNote } from "../server/note-write";
 import { passageTerms } from "../server/semantic-hybrid";
 
+test("v30 retires deleted imports and converted memos without blocking live imports", async () => {
+  const db = await createExpectedSchemaDatabase(29);
+  try {
+    db.exec(`
+      INSERT INTO users(id,username,password_hash,password_salt,created_at) VALUES('u','owner','h','s',1);
+      INSERT INTO notebooks(id,user_id,name,created_at,updated_at) VALUES('b','u','book',1,1);
+      INSERT INTO notes(id,user_id,notebook_id,title,content_markdown,created_at,updated_at) VALUES('n','u','b','title','text',1,1);
+      INSERT INTO memos(id,user_id,content_markdown,search_text,version,created_at,updated_at) VALUES('live','u','text','text',1,1,1);
+      INSERT INTO memo_conversions(user_id,memo_id,memo_version,note_id) VALUES('u','converted',1,'n');
+      INSERT INTO import_requests VALUES('u','memo','gone','hash'),('u','memo','live','hash'),('u','note','other','hash');
+    `);
+    applyMigrations(db);
+    db.exec("DELETE FROM notes WHERE id='n'");
+    const retired = db.query("SELECT id FROM retired_memo_ids ORDER BY id");
+    expect(retired.all()).toEqual([{ id: "converted" }, { id: "gone" }]);
+    db.exec("DELETE FROM memos WHERE id='live'");
+    expect(retired.all()).toEqual([{ id: "converted" }, { id: "gone" }, { id: "live" }]);
+  } finally {
+    db.close();
+  }
+});
+
 test("upgrades structured search terms from stored UTF-16 spans and preserves vectors", async () => {
   const database = await createExpectedSchemaDatabase(22);
   try {

@@ -120,6 +120,37 @@ describe("Memo API", () => {
     expect((await request("/api/memos", {}, cookie)).body?.memos).toHaveLength(1);
   });
 
+  test("rejects stale creation requests after a memo is deleted", async () => {
+    const cookie = await login();
+    const id = crypto.randomUUID();
+    const create = (contentMarkdown: string) =>
+      request(
+        "/api/memos",
+        {
+          method: "POST",
+          body: JSON.stringify({ id, contentMarkdown }),
+        },
+        cookie,
+      );
+    expect((await create("原文")).response.status).toBe(201);
+    const remove = () =>
+      request(
+        `/api/memos/${id}`,
+        {
+          method: "DELETE",
+          body: JSON.stringify({ version: 1 }),
+        },
+        cookie,
+      );
+    expect((await remove()).response.status).toBe(200);
+    for (const text of ["原文", "新正文"]) {
+      const result = await create(text);
+      expect(result.response.status).toBe(410);
+      expect(result.body?.error.code).toBe("MEMO_DELETED");
+    }
+    expect((await remove()).response.status).toBe(404);
+  });
+
   test("serializes concurrent same-ID memo creation without a server error", async () => {
     const cookie = await login();
     const id = crypto.randomUUID();

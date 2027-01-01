@@ -15,7 +15,7 @@ import { passageTerms, structuredPassageBody } from "./semantic-hybrid";
 
 export const BASELINE_SCHEMA_VERSION = 1;
 export const MIN_SUPPORTED_SCHEMA_VERSION = BASELINE_SCHEMA_VERSION;
-export const CURRENT_SCHEMA_VERSION = 29;
+export const CURRENT_SCHEMA_VERSION = 30;
 export const SEARCH_INDEX_REBUILD_KEY = "search-index-rebuild-required";
 export const NOTE_SEARCH_REVISION_KEY = "note-search-revision";
 
@@ -773,5 +773,25 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
         NOTE_SEARCH_REVISION_KEY,
       );
     },
+  },
+  {
+    sourceVersion: 29,
+    targetVersion: 30,
+    migrate: (db) =>
+      db.exec(`
+      CREATE TABLE retired_memo_ids (id TEXT PRIMARY KEY) WITHOUT ROWID;
+      INSERT INTO retired_memo_ids(id)
+        SELECT lower(memo_id) FROM memo_conversions
+        UNION
+        SELECT lower(resource_id) FROM import_requests
+        WHERE resource = 'memo' AND NOT EXISTS (SELECT 1 FROM memos WHERE id = resource_id);
+      CREATE TRIGGER retire_memo_id AFTER DELETE ON memos BEGIN
+        INSERT INTO retired_memo_ids(id) VALUES(lower(old.id)) ON CONFLICT DO NOTHING;
+      END;
+      CREATE TRIGGER prevent_memo_id_reuse BEFORE INSERT ON memos
+      WHEN EXISTS (SELECT 1 FROM retired_memo_ids WHERE id = lower(new.id)) BEGIN
+        SELECT RAISE(ABORT, 'retired-memo-id');
+      END;
+    `),
   },
 ];

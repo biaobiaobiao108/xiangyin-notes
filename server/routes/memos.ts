@@ -233,6 +233,8 @@ export function handleMemosRoute(
             })
             .immediate();
         } catch (error) {
+          if (error instanceof SQLiteError && error.message === "retired-memo-id")
+            return jsonError(410, "MEMO_DELETED", "这条随记已删除，无法重复提交");
           if (error instanceof SQLiteError && error.code === "SQLITE_CONSTRAINT_PRIMARYKEY") {
             return jsonError(409, "MEMO_EXISTS", "指定 ID 的随记已存在");
           }
