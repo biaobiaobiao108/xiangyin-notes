@@ -47,8 +47,12 @@ function versionConflict(current: NoteRow | null) {
 }
 
 export function createNoteEntry(database: SqliteDatabase, userId: string, payload: NewNoteInput) {
-  const rawTitle = payload?.title === undefined ? "未命名笔记" : payload.title;
-  const contentMarkdown = payload?.contentMarkdown === undefined ? "" : payload.contentMarkdown;
+  if (!payload || typeof payload !== "object" || Array.isArray(payload))
+    return operationError("INVALID_NOTE", "笔记创建参数无效");
+  if (payload.notebookId !== undefined && typeof payload.notebookId !== "string")
+    return operationError("INVALID_NOTE", "笔记本 ID 格式无效");
+  const rawTitle = payload.title === undefined ? "未命名笔记" : payload.title;
+  const contentMarkdown = payload.contentMarkdown === undefined ? "" : payload.contentMarkdown;
   if (typeof rawTitle !== "string" || typeof contentMarkdown !== "string")
     return operationError("INVALID_NOTE", "笔记标题或正文格式无效");
   if (!validText(rawTitle, 200) || !validText(contentMarkdown, NOTE_CONTENT_MAX_LENGTH))
@@ -58,7 +62,7 @@ export function createNoteEntry(database: SqliteDatabase, userId: string, payloa
   if (kanbanStatus !== undefined && !isValidKanbanStatus(kanbanStatus))
     return operationError("INVALID_ARGUMENT", "看板状态无效");
   const notebookId =
-    typeof payload?.notebookId === "string"
+    payload.notebookId !== undefined
       ? payload.notebookId
       : first<{ id: string }>(
           database,
@@ -72,7 +76,7 @@ export function createNoteEntry(database: SqliteDatabase, userId: string, payloa
   const assetReferences = extractNoteAssetReferences(contentMarkdown, contentTokens);
   if (noteContentIssue(database, userId, null, assetReferences))
     return operationError("INVALID_ASSET", "图片引用无效、不受支持或附件当前不可用");
-  const requestedId = typeof payload?.id === "string" ? normalizeNoteId(payload.id) : payload?.id;
+  const requestedId = typeof payload.id === "string" ? normalizeNoteId(payload.id) : payload.id;
   if (requestedId !== undefined) {
     if (typeof requestedId !== "string" || !NOTE_ID_PATTERN.test(requestedId)) {
       return operationError("INVALID_NOTE", "笔记 ID 必须是 UUID");

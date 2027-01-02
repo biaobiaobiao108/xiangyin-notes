@@ -7,51 +7,73 @@ import { searchableTextFromMarkdown } from "./search-text";
 export const MAX_SHORT_INDEX_CONTENT_CHARACTERS = 40_000;
 export const MAX_SHORT_INDEX_TOKENS = 12_000;
 
+function isSingleCodePoint(value: string) {
+  return value.length === (value.codePointAt(0)! > 0xffff ? 2 : 1);
+}
+
 // Use Unicode simple case folding, matching JavaScript's case-insensitive /u regex.
-function encodeCharacter(character: string) {
+function foldCodePoint(code: number) {
+  if (code < 128) return code >= 65 && code <= 90 ? code + 32 : code;
+  if (code >= 0x4e00 && code <= 0x9fff) return code;
+  const character = String.fromCodePoint(code);
   // Unicode simple case folding does not equate dotless i with ASCII I.
-  if (character === "ı") return "000131";
+  if (character === "ı") return code;
   const upper = character.toUpperCase();
-  const folded = Array.from(upper).length === 1 ? upper.toLowerCase() : character.toLowerCase();
-  const normalized = Array.from(folded).length === 1 ? folded : character;
-  return normalized.codePointAt(0)!.toString(16).padStart(6, "0");
+  const folded = isSingleCodePoint(upper) ? upper.toLowerCase() : character.toLowerCase();
+  const normalized = isSingleCodePoint(folded) ? folded : character;
+  return normalized.codePointAt(0)!;
+}
+
+function encodeCodePoint(code: number) {
+  return code.toString(16).padStart(6, "0");
 }
 
 export function shortSearchToken(term: string) {
   const characters = Array.from(term);
-  return `${characters.length === 1 ? "u" : "b"}${characters.map(encodeCharacter).join("")}`;
+  const encoded = characters.map((c) => encodeCodePoint(foldCodePoint(c.codePointAt(0)!)));
+  return (characters.length === 1 ? "u" : "b") + encoded.join("");
 }
 
 export function buildShortSearchTokens(title: string, contentMarkdown: string) {
-  const terms = new Set<string>();
-  const encodings = new Map<string, string>();
+  const unigrams = new Map<number, string>();
+  const pairs = new Set<number>();
+  const tokens: string[] = [];
+  // Pair keys fit exactly in 41 bits.
+  const radix = 0x110000;
   let truncated = false;
   for (const [text, limit] of [
     [title, Number.POSITIVE_INFINITY],
     [contentMarkdown, MAX_SHORT_INDEX_CONTENT_CHARACTERS],
   ] as const) {
-    let previous = "";
+    let previous = -1;
+    let previousHex = "";
     let count = 0;
-    for (const character of text) {
-      if (terms.size >= MAX_SHORT_INDEX_TOKENS) {
+    for (let i = 0; i < text.length;) {
+      if (tokens.length >= MAX_SHORT_INDEX_TOKENS || count++ >= limit) {
         truncated = true;
         break;
       }
-      if (count++ >= limit) {
-        truncated = true;
-        break;
+      const code = text.codePointAt(i)!;
+      i += code > 0xffff ? 2 : 1;
+      const current = foldCodePoint(code);
+      let hex = unigrams.get(current);
+      if (hex === undefined) {
+        hex = encodeCodePoint(current);
+        unigrams.set(current, hex);
+        tokens.push("u" + hex);
       }
-      let encoded = encodings.get(character);
-      if (encoded === undefined) {
-        encoded = encodeCharacter(character);
-        encodings.set(character, encoded);
+      if (previous >= 0) {
+        const pair = previous * radix + current;
+        if (!pairs.has(pair)) {
+          pairs.add(pair);
+          tokens.push("b" + previousHex + hex);
+        }
       }
-      terms.add(`u${encoded}`);
-      if (previous) terms.add(`b${previous}${encoded}`);
-      previous = encoded;
+      previous = current;
+      previousHex = hex;
     }
   }
-  return { tokens: [...terms].join(" "), truncated };
+  return { tokens: tokens.join(" "), truncated };
 }
 
 export function syncNoteContentShortSearchTerms(

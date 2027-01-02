@@ -321,6 +321,25 @@ describe("Bun Server API", () => {
     ).toBe(400);
   });
 
+  test("rejects invalid create payloads without writing a default note", async () => {
+    const login = await request("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ username: "owner", password: environment.XIANGYING_PASSWORD }),
+    });
+    const count = database.query("SELECT COUNT(*) FROM notes");
+    const before = count.get();
+    for (const payload of [[], "text", true, 42, { notebookId: 42 }, { notebookId: null }]) {
+      const result = await request(
+        "/api/notes",
+        { method: "POST", body: JSON.stringify(payload) },
+        login.cookie,
+      );
+      expect(result.response.status).toBe(400);
+      expect(result.body?.error.code).toBe("INVALID_NOTE");
+    }
+    expect(count.get()).toEqual(before);
+  });
+
   test("requires a session for library exports and allows authenticated download", async () => {
     const unauthorized = await request("/api/export/library");
     expect(unauthorized.response.status).toBe(401);

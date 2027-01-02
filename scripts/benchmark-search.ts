@@ -25,11 +25,11 @@ function measureNextPage(query: string) {
   console.log(JSON.stringify({ query, page: 2, p95Ms: +times[18]!.toFixed(2) }));
 }
 
-function measure(size: number, query: string, expected: number) {
+function measure(size: number, query: string, expected: number, view = "all") {
   const samples: number[] = [];
   for (let run = 0; run < 22; run++) {
     const start = performance.now();
-    const page = listNotes(db, "bench", { query, includeMatch: true, includeTotal: true });
+    const page = listNotes(db, "bench", { query, view, includeMatch: true, includeTotal: true });
     if (run >= 2) samples.push(performance.now() - start);
     assert.ok("notes" in page, query);
     assert.equal(page.total, expected, query);
@@ -39,6 +39,7 @@ function measure(size: number, query: string, expected: number) {
   console.log(
     JSON.stringify({
       size,
+      view,
       query,
       p95Ms: +samples[Math.ceil(samples.length * 0.95) - 1].toFixed(2),
     }),
@@ -81,6 +82,8 @@ try {
       measure(size, query, expected);
     }
   }
+  measure(count, "", count);
+  measure(count, "", 0, "favorites");
   for (const query of ["", "项目", "李明"]) measureNextPage(query);
   const target = createNote(db, "bench", "bench", "旧题", "");
   db.transaction(() => {

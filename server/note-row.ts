@@ -25,11 +25,12 @@ export const NOTE_LIST_SELECT = `
   a.height AS thumbnail_height, a.created_at AS thumbnail_created_at
 `;
 
-export const NOTE_FROM = `
-  notes n
+export const NOTE_DETAIL_JOINS = `
   JOIN notebooks b ON b.id = n.notebook_id AND b.user_id = n.user_id
   LEFT JOIN image_assets a ON a.note_id = n.id AND a.user_id = n.user_id AND a.document_order = 0
 `;
+
+export const NOTE_FROM = `notes n ${NOTE_DETAIL_JOINS}`;
 
 export function toNote(row: NoteRow, explicitTags?: string[]): NoteSummary {
   return {

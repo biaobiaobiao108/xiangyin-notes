@@ -54,6 +54,35 @@ async function fixture() {
   };
 }
 
+test("favorite totals follow notebook ownership across pages and sorts", async () => {
+  const f = await fixture();
+  try {
+    f.create("first", "#alpha");
+    f.create("second", "#alpha");
+    const hidden = f.create("wrong owner", "#alpha");
+    f.database.exec(`
+      INSERT INTO users (id,username,password_hash,password_salt,created_at) VALUES ('other','other','unused','unused',1);
+      INSERT INTO notebooks (id,user_id,name,created_at,updated_at) VALUES ('other','other','other',1,1);
+      UPDATE notes SET is_favorite=1;
+    `);
+    f.database.query("UPDATE notes SET notebook_id='other' WHERE id=?").run(hidden);
+    for (const sort of ["created", "updated"]) {
+      const params = `view=favorites&sort=${sort}&tag=alpha&limit=1`;
+      const first = await (await f.list(params)).json();
+      expect(first.total).toBe(2);
+      const second = await (await f.list(params + "&cursor=" + first.nextCursor)).json();
+      expect(second.total).toBe(2);
+      expect(second.notes).toHaveLength(1);
+      expect(second.notes[0].id).not.toBe(first.notes[0].id);
+    }
+    const invisible = await (await f.list("view=favorites&notebookId=other")).json();
+    expect(invisible).toEqual({ notes: [], total: 0 });
+  } finally {
+    await waitForOrphanAssetCleanup(f.database);
+    f.database.close();
+  }
+});
+
 test("search totals stay accurate for empty results and exhausted cursors", async () => {
   const f = await fixture();
   try {

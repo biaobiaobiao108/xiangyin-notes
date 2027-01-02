@@ -439,6 +439,7 @@ describe("markdown and search helpers", () => {
 
   test("caches search patterns without changing matching semantics", () => {
     expect(searchContains("DOCKER 笔记", "docker")).toBe(true);
+    expect(searchContains("Kſ", "ks")).toBe(true);
     expect(searchContains("a.b", ".")).toBe(true);
     expect(searchContains("axb", ".")).toBe(false);
     expect(searchContains("a+b", "a+b")).toBe(true);

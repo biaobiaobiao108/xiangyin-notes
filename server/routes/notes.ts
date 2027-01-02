@@ -91,8 +91,12 @@ export async function handleNotesRoute(
 
   if (resource !== "notes") return null;
   if (segments.length === 2 && id === "word-progress" && (method === "GET" || method === "POST")) {
-    if (method === "POST" && wordProgress(database, user.id).failed) void fillCounts(database);
-    return json(wordProgress(database, user.id));
+    const progress = wordProgress(database, user.id);
+    if (method === "POST" && progress.failed) {
+      void fillCounts(database);
+      progress.failed = false;
+    }
+    return json(progress);
   }
   if (segments.length === 2 && segments[1] === "summaries" && method === "POST")
     return recentNotes(ctx, user.id);

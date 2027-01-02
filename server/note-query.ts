@@ -4,7 +4,6 @@ import type { NoteSort, NoteView } from "../shared/types";
 import {
   first,
   getNote,
-  NOTE_FROM,
   NOTE_LIST_SELECT,
   NOTE_PAGE_SIZE,
   NOTE_VIEWS,
@@ -13,6 +12,7 @@ import {
   type SqliteDatabase,
   type SqlValue,
 } from "./core";
+import { NOTE_DETAIL_JOINS } from "./note-row";
 import { NOTE_SEARCH_REVISION_KEY } from "./db";
 import { operationError } from "./operation-error";
 import {
@@ -95,7 +95,6 @@ export function listNotes(database: SqliteDatabase, userId: string, input: NoteL
   const normalizedTagFilters = [...new Set(tagFilters.map(normalizeTag))];
   const conditions = ["n.user_id = ?"];
   const params: SqlValue[] = [userId];
-  const from = NOTE_FROM;
   const rawSort = input.sort ?? "updated";
   if (rawSort !== "relevance" && !NOTE_SORTS.includes(rawSort as NoteSort))
     return operationError("INVALID_SORT", "不支持的笔记排序方式");
@@ -160,14 +159,6 @@ export function listNotes(database: SqliteDatabase, userId: string, input: NoteL
   const pageLimit = rawLimit == null ? NOTE_PAGE_SIZE : Number(rawLimit);
   if (!Number.isSafeInteger(pageLimit) || pageLimit < 1 || pageLimit > NOTE_PAGE_SIZE)
     return operationError("INVALID_LIMIT", `每页数量必须介于 1 和 ${NOTE_PAGE_SIZE} 之间`);
-  if (normalizedTagFilters.length) {
-    const tagConditions = normalizedTagFilters.map(
-      () =>
-        "EXISTS (SELECT 1 FROM note_tags t WHERE t.note_id = n.id AND t.user_id = n.user_id AND t.tag_normalized = ?)",
-    );
-    conditions.push(`(${tagConditions.join(tagMode === "any" ? " OR " : " AND ")})`);
-    params.push(...normalizedTagFilters);
-  }
   // Read the cursor revision, title matches and ranked rows from one snapshot.
   const searchResult = parsedSearch
     ? database.transaction(() => {
@@ -231,8 +222,38 @@ export function listNotes(database: SqliteDatabase, userId: string, input: NoteL
       revision,
     );
   }
-  const totalWhere = conditions.join(" AND ") || "1";
-  const totalParams = [...params];
+  if (normalizedTagFilters.length) {
+    const tagConditions = normalizedTagFilters.map(
+      () =>
+        "EXISTS (SELECT 1 FROM note_tags t WHERE t.note_id = n.id AND t.user_id = n.user_id AND t.tag_normalized = ?)",
+    );
+    conditions.push(`(${tagConditions.join(tagMode === "any" ? " OR " : " AND ")})`);
+    params.push(...normalizedTagFilters);
+  }
+  // SQLite otherwise scans all active notes even for an empty favorites list.
+  const source =
+    view === "favorites" && !created && !filterNotebookIds.length
+      ? "notes n INDEXED BY idx_notes_user_favorites_updated"
+      : "notes n";
+  let total: number | null = null;
+  if (includeTotal) {
+    // Count visible notes without probing the thumbnail table. A fixed notebook
+    // needs one ownership check, otherwise enumerate the user's notebooks once.
+    const countFrom = filterNotebookIds.length
+      ? `${source} JOIN notebooks b ON b.id = n.notebook_id AND b.user_id = n.user_id`
+      : source;
+    const ownership = filterNotebookIds.length
+      ? ""
+      : " AND n.notebook_id IN (SELECT id FROM notebooks WHERE user_id = ?)";
+    const row = first<{ count: number }>(
+      database,
+      `SELECT COUNT(*) AS count FROM ${countFrom} WHERE ${conditions.join(" AND ")}${ownership}`,
+      ...params,
+      ...(filterNotebookIds.length ? [] : [userId]),
+    );
+    total = Number(row?.count ?? 0);
+    if (!total) return { notes: [], total };
+  }
   if (cursor) {
     if (sort === "relevance") {
       if (typeof cursor.value !== "number" || !Number.isFinite(cursor.value))
@@ -248,28 +269,13 @@ export function listNotes(database: SqliteDatabase, userId: string, input: NoteL
     }
   }
   const where = conditions.join(" AND ") || "1";
-  const totalRow = includeTotal
-    ? first<{ count: number }>(
-        database,
-        `SELECT COUNT(*) AS count FROM ${from} WHERE ${totalWhere}`,
-        ...totalParams,
-      )
-    : null;
-  const matchParams: SqlValue[] = [];
-  let matchSelect = "";
-  if (includeMatch && searchTokens.length) {
-    matchSelect =
-      ", search_snippet(COALESCE(n.search_text, n.content_markdown), ?) AS match_snippet";
-    matchParams.push(JSON.stringify(searchTokens));
-  }
   const listStatement = database.query(`
-    SELECT ${NOTE_LIST_SELECT}, 0 AS relevance_score ${matchSelect}
-    FROM ${from} WHERE ${where} ORDER BY ${sort === "relevance" ? "n.id ASC" : noteListOrder(sort)} LIMIT ?
+    SELECT ${NOTE_LIST_SELECT}, 0 AS relevance_score
+    FROM ${source} ${NOTE_DETAIL_JOINS} WHERE ${where} ORDER BY ${sort === "relevance" ? "n.id ASC" : noteListOrder(sort)} LIMIT ?
   `);
-  const rows = listStatement.all(...matchParams, ...params, pageLimit + 1) as (NoteRow & {
+  const rows = listStatement.all(...params, pageLimit + 1) as (NoteRow & {
     tags_json: string;
     relevance_score: number;
-    match_snippet?: string;
   })[];
   return buildNoteListPage(
     rows,
@@ -280,6 +286,6 @@ export function listNotes(database: SqliteDatabase, userId: string, input: NoteL
     normalizedTagFilters,
     includeMatch,
     includeTotal,
-    includeTotal ? Number(totalRow?.count ?? 0) : null,
+    total,
   );
 }

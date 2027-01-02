@@ -14,8 +14,7 @@ function searchPattern(term: string) {
     return cached;
   }
 
-  const hasNonAscii = /[^\x00-\x7F]/.test(term);
-  const pattern = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), hasNonAscii ? "iu" : "i");
+  const pattern = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "iu");
   if (searchPatterns.size >= SEARCH_PATTERN_CACHE_LIMIT)
     searchPatterns.delete(searchPatterns.keys().next().value!);
   searchPatterns.set(term, pattern);

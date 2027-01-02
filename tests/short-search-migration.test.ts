@@ -15,6 +15,15 @@ test("stores each distinct short term once per note", () => {
   );
 });
 
+test("short index preserves Unicode pairs, order and field boundaries", () => {
+  const { tokens } = buildShortSearchTokens("Kſ", "Ks𠮷😀𠮷");
+  expect(tokens.split(" ")).toEqual(
+    ["k", "s", "ks", "𠮷", "s𠮷", "😀", "𠮷😀", "😀𠮷"].map(shortSearchToken),
+  );
+  expect(buildShortSearchTokens("", "😀".repeat(40000)).truncated).toBe(false);
+  expect(buildShortSearchTokens("", "😀".repeat(40000) + "a").truncated).toBe(true);
+});
+
 test("reopening resumes an interrupted full-text rebuild", async () => {
   const directory = await mkdtemp(join(tmpdir(), "xiangying-search-recovery-"));
   const path = join(directory, "notes.sqlite");
