@@ -25,11 +25,25 @@ function measureNextPage(query: string) {
   console.log(JSON.stringify({ query, page: 2, p95Ms: +times[18]!.toFixed(2) }));
 }
 
-function measure(size: number, query: string, expected: number, view = "all") {
+function measure(
+  size: number,
+  query: string,
+  expected: number,
+  view = "all",
+  tags?: string[],
+  tagMode?: "all" | "any",
+) {
   const samples: number[] = [];
   for (let run = 0; run < 22; run++) {
     const start = performance.now();
-    const page = listNotes(db, "bench", { query, view, includeMatch: true, includeTotal: true });
+    const page = listNotes(db, "bench", {
+      query,
+      view,
+      tags,
+      tagMode,
+      includeMatch: true,
+      includeTotal: true,
+    });
     if (run >= 2) samples.push(performance.now() - start);
     assert.ok("notes" in page, query);
     assert.equal(page.total, expected, query);
@@ -41,6 +55,9 @@ function measure(size: number, query: string, expected: number, view = "all") {
       size,
       view,
       query,
+      tags,
+      tagMode,
+      p50Ms: +samples[9].toFixed(2),
       p95Ms: +samples[Math.ceil(samples.length * 0.95) - 1].toFixed(2),
     }),
   );
@@ -85,6 +102,15 @@ try {
   measure(count, "", count);
   measure(count, "", 0, "favorites");
   for (const query of ["", "项目", "李明"]) measureNextPage(query);
+  db.exec(`
+    INSERT INTO note_tags SELECT id,user_id,'every','every',0 FROM notes;
+    INSERT INTO note_tags SELECT id,user_id,'rare','rare',1 FROM notes WHERE rowid % 1000 = 0;
+    INSERT INTO note_tags SELECT id,user_id,'even','even',2 FROM notes WHERE rowid % 2 = 0;
+    INSERT INTO note_tags SELECT id,user_id,'most','most',3 FROM notes WHERE rowid % 10 != 0;
+  `);
+  measure(count, "", 50, "all", ["every", "rare"]);
+  measure(count, "", 20000, "all", ["most", "even"]);
+  measure(count, "", 50000, "all", ["most", "even"], "any");
   const target = createNote(db, "bench", "bench", "旧题", "");
   db.transaction(() => {
     for (let i = 0; i < 1000; i++)

@@ -18,6 +18,7 @@ import { operationError } from "./operation-error";
 import {
   buildOptimizedNoteListPlan,
   buildNoteListPage,
+  coversActiveNotes,
   decodeNoteListCursor,
   hasMatchingLinkTitles,
   noteListOrder,
@@ -173,7 +174,13 @@ export function listNotes(database: SqliteDatabase, userId: string, input: NoteL
         if (cursor && sort === "relevance" && cursor.revision !== revision) {
           return operationError("SEARCH_CURSOR_STALE", "笔记搜索索引已变化，请从第一页重新搜索");
         }
+        const matchAll =
+          sort !== "relevance" &&
+          view !== "trash" &&
+          searchTokens.length === 1 &&
+          coversActiveNotes(database, searchTokens[0], parsedSearch.directTokens.length > 0);
         const plan = buildOptimizedNoteListPlan({
+          matchAll,
           userId: userId,
           view: view as NoteView,
           sort,
@@ -188,12 +195,14 @@ export function listNotes(database: SqliteDatabase, userId: string, input: NoteL
           cursor: cursor ? { value: cursor.value, id: cursor.id } : null,
           includeTotal,
           includeMatch,
-          includeLinkTitles: hasMatchingLinkTitles(
-            database,
-            userId,
-            parsedSearch.ftsTokens,
-            parsedSearch.directTokens,
-          ),
+          includeLinkTitles:
+            !matchAll &&
+            hasMatchingLinkTitles(
+              database,
+              userId,
+              parsedSearch.ftsTokens,
+              parsedSearch.directTokens,
+            ),
         });
         if (!plan) return null;
         const resultRows = database.query(plan.sql).all(...plan.params) as (NoteRow & {
@@ -222,70 +231,146 @@ export function listNotes(database: SqliteDatabase, userId: string, input: NoteL
       revision,
     );
   }
-  if (normalizedTagFilters.length) {
-    const tagConditions = normalizedTagFilters.map(
+  const planTags =
+    includeTotal && normalizedTagFilters.length > 0 && view === "all" && !created && !notebookId;
+  const readPage = () => {
+    // SQLite otherwise scans all active notes even for an empty favorites list.
+    let source =
+      view === "favorites" && !created && !filterNotebookIds.length
+        ? "notes n INDEXED BY idx_notes_user_favorites_updated"
+        : "notes n";
+    const plan: TagScan = planTags
+      ? planTagScan(database, userId, normalizedTagFilters, tagMode)
+      : { kind: "probe", tags: normalizedTagFilters };
+    if (plan.kind === "empty") return { notes: [], total: 0 };
+    if (plan.kind === "seed") {
+      source = "note_tags seed CROSS JOIN notes n ON n.id = seed.note_id";
+      conditions.push("seed.user_id = ? AND seed.tag_normalized = ?");
+      params.push(userId, plan.seed);
+    }
+    const { tags } = plan;
+    const probes = tags.map(
       () =>
         "EXISTS (SELECT 1 FROM note_tags t WHERE t.note_id = n.id AND t.user_id = n.user_id AND t.tag_normalized = ?)",
     );
-    conditions.push(`(${tagConditions.join(tagMode === "any" ? " OR " : " AND ")})`);
-    params.push(...normalizedTagFilters);
-  }
-  // SQLite otherwise scans all active notes even for an empty favorites list.
-  const source =
-    view === "favorites" && !created && !filterNotebookIds.length
-      ? "notes n INDEXED BY idx_notes_user_favorites_updated"
-      : "notes n";
-  let total: number | null = null;
-  if (includeTotal) {
-    // Count visible notes without probing the thumbnail table. A fixed notebook
-    // needs one ownership check, otherwise enumerate the user's notebooks once.
-    const countFrom = filterNotebookIds.length
-      ? `${source} JOIN notebooks b ON b.id = n.notebook_id AND b.user_id = n.user_id`
-      : source;
-    const ownership = filterNotebookIds.length
-      ? ""
-      : " AND n.notebook_id IN (SELECT id FROM notebooks WHERE user_id = ?)";
-    const row = first<{ count: number }>(
-      database,
-      `SELECT COUNT(*) AS count FROM ${countFrom} WHERE ${conditions.join(" AND ")}${ownership}`,
-      ...params,
-      ...(filterNotebookIds.length ? [] : [userId]),
-    );
-    total = Number(row?.count ?? 0);
-    if (!total) return { notes: [], total };
-  }
-  if (cursor) {
-    if (sort === "relevance") {
-      if (typeof cursor.value !== "number" || !Number.isFinite(cursor.value))
-        return operationError("INVALID_CURSOR", "笔记列表游标无效");
-      conditions.push("(0 > ? OR (0 = ? AND n.id > ?))");
-      params.push(cursor.value, cursor.value, cursor.id);
-    } else {
-      if (typeof cursor.value !== "number" || !Number.isSafeInteger(cursor.value))
-        return operationError("INVALID_CURSOR", "笔记列表游标无效");
-      const column = sort === "created" ? "n.created_at" : "n.updated_at";
-      conditions.push(`(${column}, n.id) < (?, ?)`);
-      params.push(cursor.value, cursor.id);
+    const tagWhere = probes.length
+      ? ` AND (${probes.join(tagMode === "any" ? " OR " : " AND ")})`
+      : "";
+    let total: number | null = null;
+    if (includeTotal) {
+      // Count visible notes without probing the thumbnail table. A fixed notebook
+      // needs one ownership check, otherwise enumerate the user's notebooks once.
+      const countFrom = filterNotebookIds.length
+        ? `${source} JOIN notebooks b ON b.id = n.notebook_id AND b.user_id = n.user_id`
+        : source;
+      const ownership = filterNotebookIds.length
+        ? ""
+        : " AND n.notebook_id IN (SELECT id FROM notebooks WHERE user_id = ?)";
+      // Merge sorted note IDs for dense counts. For the page itself the date
+      // index can stop at LIMIT without materializing every matching ID.
+      const visible = `FROM ${countFrom} WHERE ${conditions.join(" AND ")}${ownership}`;
+      const bindings = filterNotebookIds.length ? params : [...params, userId];
+      const countRows = (from: string, values: SqlValue[]) =>
+        database
+          .query<{ count: number }, SqlValue[]>(`SELECT count(*) AS count ${from}`)
+          .get(...values)!.count;
+      if (plan.kind === "merge") {
+        const ids = tags.map(
+          () => "SELECT note_id FROM note_tags WHERE user_id=? AND tag_normalized=?",
+        );
+        const mergedIds =
+          ids.join(tagMode === "all" ? " INTERSECT " : " UNION ") + " ORDER BY note_id";
+        const tagParams = tags.flatMap((tag) => [userId, tag]);
+        // When every note is visible, the FK already proves membership. Stream
+        // the merge directly into COUNT rather than rebuilding an IN index.
+        total =
+          countRows(visible, bindings) === plan.noteCount
+            ? (plan.singleHits ?? countRows(`FROM (${mergedIds})`, tagParams))
+            : countRows(`${visible} AND n.id IN (${mergedIds})`, [...bindings, ...tagParams]);
+      } else {
+        total = countRows(visible + tagWhere, [...bindings, ...tags]);
+      }
+      if (!total) return { notes: [], total };
     }
-  }
-  const where = conditions.join(" AND ") || "1";
-  const listStatement = database.query(`
-    SELECT ${NOTE_LIST_SELECT}, 0 AS relevance_score
-    FROM ${source} ${NOTE_DETAIL_JOINS} WHERE ${where} ORDER BY ${sort === "relevance" ? "n.id ASC" : noteListOrder(sort)} LIMIT ?
-  `);
-  const rows = listStatement.all(...params, pageLimit + 1) as (NoteRow & {
-    tags_json: string;
-    relevance_score: number;
-  })[];
-  return buildNoteListPage(
-    rows,
-    pageLimit,
-    sort,
-    scope,
-    searchTokens,
-    normalizedTagFilters,
-    includeMatch,
-    includeTotal,
-    total,
+    if (cursor) {
+      if (sort === "relevance") {
+        if (typeof cursor.value !== "number" || !Number.isFinite(cursor.value))
+          return operationError("INVALID_CURSOR", "笔记列表游标无效");
+        conditions.push("(0 > ? OR (0 = ? AND n.id > ?))");
+        params.push(cursor.value, cursor.value, cursor.id);
+      } else {
+        if (typeof cursor.value !== "number" || !Number.isSafeInteger(cursor.value))
+          return operationError("INVALID_CURSOR", "笔记列表游标无效");
+        const column = sort === "created" ? "n.created_at" : "n.updated_at";
+        conditions.push(`(${column}, n.id) < (?, ?)`);
+        params.push(cursor.value, cursor.id);
+      }
+    }
+    const where = conditions.join(" AND ") + tagWhere;
+    const listStatement = database.query(`
+      SELECT ${NOTE_LIST_SELECT}, 0 AS relevance_score
+      FROM ${source} ${NOTE_DETAIL_JOINS} WHERE ${where}
+      ORDER BY ${sort === "relevance" ? "n.id ASC" : noteListOrder(sort)} LIMIT ?
+    `);
+    const rows = listStatement.all(...params, ...tags, pageLimit + 1) as (NoteRow & {
+      tags_json: string;
+      relevance_score: number;
+    })[];
+    return buildNoteListPage(
+      rows,
+      pageLimit,
+      sort,
+      scope,
+      searchTokens,
+      normalizedTagFilters,
+      includeMatch,
+      includeTotal,
+      total,
+    );
+  };
+  return planTags ? database.transaction(readPage)() : readPage();
+}
+
+type TagScan =
+  | { kind: "empty" }
+  | { kind: "probe"; tags: string[] }
+  | { kind: "merge"; tags: string[]; noteCount: number; singleHits?: number }
+  | { kind: "seed"; seed: string; tags: string[] };
+
+// Plan from the covering index in the same snapshot as the page. A tag
+// covers every note only if its distinct FK count equals ALL notes, including
+// trash and other owners. The visibility checks always remain in the query.
+function planTagScan(
+  database: SqliteDatabase,
+  userId: string,
+  tags: string[],
+  mode: "all" | "any",
+): TagScan {
+  const { count } = database
+    .query<{ count: number }, []>("SELECT count(*) AS count FROM notes")
+    .get()!;
+  const frequency = database.query<{ hits: number }, [string, string]>(
+    "SELECT count(*) AS hits FROM note_tags WHERE user_id=? AND tag_normalized=?",
   );
+  const ranked = tags
+    .map((tag) => ({ tag, hits: frequency.get(userId, tag)!.hits }))
+    .sort((a, b) => a.hits - b.hits);
+  if (mode === "any") ranked.reverse();
+  const first = ranked[0];
+  if (!first.hits) return { kind: "empty" };
+  if (mode === "any" && first.hits === count) return { kind: "probe", tags: [] };
+  const remaining = ranked
+    .filter(({ hits }) => (mode === "all" ? hits < count : hits > 0))
+    .map(({ tag }) => tag);
+  if (!remaining.length) return { kind: "probe", tags: [] };
+  // Compare random UUID lookups with one index scan. A union cannot be
+  // driven by just one tag unless all other terms were empty.
+  if ((mode === "all" || remaining.length === 1) && first.hits * Math.log2(count + 1) < count)
+    return { kind: "seed", seed: first.tag, tags: remaining.slice(1) };
+  return {
+    kind: "merge",
+    tags: remaining,
+    noteCount: count,
+    singleHits: remaining.length === 1 ? first.hits : undefined,
+  };
 }

@@ -83,6 +83,70 @@ test("favorite totals follow notebook ownership across pages and sorts", async (
   }
 });
 
+test("full coverage preserves snippets, paging, filters and gaps in the posting list", async () => {
+  const f = await fixture();
+  try {
+    f.create("first", "项目进度 #one");
+    const gap = f.create("missing", "other");
+    const last = f.create("last", "项目进度 #two");
+    const search = async (query: string, extra = "") =>
+      (await f.list(`query=${query}&includeMatch=1&limit=1${extra}`)).json();
+    for (const query of ["项目", "项目进度"]) expect((await search(query)).total).toBe(2);
+    expect((await f.update(gap, { version: 1, deleted: true })).status).toBe(200);
+    for (const query of ["项目", "项目进度"]) {
+      const first = await search(query);
+      expect(first.total).toBe(2);
+      expect(first.notes[0].match.snippet).toContain("项目进度");
+      const next = await search(query, "&includeTotal=0&cursor=" + first.nextCursor);
+      expect(next.total).toBeUndefined();
+      expect(next.notes).toHaveLength(1);
+      expect(next.notes[0].id).not.toBe(first.notes[0].id);
+      const tagged = await search(query, "&tag=two");
+      expect(tagged.total).toBe(1);
+      expect(tagged.notes[0].id).toBe(last);
+      expect((await search(query, "&view=trash")).total).toBe(0);
+    }
+  } finally {
+    await waitForOrphanAssetCleanup(f.database);
+    f.database.close();
+  }
+});
+
+test("tag counts and page contents agree for both sparse and dense intersections", async () => {
+  const f = await fixture();
+  try {
+    for (let i = 0; i < 24; i++)
+      f.create(
+        String(i),
+        [
+          "#every",
+          i % 2 === 0 ? "#even" : "",
+          i % 3 === 0 ? "#third" : "",
+          i === 0 ? "#rare" : "",
+        ].join(" "),
+      );
+    for (const [filter, count] of [
+      ["tags=every&tags=rare", 1],
+      ["tags=rare&tags=even", 1],
+      ["tags=even&tags=third", 4],
+      ["tags=even&tags=third&tagMode=any", 16],
+      ["tags=missing&tags=rare&tagMode=any", 1],
+      ["tags=missing&tags=every&tagMode=any", 24],
+      ["tags=missing&tags=every", 0],
+    ] as const) {
+      const page = await (await f.list(filter + "&includeMatch=1")).json();
+      expect(page.total).toBe(count);
+      expect(page.notes).toHaveLength(count);
+      if (count) expect(page.notes[0].match.field).toBe("tag");
+      const uncounted = await (await f.list(filter + "&includeMatch=1&includeTotal=0")).json();
+      expect(page.notes).toEqual(uncounted.notes);
+    }
+  } finally {
+    await waitForOrphanAssetCleanup(f.database);
+    f.database.close();
+  }
+});
+
 test("search totals stay accurate for empty results and exhausted cursors", async () => {
   const f = await fixture();
   try {

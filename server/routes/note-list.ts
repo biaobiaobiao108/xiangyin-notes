@@ -55,6 +55,31 @@ function linkTitleLookup(titleIndex: "notes_fts" | "notes_title_short_fts") {
   `;
 }
 
+// Merge rowids in order and stop at the first gap. Separate EXCEPTs keep
+// both FTS cursors streaming. A gap falls back to the complete search,
+// including matches from overflow text and linked titles.
+export function coversActiveNotes(database: SqliteDatabase, term: string, short: boolean) {
+  const active = "SELECT rowid FROM notes NOT INDEXED WHERE deleted_at IS NULL";
+  if (short) {
+    const token = shortSearchToken(term);
+    return !database
+      .query(
+        `${active}
+      EXCEPT SELECT rowid FROM notes_short_fts WHERE notes_short_fts MATCH ?
+      EXCEPT SELECT rowid FROM notes_title_short_fts WHERE notes_title_short_fts MATCH ?
+      ORDER BY 1 LIMIT 1`,
+      )
+      .get(token, token);
+  }
+  return !database
+    .query(
+      `${active}
+      EXCEPT SELECT rowid FROM notes_fts WHERE notes_fts MATCH ?
+      ORDER BY 1 LIMIT 1`,
+    )
+    .get(buildFtsMatchQuery([term]));
+}
+
 export function hasMatchingLinkTitles(
   database: SqliteDatabase,
   userId: string,
@@ -93,6 +118,7 @@ export function buildOptimizedNoteListPlan(input: {
   includeTotal: boolean;
   includeMatch: boolean;
   includeLinkTitles: boolean;
+  matchAll: boolean;
 }): OptimizedNoteListPlan | null {
   const {
     userId,
@@ -100,8 +126,7 @@ export function buildOptimizedNoteListPlan(input: {
     sort,
     notebookIds,
     searchTokens,
-    ftsTokens,
-    shortTokens,
+    matchAll,
     normalizedTagFilters,
     tagMode,
     pageLimit,
@@ -110,6 +135,8 @@ export function buildOptimizedNoteListPlan(input: {
     includeMatch,
     includeLinkTitles,
   } = input;
+  const ftsTokens = matchAll ? [] : input.ftsTokens;
+  const shortTokens = matchAll ? [] : input.shortTokens;
   if (searchTokens.length === 0) return null;
 
   const noteConditions = [
@@ -208,14 +235,15 @@ export function buildOptimizedNoteListPlan(input: {
     ? `${scoreExpression || "0"} AS score`
     : `n.${sortColumn} AS sort_value`;
   // Keep short-word hits on the outer side. SQLite otherwise walks every active note to probe a temporary index.
-  const candidateFrom = trashSearch
-    ? "notes n"
-    : usesFts
-      ? "notes_fts JOIN notes n ON n.rowid = notes_fts.rowid"
-      : `short_matches_0 short_source ${view === "all" && !notebookIds.length ? "CROSS JOIN" : "JOIN"} notes n ON n.rowid = short_source.rowid`;
+  const candidateFrom =
+    trashSearch || matchAll
+      ? "notes n"
+      : usesFts
+        ? "notes_fts JOIN notes n ON n.rowid = notes_fts.rowid"
+        : `short_matches_0 short_source ${view === "all" && !notebookIds.length ? "CROSS JOIN" : "JOIN"} notes n ON n.rowid = short_source.rowid`;
   const directCteName = includeLinkTitles ? "direct_candidates" : "candidates";
   // Preserve shared candidates and evaluate bm25 inside the FTS query.
-  const materialize = includeTotal || includeLinkTitles || (isRanked && usesFts);
+  const materialize = (includeTotal && !matchAll) || includeLinkTitles || (isRanked && usesFts);
   const candidateCte = `${directCteName} AS ${materialize ? "MATERIALIZED" : "NOT MATERIALIZED"} (
     SELECT n.rowid AS note_rowid, n.id AS note_id, ${candidateValue}, NULL AS matched_link_title
     FROM ${candidateFrom}
