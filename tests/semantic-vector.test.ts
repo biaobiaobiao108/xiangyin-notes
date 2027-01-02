@@ -19,6 +19,13 @@ test("float32 bytes round-trip through the SQLite blob shape", () => {
   expect(dotFloat32(vector, vector)).toBeCloseTo(0.3, 6);
 });
 
+test("unaligned Buffer views decode only the selected bytes", () => {
+  const bytes = Buffer.alloc(10);
+  bytes.writeFloatLE(0.5, 1);
+  bytes.writeFloatLE(-2, 5);
+  expect([...toFloat32(bytes.subarray(1, 9))]).toEqual([0.5, -2]);
+});
+
 test("rejects invalid vectors before they reach the index", () => {
   expect(() => quantizeVector(Float32Array.from([0, 0]))).toThrow("向量长度无效");
   expect(() => quantizeVector(Float32Array.from([Number.NaN]))).toThrow("非有限值");

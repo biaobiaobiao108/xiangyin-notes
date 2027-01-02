@@ -2,12 +2,13 @@ export function toFloat32(bytes: Uint8Array) {
   if (bytes.byteLength % Float32Array.BYTES_PER_ELEMENT !== 0) throw new Error("向量字节长度无效");
   return bytes.byteOffset % Float32Array.BYTES_PER_ELEMENT === 0
     ? new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4)
-    : new Float32Array(bytes.slice().buffer);
+    : new Float32Array(new Uint8Array(bytes).buffer);
 }
 
 export function quantizeVector(vector: Float32Array) {
   let maximum = 0;
-  for (const value of vector) {
+  for (let index = 0; index < vector.length; index++) {
+    const value = vector[index];
     if (!Number.isFinite(value)) throw new Error("向量包含非有限值");
     maximum = Math.max(maximum, Math.abs(value));
   }
@@ -37,12 +38,10 @@ export function dotInt8(query: Float32Array, candidate: Int8Array) {
 
 export function squaredNorm(vector: Float32Array) {
   let norm = 0;
-  for (const value of vector) norm += value * value;
+  for (let i = 0; i < vector.length; i++) norm += vector[i] * vector[i];
   return norm;
 }
 
 export function float32InvNorm(values: Float32Array) {
-  let norm = 0;
-  for (const value of values) norm += value * value;
-  return 1 / Math.sqrt(norm);
+  return 1 / Math.sqrt(squaredNorm(values));
 }

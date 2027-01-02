@@ -1,3 +1,6 @@
+import { buildShortSearchTokens } from "../server/note-search";
+import { squaredNorm, quantizeVector } from "../server/semantic-vector";
+import { countTextStats } from "../shared/text-stats";
 import { calendarDayFormatter } from "../server/routes/memo-list";
 import { createXiangyingMarked } from "../shared/markdown-lexer";
 
@@ -35,4 +38,32 @@ for (const rows of [1_000, 10_000, 50_000]) {
   });
 }
 
-export {};
+function sample(label: string, operation: () => void) {
+  const samples: number[] = [];
+  for (let run = -6; run < 21; run++) {
+    const start = performance.now();
+    operation();
+    if (run >= 0) samples.push(performance.now() - start);
+  }
+  samples.sort((a, b) => a - b);
+  console.log(label, { p50Ms: +samples[10].toFixed(3), p95Ms: +samples[19].toFixed(3) });
+}
+
+const plain = "一段中文，测试 Apple 42。".repeat(6000);
+for (const text of [plain, plain + "✨", "👨‍👩‍👦中文café".repeat(1000)]) {
+  sample(`Text stats (${text.length} chars)`, () => countTextStats(text));
+}
+const repeated = plain.slice(0, 40000);
+const varied = Array.from({ length: 40000 }, (_, i) =>
+  String.fromCharCode(0x4e00 + (i % 2400)),
+).join("");
+sample("Short index (40k repeated)", () => buildShortSearchTokens("", repeated));
+sample("Short index (40k varied)", () => buildShortSearchTokens("", varied));
+
+const vector = Float32Array.from({ length: 16384 }, (_, i) => Math.sin(i));
+sample("Squared norm (64 × 16384)", () => {
+  for (let i = 0; i < 64; i++) squaredNorm(vector);
+});
+sample("Quantize (64 × 16384)", () => {
+  for (let i = 0; i < 64; i++) quantizeVector(vector);
+});
