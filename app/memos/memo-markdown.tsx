@@ -13,11 +13,7 @@ import { isMermaidLanguage } from "../mermaid/protocol";
 import { copyPlainText } from "../ui/clipboard";
 import { readColumnWidthsFromDelimiter } from "../editor/table-extensions";
 import type { RendererObject, Token, Tokens } from "marked";
-import {
-  createXiangyingMarked,
-  findWikiLinkStart,
-  tokenizeWikiLink,
-} from "../../shared/markdown-lexer";
+import { createXiangyingMarked, tokenizeWikiLink } from "../../shared/markdown-lexer";
 import { findTagRanges } from "../../shared/tags";
 import { findLongTextRuns } from "../../shared/long-text-wrap";
 
@@ -178,7 +174,6 @@ memoMarked.use({
     {
       name: "wikiLink",
       level: "inline",
-      start: findWikiLinkStart,
       tokenizer: tokenizeWikiLink,
       renderer(token) {
         const { label, alias } = token as unknown as { label?: string; alias?: string };

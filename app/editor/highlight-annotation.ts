@@ -1,3 +1,4 @@
+import { nativeMarkdownBoundary } from "./markdown-config";
 import { Mark, mergeAttributes, type MarkdownToken } from "@tiptap/core";
 import type { DOMOutputSpec, Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { createUuid } from "../uuid";
@@ -148,7 +149,7 @@ export const NoteHighlight = Mark.create({
   markdownTokenizer: {
     name: "noteHighlight",
     level: "inline",
-    start: "<mark",
+    start: nativeMarkdownBoundary,
     tokenize(source, _tokens, lexer) {
       return tokenizeInlineHtmlTag(source, "mark", "noteHighlight", lexer);
     },
@@ -224,7 +225,7 @@ export const NoteAnnotation = Mark.create({
   markdownTokenizer: {
     name: "noteAnnotation",
     level: "inline",
-    start: "<span data-annotation-id=",
+    start: nativeMarkdownBoundary,
     tokenize(source, _tokens, lexer) {
       return tokenizeInlineHtmlTag(source, "span", "noteAnnotation", lexer, "data-annotation-id");
     },

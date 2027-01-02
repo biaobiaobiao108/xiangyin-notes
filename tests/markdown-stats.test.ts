@@ -3,7 +3,8 @@ import { Editor } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import TaskList from "@tiptap/extension-task-list";
 import TaskItem from "@tiptap/extension-task-item";
-import { lexXiangyingMarkdown } from "../shared/markdown-lexer";
+import { Marked } from "marked";
+import { createXiangyingMarked, lexXiangyingMarkdown } from "../shared/markdown-lexer";
 import { countMarkdownStats } from "../shared/markdown-stats";
 import { countTextStats } from "../shared/text-stats";
 import { preserveEscapedHashtagsForEditor } from "../shared/tags";
@@ -64,6 +65,32 @@ describe("shared text counting", () => {
     expect(countTextStats("#\u2060标签 word\u2060run")).toEqual(countTextStats("#标签 wordrun"));
     expect(countTextStats("🇨🇳🇺🇸1️⃣2️⃣")).toEqual({ wordCount: 4, characterCount: 4 });
   });
+});
+
+test("list tokens agree with Marked for simple lists and ambiguous continuations", () => {
+  const standard = new Marked();
+  for (const source of [
+    "- 甲\n- 乙\n\n## 标题",
+    "* a **strong**\n* b [link][ref]\n\n[ref]: https://example.org",
+    "+ a\n+ b\n",
+    "- a\n\n- b",
+    "- a\n  - child\n- b",
+    "- a\n- [x] done",
+    "- a\n- b\ncontinuation",
+    "- a  \n- b\n\n    code",
+    "- a\n- b\n\n  more",
+    "- a\n- b\n\n1. numbered",
+  ])
+    expect(lexXiangyingMarkdown(source)).toEqual(standard.lexer(source));
+});
+
+test("extension boundaries leave GFM email addresses and escaped quotes intact", () => {
+  expect(createXiangyingMarked().parse("联系 a_b@example.org")).toContain(
+    'href="mailto:a_b@example.org"',
+  );
+  const escaped = "\\> [!TIP]\n> 正文";
+  expect(countMarkdownStats(escaped).wordCount).toBe(3);
+  expect(countHeadlessDocument(escaped).wordCount).toBe(3);
 });
 
 describe("Markdown statistics", () => {

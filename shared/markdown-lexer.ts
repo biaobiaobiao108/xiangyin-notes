@@ -1,11 +1,7 @@
-import { Marked } from "marked";
+import { Marked, type Tokenizer, type Tokens } from "marked";
 import { decodeWikiLinkComponent, WIKI_LINK_PATTERN } from "./wiki-links";
 import { maskHtmlAttributeValues } from "./markdown-attributes";
 import { normalizeNoteId } from "./note-id";
-
-export function findWikiLinkStart(source: string) {
-  return source.indexOf("[[");
-}
 
 const wikiLinkPrefix = new RegExp(`^(?:${WIKI_LINK_PATTERN.source})`, "i");
 
@@ -20,11 +16,6 @@ export function tokenizeWikiLink(source: string) {
     label: match[2] ? decodeWikiLinkComponent(match[2]) : undefined,
     alias: match[3] ? decodeWikiLinkComponent(match[3]) : undefined,
   };
-}
-
-export function findCalloutStart(source: string) {
-  if (!source.includes(">")) return -1;
-  return source.search(/^ {0,3}>[ \t]*\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/im);
 }
 
 export function tokenizeCallout<T>(source: string, blockTokens: (body: string) => T[]) {
@@ -61,20 +52,40 @@ const UND_STRONG_RE = /^__(?!_|\s)((?:\\.|(?!__)(?:[^\n\r\\]|\r?\n(?!\r?\n)))+?)
 const UND_EM_CJK_RE =
   /^_(?!_|\s)((?:\\.|(?!_)(?:[^\n\r\\]|\r?\n(?!\r?\n)))+?)(?<!_|\s)_(?=[\p{Script=Han}\u3000-\u303f\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65])/u;
 
+// A tight list of single-line paragraphs has no nested block grammar.
+// Leave ambiguous boundaries, indentation, tasks and lazy continuations to Marked.
+function flatList(this: Tokenizer, src: string): Tokens.List | false {
+  if (!this.lexer.state.top || !/^[-+*] /.test(src)) return false;
+  const match = /^([-+*]) \p{L}[^\t\n]*(?:\n\1 \p{L}[^\t\n]*)*(?=$|\n+$|\n{2,}(?!\1)[^\s])/u.exec(
+    src,
+  );
+  if (!match || /\s$/mu.test(match[0])) return false;
+  const lines = match[0].split("\n");
+  const items = lines.map((line, index): Tokens.ListItem => {
+    const text = line.slice(2);
+    return {
+      type: "list_item",
+      raw: index < lines.length - 1 ? line + "\n" : line,
+      task: false,
+      loose: false,
+      text,
+      tokens: [{ type: "text", raw: text, text, tokens: this.lexer.inline(text) }],
+    };
+  });
+  return { type: "list", raw: match[0], ordered: false, start: "", loose: false, items };
+}
+
 export function createXiangyingMarked() {
   return new Marked({
+    tokenizer: { list: flatList },
+    // Marked already stops inline text at * and _. Searching every remaining
+    // suffix here would be quadratic and can split GFM email addresses.
     extensions: [
       {
         name: "strong",
         level: "inline",
-        start(src: string) {
-          const star = src.indexOf("**");
-          const under = src.indexOf("__");
-          if (star === -1) return under;
-          if (under === -1) return star;
-          return Math.min(star, under);
-        },
         tokenizer(src: string, tokens: Array<{ type?: string; raw?: string; text?: string }>) {
+          if (!src.startsWith("**") && !src.startsWith("__")) return;
           if (src.startsWith("__")) {
             const prev = tokens?.[tokens.length - 1];
             if (
@@ -99,9 +110,6 @@ export function createXiangyingMarked() {
       {
         name: "em",
         level: "inline",
-        start(src: string) {
-          return src.indexOf("_");
-        },
         tokenizer(src: string, tokens: Array<{ type?: string; raw?: string; text?: string }>) {
           if (!src.startsWith("_")) return;
           const prev = tokens?.[tokens.length - 1];

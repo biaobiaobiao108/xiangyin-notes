@@ -1,4 +1,5 @@
-import { findCalloutStart, tokenizeCallout } from "../../shared/markdown-lexer";
+import { nativeMarkdownBoundary } from "./markdown-config";
+import { tokenizeCallout } from "../../shared/markdown-lexer";
 import { Node, type Editor, type MarkdownToken } from "@tiptap/core";
 import type { DOMOutputSpec } from "@tiptap/pm/model";
 import { Plugin, type EditorState } from "@tiptap/pm/state";
@@ -136,7 +137,7 @@ export const CalloutNode = Node.create({
   markdownTokenizer: {
     name: "callout",
     level: "block",
-    start: findCalloutStart,
+    start: nativeMarkdownBoundary,
     tokenize(source, _tokens, lexer) {
       return tokenizeCallout(source, (body) => lexer.blockTokens(body));
     },

@@ -1,5 +1,6 @@
 import { buildShortSearchTokens } from "../server/note-search";
 import { squaredNorm, quantizeVector } from "../server/semantic-vector";
+import { countMarkdownStats } from "../shared/markdown-stats";
 import { countTextStats } from "../shared/text-stats";
 import { calendarDayFormatter } from "../server/routes/memo-list";
 import { createXiangyingMarked } from "../shared/markdown-lexer";
@@ -25,6 +26,11 @@ for (const length of [50_000, 200_000, 500_000, 1_000_000]) {
     marked.parse(markdown);
   });
 }
+
+const inline = "中文**强调**文字 ".repeat(30000);
+const lateCallout = "这是一段话。\n\n".repeat(40000) + "> [!TIP]\n> 提示";
+measure("330k inline emphasis", () => marked.parse(inline));
+measure("40k paragraphs before callout", () => countMarkdownStats(lateCallout));
 
 console.log("Memo facets");
 const formatDay = calendarDayFormatter("Asia/Shanghai");

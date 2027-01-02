@@ -1,12 +1,6 @@
 import { wikiLinkDisplayText } from "./wiki-links";
 import type { Token } from "marked";
-import {
-  createXiangyingMarked,
-  findCalloutStart,
-  findWikiLinkStart,
-  tokenizeCallout,
-  tokenizeWikiLink,
-} from "./markdown-lexer";
+import { createXiangyingMarked, tokenizeCallout, tokenizeWikiLink } from "./markdown-lexer";
 import { countTextStats } from "./text-stats";
 import { preserveEscapedHashtagsForEditor } from "./tags";
 
@@ -19,11 +13,10 @@ export type MarkdownStats = {
 const statsMarked = createXiangyingMarked();
 statsMarked.use({
   extensions: [
-    { name: "wikiLink", level: "inline", start: findWikiLinkStart, tokenizer: tokenizeWikiLink },
+    { name: "wikiLink", level: "inline", tokenizer: tokenizeWikiLink },
     {
       name: "callout",
       level: "block",
-      start: findCalloutStart,
       tokenizer(source) {
         return tokenizeCallout(source, (body) => this.lexer.blockTokens(body));
       },
@@ -149,6 +142,9 @@ function htmlText(html: string) {
 }
 
 function inlineText(tokens: readonly Token[]): string {
+  const only = tokens[0];
+  if (tokens.length === 1 && only.type === "text" && !only.tokens)
+    return decodeMarkdownText(only.text);
   const parts: string[] = [];
   // Precompute the next matching closing tag. Unclosed tags must not rescan
   // the entire suffix for every token (e.g. pasted runs of <br> or <span>).

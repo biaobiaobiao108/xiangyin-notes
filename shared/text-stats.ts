@@ -14,6 +14,10 @@ const graphemeSegmenter = IntlSegmenter
   ? new IntlSegmenter(undefined, { granularity: "grapheme" })
   : null;
 
+function asciiWord(c: number) {
+  return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
+}
+
 /** Non-whitespace graphemes; Han and emoji count individually, other letters/numbers form runs. */
 export function countTextStats(text: string): TextStats {
   let wordCount = 0;
@@ -23,7 +27,7 @@ export function countTextStats(text: string): TextStats {
     for (let i = start; i < end; i++) {
       const c = text.charCodeAt(i);
       if (c > 32) characterCount++;
-      const word = (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
+      const word = asciiWord(c);
       if ((word && !inWord) || (c >= 0x4e00 && c <= 0x9fff)) wordCount++;
       inWord = word;
     }
@@ -33,7 +37,17 @@ export function countTextStats(text: string): TextStats {
     return { wordCount, characterCount };
   }
   const visit = (grapheme: string) => {
-    if (grapheme === "\u2060") return;
+    if (grapheme.length === 1) {
+      const code = grapheme.charCodeAt(0);
+      if (code === 0x2060) return;
+      if ((code >= 0x4e00 && code <= 0x9fff) || (code >= 32 && code < 127)) {
+        if (code > 32) characterCount++;
+        const word = asciiWord(code);
+        if ((word && !inWord) || code >= 0x4e00) wordCount++;
+        inWord = word;
+        return;
+      }
+    }
     if (/\s/u.test(grapheme)) {
       inWord = false;
       return;

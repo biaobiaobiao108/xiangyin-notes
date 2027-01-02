@@ -1,8 +1,9 @@
+import { nativeMarkdownBoundary } from "./markdown-config";
 import { createContext, useContext, useEffect, useState } from "react";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { InputRule, Node, type Editor } from "@tiptap/core";
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
-import { findWikiLinkStart, tokenizeWikiLink } from "../../shared/markdown-lexer";
+import { tokenizeWikiLink } from "../../shared/markdown-lexer";
 import { formatWikiLink, WIKI_LINK_PATTERN, wikiLinkDisplayText } from "../../shared/wiki-links";
 import { NOTE_ID_PATTERN, normalizeNoteId } from "../../shared/note-id";
 import { api } from "../api";
@@ -184,7 +185,7 @@ export const WikiLinkNode = Node.create({
   markdownTokenizer: {
     name: "wikiLink",
     level: "inline",
-    start: findWikiLinkStart,
+    start: nativeMarkdownBoundary,
     tokenize: tokenizeWikiLink,
   },
 
