@@ -76,6 +76,10 @@ describe("editor metrics", () => {
 
     const insertedHeading = schema.node("heading", null, [schema.text("新标题")]);
     applyAndCompare(state.tr.insert(0, insertedHeading));
+    applyAndCompare(
+      state.tr.insertText("尾", state.doc.content.size - 1).insertText("新".repeat(60), 1),
+    );
+    applyAndCompare(state.tr.insert(0, [insertedHeading, insertedHeading]));
   });
 
   test("builds a hierarchical outline with unique ids", () => {

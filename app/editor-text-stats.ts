@@ -49,35 +49,6 @@ export function countEditorDocumentText(
   return { wordCount, characterCount };
 }
 
-function collectTextBlocks(doc: ProseMirrorNode, from: number, to: number) {
-  const start = Math.max(0, Math.min(from, doc.content.size));
-  const end = Math.max(start, Math.min(to, doc.content.size));
-  const blocks = new Set<ProseMirrorNode>();
-  const addAncestors = (position: number) => {
-    const $position = doc.resolve(position);
-    for (let depth = $position.depth; depth > 0; depth -= 1) {
-      const node = $position.node(depth);
-      if (node.isTextblock) blocks.add(node);
-    }
-  };
-
-  addAncestors(start);
-  addAncestors(end);
-  const $start = doc.resolve(start);
-  if ($start.nodeBefore?.isTextblock) blocks.add($start.nodeBefore);
-  if ($start.nodeAfter?.isTextblock) blocks.add($start.nodeAfter);
-  if (end > start) {
-    doc.nodesBetween(start, end, (node) => {
-      if (node.isTextblock) {
-        blocks.add(node);
-        return false;
-      }
-      return true;
-    });
-  }
-  return blocks;
-}
-
 export function updateEditorDocumentText(
   transaction: Transaction,
   previous: EditorTextStatsSnapshot | null,
@@ -95,39 +66,22 @@ export function updateEditorDocumentText(
   if (!changedRange)
     return { doc: transaction.doc, stats: countEditorDocumentText(transaction.doc, cache) };
 
+  const { from, to } = changedRange;
+  let { wordCount, characterCount } = previous.stats;
+  // A collapsed range inside a paragraph still visits it. At a block boundary
+  // neither neighbour changed. Count positions, since nodes may be shared.
+  function applyRange(doc: ProseMirrorNode, start: number, end: number, sign: number) {
+    doc.nodesBetween(start, end, (node) => {
+      if (!node.isTextblock) return;
+      const stats = getEditorTextBlockStats(node, cache);
+      wordCount += sign * stats.wordCount;
+      characterCount += sign * stats.characterCount;
+      return false;
+    });
+  }
   const inverse = transaction.mapping.invert();
-  const beforeFrom = Math.max(
-    0,
-    Math.min(transaction.before.content.size, inverse.map(changedRange.from, -1)),
-  );
-  const beforeTo = Math.max(
-    beforeFrom,
-    Math.min(transaction.before.content.size, inverse.map(changedRange.to, 1)),
-  );
-  const beforeBlocks = collectTextBlocks(
-    transaction.before,
-    Math.max(0, beforeFrom - 1),
-    Math.min(transaction.before.content.size, beforeTo + 1),
-  );
-  const afterBlocks = collectTextBlocks(
-    transaction.doc,
-    Math.max(0, changedRange.from - 1),
-    Math.min(transaction.doc.content.size, changedRange.to + 1),
-  );
-
-  let wordCount = previous.stats.wordCount;
-  let characterCount = previous.stats.characterCount;
-  for (const block of beforeBlocks) {
-    const stats = getEditorTextBlockStats(block, cache);
-    wordCount -= stats.wordCount;
-    characterCount -= stats.characterCount;
-  }
-  for (const block of afterBlocks) {
-    const stats = countEditorText(getEditorTextBlockContent(block));
-    cache.set(block, stats);
-    wordCount += stats.wordCount;
-    characterCount += stats.characterCount;
-  }
+  applyRange(transaction.before, inverse.map(from, -1), inverse.map(to, 1), -1);
+  applyRange(transaction.doc, from, to, 1);
   return { doc: transaction.doc, stats: { wordCount, characterCount } };
 }
 

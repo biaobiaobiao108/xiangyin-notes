@@ -26,21 +26,13 @@ function rangeTouchesHeading(doc: ProseMirrorNode, from: number, to: number): bo
 }
 
 export function transactionMayChangeOutline(transaction: Transaction): boolean {
-  if (!transaction.docChanged) return false;
   const range = changedDocumentRange(transaction);
-  if (range && rangeTouchesHeading(transaction.doc, range.from, range.to)) return true;
-
-  for (const map of transaction.mapping.maps) {
-    let touchesHeading = false;
-    map.forEach((oldStart, oldEnd, newStart, newEnd) => {
-      if (
-        rangeTouchesHeading(transaction.before, oldStart, oldEnd) ||
-        rangeTouchesHeading(transaction.doc, newStart, newEnd)
-      ) {
-        touchesHeading = true;
-      }
-    });
-    if (touchesHeading) return true;
-  }
-  return false;
+  if (!range) return false;
+  if (rangeTouchesHeading(transaction.doc, range.from, range.to)) return true;
+  const inverse = transaction.mapping.invert();
+  return rangeTouchesHeading(
+    transaction.before,
+    inverse.map(range.from, -1),
+    inverse.map(range.to, 1),
+  );
 }

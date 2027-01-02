@@ -11,15 +11,9 @@ export function changedDocumentRange(
   padding = 0,
 ): ChangedDocumentRange | null {
   if (!transaction.docChanged) return null;
-  let from = transaction.doc.content.size;
-  let to = 0;
-  for (const map of transaction.mapping.maps) {
-    map.forEach((_oldStart, _oldEnd, newStart, newEnd) => {
-      from = Math.min(from, newStart);
-      to = Math.max(to, newEnd);
-    });
-  }
-  if (from > to) return { from: 0, to: transaction.doc.content.size };
+  const range = transaction.changedRange();
+  if (!range) return { from: 0, to: transaction.doc.content.size };
+  const { from, to } = range;
   return {
     from: Math.max(0, from - padding),
     to: Math.min(transaction.doc.content.size, to + padding),

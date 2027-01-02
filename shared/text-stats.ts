@@ -18,47 +18,51 @@ const graphemeSegmenter = IntlSegmenter
 export function countTextStats(text: string): TextStats {
   let wordCount = 0;
   let characterCount = 0;
-  // 常用中英文字符没有组合字形，直接按码元统计，避开逐字 Unicode 正则。
-  if (!/[^\t\r\n -~一-鿿，。！？、；：“”‘’（）《》]/u.test(text)) {
-    let inWord = false;
-    for (let i = 0; i < text.length; i++) {
+  let inWord = false;
+  const countSimple = (start: number, end: number) => {
+    for (let i = start; i < end; i++) {
       const c = text.charCodeAt(i);
       if (c > 32) characterCount++;
       const word = (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
       if ((word && !inWord) || (c >= 0x4e00 && c <= 0x9fff)) wordCount++;
       inWord = word;
     }
+  };
+  if (!/[^\t\r\n -~一-鿿，。！？、；：“”‘’（）《》]/u.test(text)) {
+    countSimple(0, text.length);
     return { wordCount, characterCount };
   }
-  let hasWordRun = false;
-  const flushWordRun = () => {
-    if (hasWordRun) wordCount += 1;
-    hasWordRun = false;
-  };
   const visit = (grapheme: string) => {
-    // Markdown hashtag escaping uses WORD JOINER as an internal marker.
     if (grapheme === "\u2060") return;
     if (/\s/u.test(grapheme)) {
-      flushWordRun();
+      inWord = false;
       return;
     }
-    characterCount += 1;
-    if (HAN_RE.test(grapheme) || EMOJI_RE.test(grapheme)) {
-      flushWordRun();
-      wordCount += 1;
-      return;
-    }
-    if (LETTER_OR_NUMBER_RE.test(grapheme)) {
-      hasWordRun = true;
-      return;
-    }
-    flushWordRun();
+    characterCount++;
+    const individual = HAN_RE.test(grapheme) || EMOJI_RE.test(grapheme);
+    const word = !individual && LETTER_OR_NUMBER_RE.test(grapheme);
+    if (individual || (word && !inWord)) wordCount++;
+    inWord = word;
   };
-  if (graphemeSegmenter) {
-    for (const { segment } of graphemeSegmenter.segment(text)) visit(segment);
-  } else {
-    for (const grapheme of text) visit(grapheme);
+  const countComplex = (value: string) => {
+    if (graphemeSegmenter) {
+      for (const { segment } of graphemeSegmenter.segment(value)) visit(segment);
+    } else {
+      for (const grapheme of value) visit(grapheme);
+    }
+  };
+  // Keep short runs together to avoid repeated Segmenter setup in dense mixed text.
+  // Only split between simple characters. The first and last can join
+  // adjacent Unicode prepend characters, combining marks or keycaps.
+  const simple = /[\t\r\n -~一-鿿，。！？、；：“”‘’（）《》]{8,}/g;
+  let offset = 0;
+  for (let run; (run = simple.exec(text));) {
+    const start = run.index === 0 ? 0 : run.index + 1;
+    const end = simple.lastIndex === text.length ? text.length : simple.lastIndex - 1;
+    if (start > offset) countComplex(text.slice(offset, start));
+    countSimple(start, end);
+    offset = end;
   }
-  flushWordRun();
+  if (offset < text.length) countComplex(text.slice(offset));
   return { wordCount, characterCount };
 }

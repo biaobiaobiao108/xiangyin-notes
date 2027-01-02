@@ -42,6 +42,18 @@ function countHeadlessDocument(markdown: string) {
 }
 
 describe("shared text counting", () => {
+  test("keeps grapheme boundaries and word runs across long simple spans", () => {
+    const run = "abcdefghij";
+    expect(countTextStats("é" + run + "\u0301" + run + "\u2060x")).toEqual({
+      wordCount: 1,
+      characterCount: 22,
+    });
+    expect(countTextStats("\u0600" + run + "1️⃣" + run + "👨‍👩‍👧‍👦")).toEqual({
+      wordCount: 4,
+      characterCount: 22,
+    });
+  });
+
   test("preserves the editor export and existing grapheme rules", () => {
     expect(countEditorText).toBe(countTextStats);
     expect(countTextStats("你好，cafe\u0301 42 👨‍👩‍👧‍👦！")).toEqual({
